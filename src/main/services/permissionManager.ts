@@ -11,6 +11,8 @@ export interface CommandRiskResult {
   requiresConfirm: boolean
   doubleConfirm: boolean
   reasons: string[]
+  /** 生产环境策略拒绝执行（如高危命令/命中高危自定义规则） */
+  blocked?: boolean
 }
 
 /** 解析 Redis 命令行（支持单双引号） */
@@ -134,8 +136,16 @@ export function classifyRedisCommand(commandLine: string): CommandRiskResult {
   }
 }
 
+export interface ShellClassifyOptions {
+  /** 用户自定义危险命令规则（设置中维护） */
+  rules?: { id: string; name: string; pattern: string; enabled: boolean }[]
+  isProduction?: boolean
+  /** 生产环境是否直接拒绝高危命令（默认 false） */
+  denyHighRiskInProduction?: boolean
+}
+
 /** Shell 命令风险分级 */
-export function classifyShellCommand(command: string): CommandRiskResult {
+export function classifyShellCommand(command: string, opts?: ShellClassifyOptions): CommandRiskResult {
   const cmd = command.trim()
   const reasons: string[] = []
   let risk: CommandRiskResult['risk'] = 'safe'
@@ -173,6 +183,19 @@ export function classifyShellCommand(command: string): CommandRiskResult {
       risk = 'confirm'
     }
   }
+  // 自定义危险规则（正则语法无效时忽略该规则）
+  for (const rule of opts?.rules ?? []) {
+    if (!rule.enabled || !rule.pattern) continue
+    try {
+      if (new RegExp(rule.pattern, 'i').test(cmd)) {
+        reasons.push(`命中自定义危险规则：${rule.name}`)
+        risk = 'confirm'
+        if (/danger|高危/i.test(rule.name)) risk = 'danger'
+      }
+    } catch {
+      /* ignore invalid regex */
+    }
+  }
   // 明确危险级别
   if (
     /\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)+(\/|\/\*|~|\$HOME)(\s|$)/.test(cmd) ||
@@ -186,11 +209,14 @@ export function classifyShellCommand(command: string): CommandRiskResult {
     risk = 'danger'
   }
 
+  const blocked = !!opts?.isProduction && !!opts?.denyHighRiskInProduction && risk === 'danger'
+  if (blocked) reasons.push('当前为生产环境，已禁止执行高危命令')
   return {
     risk,
     requiresConfirm: risk !== 'safe',
     doubleConfirm: risk === 'danger',
-    reasons
+    reasons,
+    ...(blocked ? { blocked: true } : {})
   }
 }
 

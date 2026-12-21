@@ -337,9 +337,15 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
                   )}
                 >
                   {CONNECTION_KIND_META[k].label}
+                  {(k === 'sqlserver' || k === 'oracle') && <span className="ml-1 text-[10px] opacity-75">Beta</span>}
                 </button>
               ))}
             </div>
+            {(kind === 'sqlserver' || kind === 'oracle') && (
+              <div className="mt-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-[11.5px] text-amber-700 dark:text-amber-400">
+                {CONNECTION_KIND_META[kind].label} 适配器为 Beta：尚未在真实实例上完成完整联调，首次使用请先点击「测试连接」确认权限与驱动可用。
+              </div>
+            )}
           </div>
           <Field label="连接名称" required className="col-span-7">
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'sqlite' ? '例如：本地示例库' : `例如：生产 ${meta.label}`} autoFocus />

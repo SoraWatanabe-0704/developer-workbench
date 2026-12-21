@@ -29,10 +29,10 @@ npm run dev          # 开发模式运行（热更新）
 npm run typecheck    # 主进程 + 渲染进程类型检查
 npm run build        # 产物输出到 out/（main / preload / renderer）
 npm start            # 以生产构建启动
-npm run dist         # 打包当前平台安装包（输出到 dist/）
+npm run dist         # 打包当前平台安装包（输出到 release/）
 npm run dist:win     # 在 Windows 上打包 Windows 安装包
 npm run dist:mac     # 在 macOS 上打包 macOS 安装包（dmg / zip）
-npm run dist:linux   # 在 Linux 上打包 AppImage / deb
+npm run dist:linux   # 在 Linux 上打包 AppImage
 ```
 
 说明：
@@ -116,26 +116,36 @@ AI 助手**不会自动读取任何页面或数据库内容**，只有你点击�
 - **Elasticsearch**：兼容 ES 7.14+（已针对 7.17 验证，关闭安全认证或使用 Basic 认证）。
 - **SSH / SFTP**：基于 `ssh2`，密码或私钥认证，支持跳板场景的 SSH 隧道。
 
-## 八、测试
+## 八、测试与持续集成
 
 ```bash
-# 1）类型检查
+# 1）类型检查（主进程 + 渲染进程）
 npm run typecheck
 
-# 2）单元测试（纯逻辑：SQL 分类器、权限模型、脚本沙箱、Postman/OpenAPI 转换、变量插值、AI 上下文格式化/截断/过期判定）
-npx vitest run tests/unit.test.ts
+# 2）单元测试（Vitest，无需任何外部服务）
+npm test
 
-# 3）真实服务联调（需先准备并启动下列服务）
+# 3）真实服务联调（可选，需本地已启动 MySQL / PostgreSQL / Redis / SSH / Elasticsearch）
 #    - 原生模块须先切到 Node ABI： npm rebuild better-sqlite3 node-pty
 #    - 联调完成后切回 Electron ABI： npm run rebuild
 WB_INTEGRATION=1 npx vitest run tests/integration.test.ts
 ```
 
-联调测试覆盖：SQLite、MySQL/MariaDB、PostgreSQL、Redis（全类型 + 命令确认）、SSH/SFTP（首次指纹信任、exec、SFTP 全套操作）、Elasticsearch 7.17（索引/文档/搜索/聚合 DSL）、API Client（真实 HTTP 服务、脚本沙箱、认证、导入导出）、AI（本地 OpenAI 兼容 Mock：技能调用与结果解析、Key 加密）、操作日志、备份恢复。
+单元测试覆盖（`tests/unit.test.ts`）：
+- SQL 语句拆分、分类与风险分析（无 WHERE 写操作、DDL、EXPLAIN ANALYZE、跨库、AI 生成强制确认、生产环境策略）
+- Redis / Shell 命令风险分级、可配置危险规则、生产环境高危拦截、AI 工具权限层
+- API 脚本沙箱（pm.test / pm.expect / 环境变量 / 无 require 权限）
+- Postman Collection 与 OpenAPI 3 导入导出、cURL 命令解析
+- AI 上下文格式化 / 截断 / 过期判定、敏感信息脱敏、Token 用量归一化
+- `.env` 连接导入解析
 
-联调环境默认连接参数（在 `tests/integration.test.ts` 顶部可改）：
+`tests/integration.test.ts` 为联调测试脚手架：未设置 `WB_INTEGRATION=1` 时自动全部跳过；目前内置 SQLite 内存库冒烟用例，其余真实服务（MySQL / PostgreSQL / Redis / SSH / Elasticsearch）用例请在具备对应服务的环境中按需扩展。
 
-| 服务 | 地址 | 凭据 |
+CI（`.github/workflows/ci.yml`）在 Ubuntu / macOS / Windows 三端执行 `npm ci`、`npm run typecheck`、`npm test` 与 `npm run build`。
+
+联调参考环境（可按需在集成测试中配置）：
+
+| 服务 | 参考地址 | 参考凭据 |
 | --- | --- | --- |
 | MySQL/MariaDB | 127.0.0.1:3306，库 `wb_test` | `wb` / `wbpass` |
 | PostgreSQL | 127.0.0.1:5432，库 `wb_test` | `wb` / `wbpass` |
@@ -161,17 +171,20 @@ developer-workbench/
 │  │  ├─ lib/               # 工具库（AI 上下文构建 / 动作、终端缓冲等）
 │  │  └─ store/             # 应用状态（标签页、连接、AI、工作区快照 contextStore 等）
 │  └─ shared/               # 主进程与渲染进程共享类型
-├─ tests/                   # unit.test.ts / integration.test.ts
-├─ smoke/                   # 无头冒烟测试产物（smoke.json / smoke.png）
+├─ tests/                   # 单元测试（unit.test.ts）与联调测试脚手架（integration.test.ts）
+├─ .github/workflows/       # CI（三端类型检查 / 单元测试 / 构建）
+├─ LICENSE                  # MIT License
+├─ CHANGELOG.md             # 变更记录
 ├─ electron-builder.yml
-└─ electron.vite.config.ts
+├─ electron.vite.config.ts
+└─ vitest.config.ts
 ```
 
 ## 十、已知限制
 
 - SQL Server / Oracle 仅完成适配器代码与类型检查，未在真实实例上联调。
 - 团队协作 / 云同步不在 V1.0 范围内（多窗口已支持）。
-- 多窗口会话不跨重启恢复：次窗口及其标签页仅在本次运行期间存在，重启后只恢复主窗口。
+- 多窗口会话恢复：主窗口会恢复上次打开的标签页、当前模块与 SQL 草稿；次窗口及其标签页仅在本次运行期间存在，重启后只恢复主窗口。
 - 含凭据的备份文件依赖本机加密密钥，换机恢复后需重新填写凭据。
 ## 十一、常见问题（macOS / Windows 本机构建）
 
@@ -225,3 +238,18 @@ open "/Applications/Developer Workbench.app"
 **5. `npm run dev` 启动后白屏？**
 
 查看终端里的主进程日志；常见原因是第 2 步 `npm run rebuild` 未成功（better-sqlite3 ABI 不匹配）。重新执行 `npm run rebuild` 即可。也可 `npm run build && npm start` 用生产构建验证。
+
+## 十二、2026-12 迭代更新（详见 CHANGELOG.md）
+
+- **会话恢复**：主窗口标签页、当前模块与 SQL 草稿自动保存，重启后恢复。
+- **SQL 编辑器**：打开 / 保存 `.sql` 文件（`Ctrl/⌘+S` 保存、`Ctrl/⌘+Shift+S` 另存为）；取消正在执行的查询（MySQL / PostgreSQL / SQL Server / Oracle）；SQL 收藏 / 片段库。
+- **AI 安全与用量**：AI 发送前自动脱敏（手机号 / 邮箱 / 身份证 / 密钥等，支持自定义正则规则，上下文卡片显示「脱敏 N 处」并可预览原文与遮盖效果）；Token 用量 / 请求数 / 估算费用统计与月度预算上限（超限阻止 AI 调用）；模型可按「美元 / 百万 Token」配置输入、输出单价。
+- **AI 能力**：AI 会话历史持久化；Prompt 模板库与自定义技能（System Prompt）；语义层检索增强（按问题匹配业务术语 / 同义词并排序相关表）；**全局多步 Agent**（数据库只读/写操作、Redis、Elasticsearch、HTTP、SSH、MCP 工具，每次工具调用均需确认，最多 8 步）。
+- **MCP 集成**：作为 Client 连接外部 MCP Server（stdio / Streamable HTTP）并把工具提供给全局 Agent；作为内置 MCP Server（设置 → AI → MCP 集成）在 `127.0.0.1` 暴露只读工具（连接列表 / Schema / 只读 SQL / Redis 安全命令 / ES 搜索 / 操作日志 / HTTP GET），使用 Bearer Token 鉴权，可复制 MCP 配置 JSON 给 Claude Code / Cursor 等工具使用。
+- **数据库管理**：新建表、表结构编辑（加/改/删列与索引，按方言生成 ALTER）、CSV / JSON / SQL 数据导入、Schema 对比、跨连接数据传输（可自动按目标方言建表）、SQL Dump 导出与 SQL 文件恢复、ER 关系图、SQL Server / Oracle 类型标注 Beta。
+- **API Client**：Collection Runner（串行运行集合、汇总断言 / 状态 / 耗时）、WebSocket 与 SSE 流调试、Cookie Jar 自动保存与发送、HTTP/HTTPS 代理设置、从 cURL 导入。
+- **SSH / SFTP**：SSH 端口转发管理（本地转发 -L）；终端左右分屏、输出搜索、命令片段（收藏发送到终端）；SFTP 批量传输失败重试；可配置 Shell 危险命令规则与「生产环境拒绝执行高危命令」。
+- **Redis / Elasticsearch**：Redis 运维分析（Info 仪表盘、Slowlog、BigKey 采样分析、集群节点、Pub/Sub 订阅与发布）；Elasticsearch 索引管理（创建 / 删除索引、索引模板、别名、快照仓库 / 快照创建与恢复、Reindex）、DSL 字段补全与查询收藏。
+- **首次体验**：首次启动 3 步引导、内置示例 SQLite 数据库（users / products / orders）、从 `.env` 导入连接；首页改版为「继续工作」（已打开标签页、最近使用 / 收藏连接、快速开始）。
+- **国际化**：轻量 i18n 框架（`src/renderer/src/lib/i18n.ts`），设置 → 通用与外观可切换简体中文 / English（核心导航、标题栏与首页已翻译，其余模块将逐步迁移）。
+

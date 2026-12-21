@@ -14,6 +14,8 @@ interface AiRow {
   temperature: number
   max_tokens: number
   timeout_ms: number
+  input_price_per_1m: number
+  output_price_per_1m: number
   secrets: string | null
   created_at: number
   updated_at: number
@@ -36,6 +38,8 @@ export class AiProviderService {
       temperature: r.temperature,
       maxTokens: r.max_tokens,
       timeoutMs: r.timeout_ms,
+      inputPricePer1M: r.input_price_per_1m ?? 0,
+      outputPricePer1M: r.output_price_per_1m ?? 0,
       secretKeys,
       createdAt: r.created_at,
       updatedAt: r.updated_at
@@ -74,8 +78,8 @@ export class AiProviderService {
     const secrets: Record<string, string> = {}
     if (input.apiKey) secrets.apiKey = input.apiKey
     this.db.run(
-      `INSERT INTO ai_providers (id, name, type, base_url, model, temperature, max_tokens, timeout_ms, secrets, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO ai_providers (id, name, type, base_url, model, temperature, max_tokens, timeout_ms, input_price_per_1m, output_price_per_1m, secrets, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       input.name.trim(),
       input.type,
@@ -84,6 +88,8 @@ export class AiProviderService {
       input.temperature ?? 0.2,
       input.maxTokens ?? 4096,
       input.timeoutMs ?? 60000,
+      Math.max(0, Number(input.inputPricePer1M) || 0),
+      Math.max(0, Number(input.outputPricePer1M) || 0),
       Object.keys(secrets).length ? this.secure.encryptJSON(secrets) : null,
       now,
       now
@@ -98,7 +104,7 @@ export class AiProviderService {
     if (input.removeApiKey) delete secrets.apiKey
     if (input.apiKey) secrets.apiKey = input.apiKey
     this.db.run(
-      `UPDATE ai_providers SET name = ?, type = ?, base_url = ?, model = ?, temperature = ?, max_tokens = ?, timeout_ms = ?, secrets = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE ai_providers SET name = ?, type = ?, base_url = ?, model = ?, temperature = ?, max_tokens = ?, timeout_ms = ?, input_price_per_1m = ?, output_price_per_1m = ?, secrets = ?, updated_at = ? WHERE id = ?`,
       input.name.trim(),
       input.type,
       input.baseUrl.trim().replace(/\/+$/, ''),
@@ -106,6 +112,8 @@ export class AiProviderService {
       input.temperature ?? row.temperature,
       input.maxTokens ?? row.max_tokens,
       input.timeoutMs ?? row.timeout_ms,
+      Math.max(0, Number(input.inputPricePer1M ?? row.input_price_per_1m) || 0),
+      Math.max(0, Number(input.outputPricePer1M ?? row.output_price_per_1m) || 0),
       Object.keys(secrets).length ? this.secure.encryptJSON(secrets) : null,
       Date.now(),
       input.id

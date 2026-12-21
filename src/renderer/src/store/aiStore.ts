@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AiAgentRequestMessage, AiAgentTargetKind, AiContextSection, AiMessage, AiProvider } from '@shared/types'
+import type { AiAgentRequestMessage, AiAgentTargetKind, AiContextSection, AiConversation, AiMessage, AiProvider } from '@shared/types'
 import { api, errMsg, uid } from '../lib/utils'
 
 export interface AiToolCallView {
@@ -26,22 +26,33 @@ export interface AiMsg {
 }
 
 const MAX_AGENT_STEPS = 5
+const GENERAL_MAX_AGENT_STEPS = 8
+
+type AgentScope = AiAgentTargetKind | 'general'
 
 interface AiState {
   providers: AiProvider[]
   providerId: string | null
+  conversationId: string | null
+  conversations: AiConversation[]
   messages: AiMsg[]
   context: AiContextSection[]
   streaming: boolean
   requestId: string | null
-  /** 受限 Agent 会话状态（SSH 运维 / 本地终端） */
-  agentTargetKind: AiAgentTargetKind
-  agentTargetId: string | null
+  /** Agent 会话状态（ssh：绑定单台 SSH 主机；local：本地终端；general：全局多模块） */
+  agentScope: AgentScope | null
+  /** 是否启用全局 Agent 模式（AI 面板输入框直接发送给全局多步 Agent） */
+  generalAgent: boolean
+  agentConnectionId: string | null
   agentHostLabel: string
   agentHistory: AiAgentRequestMessage[]
   agentSteps: number
   agentFiles: string[]
   refreshProviders: () => Promise<void>
+  loadConversations: () => Promise<void>
+  selectConversation: (id: string) => void
+  deleteConversation: (id: string) => Promise<void>
+  persistConversation: () => Promise<void>
   setProvider: (id: string | null) => void
   send: (text: string, opts?: { context?: AiContextSection[]; systemPrompt?: string }) => Promise<boolean>
   clear: () => void
@@ -54,6 +65,8 @@ interface AiState {
   addAgentFile: (path: string) => void
   removeAgentFile: (path: string) => void
   sendAgent: (text: string, opts: { targetKind: AiAgentTargetKind; targetId: string; hostLabel: string }) => Promise<boolean>
+  setGeneralAgent: (v: boolean) => void
+  sendGeneralAgent: (text: string) => Promise<boolean>
   approveToolCall: (msgId: string, callId: string) => Promise<void>
   rejectToolCall: (msgId: string, callId: string) => void
 }
@@ -106,20 +119,31 @@ export const useAiStore = create<AiState>((set, get) => {
     })
   }
 
-  const runAgentStep = async (assistantId: string, targetKind: AiAgentTargetKind, targetId: string, hostLabel: string): Promise<void> => {
+  const runAgentStep = async (assistantId: string, scope: AgentScope, targetId: string, hostLabel: string): Promise<void> => {
     const started = Date.now()
     try {
       const st = get()
-      const res = await api.ai.agentStep({
-        providerId: st.providerId ?? undefined,
-        targetKind,
-        connectionId: targetKind === 'ssh' ? targetId : undefined,
-        termId: targetKind === 'local' ? targetId : undefined,
-        targetLabel: hostLabel,
-        allowedLocalPaths: targetKind === 'ssh' ? st.agentFiles : [],
-        context: st.context,
-        messages: st.agentHistory
-      })
+      const res = await api.ai.agentStep(
+        scope === 'general'
+          ? {
+              providerId: st.providerId ?? undefined,
+              targetLabel: hostLabel,
+              allowedLocalPaths: [],
+              context: st.context,
+              messages: st.agentHistory,
+              mode: 'general'
+            }
+          : {
+              providerId: st.providerId ?? undefined,
+              targetKind: scope,
+              connectionId: scope === 'ssh' ? targetId : undefined,
+              termId: scope === 'local' ? targetId : undefined,
+              targetLabel: hostLabel,
+              allowedLocalPaths: scope === 'ssh' ? st.agentFiles : [],
+              context: st.context,
+              messages: st.agentHistory
+            }
+      )
       // 受限 MVP：每步只处理一个工具调用，避免多个待确认调用导致协议错位
       const calls = (res.toolCalls ?? []).slice(0, 1)
       if (calls.length > 0) {
@@ -136,7 +160,7 @@ export const useAiStore = create<AiState>((set, get) => {
           content: res.content || '',
           tool_calls: calls.map((tc) => ({ id: tc.id, type: 'function', function: { name: tc.name, arguments: JSON.stringify(tc.arguments) } }))
         }
-        set({ agentHistory: [...get().agentHistory, assistantHistory], agentTargetKind: targetKind, agentTargetId: targetId, agentHostLabel: hostLabel })
+        set({ agentHistory: [...get().agentHistory, assistantHistory], agentConnectionId: targetId, agentHostLabel: hostLabel, agentScope: scope })
         patchMsg(assistantId, {
           content: res.content || '',
           streaming: false,
@@ -163,12 +187,15 @@ export const useAiStore = create<AiState>((set, get) => {
   return {
     providers: [],
     providerId: null,
+    conversationId: null,
+    conversations: [],
     messages: [],
     context: [],
     streaming: false,
     requestId: null,
-    agentTargetKind: 'ssh',
-    agentTargetId: null,
+    agentScope: null,
+    generalAgent: false,
+    agentConnectionId: null,
     agentHostLabel: '',
     agentHistory: [],
     agentSteps: 0,
@@ -184,8 +211,79 @@ export const useAiStore = create<AiState>((set, get) => {
       }
     },
 
+    async loadConversations() {
+      try {
+        const list = await api.ai.listConversations()
+        set({ conversations: list })
+      } catch {
+        /* ignore */
+      }
+    },
+
+    selectConversation(id) {
+      const conv = get().conversations.find((c) => c.id === id)
+      if (!conv) return
+      set({
+        conversationId: id,
+        messages: conv.messages.map((m) => ({
+          ...m,
+          streaming: false,
+          ...(m.toolCalls
+            ? {
+                toolCalls: m.toolCalls.map((c) =>
+                  c.status === 'pending' || c.status === 'running'
+                    ? { ...c, status: 'rejected' as const, error: '页面重新加载后，未执行的工具调用已失效，请重新发送需求' }
+                    : c
+                )
+              }
+            : {})
+        })),
+        context: conv.context ?? [],
+        streaming: false,
+        requestId: null,
+        agentScope: null,
+        agentConnectionId: null,
+        agentHostLabel: '',
+        agentHistory: [],
+        agentSteps: 0,
+        agentFiles: []
+      })
+    },
+
+    async deleteConversation(id) {
+      try {
+        await api.ai.deleteConversation(id)
+      } catch {
+        /* ignore */
+      }
+      set({ conversations: get().conversations.filter((c) => c.id !== id) })
+      if (get().conversationId === id) get().clear()
+    },
+
+    async persistConversation() {
+      const st = get()
+      if (st.streaming) return
+      if (st.messages.length === 0) return
+      const clean = st.messages
+        .filter((m) => m.content?.trim() || m.error || (m.toolCalls?.length ?? 0) > 0)
+        .map((m) => ({ id: m.id, role: m.role, content: m.content, error: m.error, durationMs: m.durationMs, provider: m.provider, ts: m.ts, ...(m.toolCalls ? { toolCalls: m.toolCalls } : {}) }))
+      if (clean.length === 0) return
+      try {
+        const saved = await api.ai.saveConversation({ id: st.conversationId ?? undefined, messages: clean, context: st.context })
+        if (get().conversationId !== saved.id) set({ conversationId: saved.id })
+        const list = await api.ai.listConversations()
+        set({ conversations: list })
+      } catch {
+        /* 持久化失败不影响对话 */
+      }
+    },
+
     setProvider(id) {
       set({ providerId: id })
+    },
+
+    setGeneralAgent(v) {
+      set({ generalAgent: v })
     },
 
     async send(text, opts) {
@@ -223,7 +321,7 @@ export const useAiStore = create<AiState>((set, get) => {
     },
 
     clear() {
-      set({ messages: [], streaming: false, requestId: null, agentHistory: [], agentSteps: 0, agentTargetKind: 'ssh', agentTargetId: null, agentHostLabel: '', agentFiles: [] })
+      set({ conversationId: null, messages: [], streaming: false, requestId: null, agentScope: null, agentHistory: [], agentSteps: 0, agentConnectionId: null, agentHostLabel: '', agentFiles: [] })
     },
 
     addContext(sec) {
@@ -260,9 +358,9 @@ export const useAiStore = create<AiState>((set, get) => {
 
     bindAgent(targetKind, targetId, hostLabel) {
       if (!targetId) return
-      const same = get().agentTargetKind === targetKind && get().agentTargetId === targetId
+      const same = get().agentScope === targetKind && get().agentConnectionId === targetId
       if (!same) {
-        set({ agentTargetKind: targetKind, agentTargetId: targetId, agentHostLabel: hostLabel, agentHistory: [], agentSteps: 0, agentFiles: [] })
+        set({ agentScope: targetKind, agentConnectionId: targetId, agentHostLabel: hostLabel, agentHistory: [], agentSteps: 0, agentFiles: [] })
       } else if (hostLabel && hostLabel !== get().agentHostLabel) {
         set({ agentHostLabel: hostLabel })
       }
@@ -290,12 +388,19 @@ export const useAiStore = create<AiState>((set, get) => {
         return false
       }
       ensureSubscribed()
-      if (get().agentTargetKind !== opts.targetKind || get().agentTargetId !== opts.targetId) {
-        set({ agentTargetKind: opts.targetKind, agentTargetId: opts.targetId, agentHostLabel: opts.hostLabel, agentHistory: [], agentSteps: 0, agentFiles: [] })
+      if (get().agentScope !== opts.targetKind || get().agentConnectionId !== opts.targetId) {
+        set({ agentScope: opts.targetKind, agentConnectionId: opts.targetId, agentHostLabel: opts.hostLabel, agentHistory: [], agentSteps: 0, agentFiles: [] })
       }
       const userMsg: AiMsg = { id: uid('m_'), role: 'user', content: trimmed, ts: Date.now() }
       const assistantId = uid('m_')
-      const history: AiAgentRequestMessage[] = [...get().agentHistory, { role: 'user', content: trimmed }]
+      // 恢复的历史对话在首次进入 Agent 模式时，把已有对话内容作为初始上下文历史
+      let baseHistory = get().agentHistory
+      if (baseHistory.length === 0) {
+        baseHistory = get()
+          .messages.filter((m) => m.content?.trim() && !m.error)
+          .map((m) => ({ role: m.role, content: m.content }))
+      }
+      const history: AiAgentRequestMessage[] = [...baseHistory, { role: 'user', content: trimmed }]
       set({
         messages: [...get().messages, userMsg, { id: assistantId, role: 'assistant', content: '', streaming: true, ts: Date.now() }],
         streaming: true,
@@ -305,22 +410,62 @@ export const useAiStore = create<AiState>((set, get) => {
       return true
     },
 
+    async sendGeneralAgent(text) {
+      const trimmed = text.trim()
+      if (!trimmed || get().streaming) return false
+      if (get().messages.some((m) => m.toolCalls?.some((c) => c.status === 'pending' || c.status === 'running'))) {
+        get().pushLocal('assistant', '', '还有待确认或执行中的工具操作，请先允许或拒绝后再发送新消息。')
+        return false
+      }
+      const providers = get().providers
+      if (providers.length === 0) {
+        get().pushLocal('assistant', '', '尚未配置 AI 模型。请先到「设置 → AI 模型」添加 OpenAI 兼容接口或 Ollama 本地模型。')
+        return false
+      }
+      ensureSubscribed()
+      if (get().agentScope !== 'general') {
+        set({ agentScope: 'general', agentConnectionId: null, agentHostLabel: '全局 Agent', agentHistory: [], agentSteps: 0, agentFiles: [] })
+      }
+      const userMsg: AiMsg = { id: uid('m_'), role: 'user', content: trimmed, ts: Date.now() }
+      const assistantId = uid('m_')
+      const history: AiAgentRequestMessage[] = [...get().agentHistory, { role: 'user', content: trimmed }]
+      set({
+        messages: [...get().messages, userMsg, { id: assistantId, role: 'assistant', content: '', streaming: true, ts: Date.now() }],
+        streaming: true,
+        agentHistory: history
+      })
+      await runAgentStep(assistantId, 'general', '', '全局 Agent')
+      return true
+    },
+
     async approveToolCall(msgId, callId) {
       const st = get()
       const msg = st.messages.find((m) => m.id === msgId)
       const call = msg?.toolCalls?.find((c) => c.id === callId)
       if (!call || call.status !== 'pending' || st.streaming) return
-      const targetKind = st.agentTargetKind
-      const targetId = st.agentTargetId
-      if (!targetId) return
-      if (st.agentSteps >= MAX_AGENT_STEPS) {
-        patchToolCall(msgId, callId, { status: 'rejected', error: '已达到最多 5 步工具调用上限' })
+      const scope: AgentScope = st.agentScope ?? 'ssh'
+      const targetId = st.agentConnectionId ?? ''
+      if (!targetId && scope !== 'general') return
+      const maxSteps = scope === 'general' ? GENERAL_MAX_AGENT_STEPS : MAX_AGENT_STEPS
+      if (st.agentSteps >= maxSteps) {
+        patchToolCall(msgId, callId, { status: 'rejected', error: `已达到最多 ${maxSteps} 步工具调用上限` })
         return
       }
       patchToolCall(msgId, callId, { status: 'running' })
       let res
       try {
-        res = await api.ai.agentExec({ targetKind, connectionId: targetKind === 'ssh' ? targetId : undefined, termId: targetKind === 'local' ? targetId : undefined, tool: call.name, args: call.args, allowedLocalPaths: targetKind === 'ssh' ? get().agentFiles : [] })
+        res = await api.ai.agentExec(
+          scope === 'general'
+            ? { connectionId: '', tool: call.name, args: call.args, allowedLocalPaths: [], mode: 'general' }
+            : {
+                targetKind: scope,
+                connectionId: scope === 'ssh' ? targetId : undefined,
+                termId: scope === 'local' ? targetId : undefined,
+                tool: call.name,
+                args: call.args,
+                allowedLocalPaths: scope === 'ssh' ? get().agentFiles : []
+              }
+        )
       } catch (e) {
         res = { ok: false, error: errMsg(e) }
       }
@@ -333,14 +478,14 @@ export const useAiStore = create<AiState>((set, get) => {
       }
       const toolContent = JSON.stringify(res.ok ? res.result ?? { ok: true } : { error: res.error || '执行失败' }).slice(0, 14000)
       set({ agentHistory: [...get().agentHistory, { role: 'tool', tool_call_id: callId, name: call.name, content: toolContent }] })
-      if (steps >= MAX_AGENT_STEPS) {
+      if (steps >= maxSteps) {
         set({
           messages: [
             ...get().messages,
             {
               id: uid('m_'),
               role: 'assistant',
-              content: '已达到最多 5 步工具调用上限，已停止继续调用工具。你可以继续发消息让我接着处理。',
+              content: `已达到最多 ${maxSteps} 步工具调用上限，已停止继续调用工具。你可以继续发消息让我接着处理。`,
               ts: Date.now()
             }
           ]
@@ -352,7 +497,7 @@ export const useAiStore = create<AiState>((set, get) => {
         messages: [...get().messages, { id: nextId, role: 'assistant', content: '', streaming: true, ts: Date.now() }],
         streaming: true
       })
-      await runAgentStep(nextId, targetKind, targetId, get().agentHostLabel)
+      await runAgentStep(nextId, scope, targetId, get().agentHostLabel)
     },
 
     rejectToolCall(msgId, callId) {

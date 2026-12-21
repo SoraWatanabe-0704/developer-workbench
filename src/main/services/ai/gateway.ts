@@ -46,7 +46,9 @@ function buildBody(provider: AiProvider, messages: AiMessage[], opts: ChatOption
     messages,
     temperature,
     max_tokens: maxTokens,
-    stream
+    stream,
+    // 让 OpenAI 兼容接口在流式响应末尾返回 usage，用于 Token 统计与预算控制
+    ...(stream ? { stream_options: { include_usage: true } } : {})
   }
 }
 
@@ -264,6 +266,7 @@ export interface GatewayToolResult {
   content: string
   toolCalls: GatewayToolCall[]
   finishReason?: string
+  usage?: unknown
 }
 
 /** 非流式工具调用请求，兼容 OpenAI 兼容接口与 Ollama */
@@ -311,7 +314,7 @@ export async function chatCompletionTools(
           arguments: typeof a === 'string' ? a : JSON.stringify(a ?? {})
         }
       })
-      return { content: msg.content ?? '', toolCalls, finishReason: json.done_reason as string | undefined }
+      return { content: msg.content ?? '', toolCalls, finishReason: json.done_reason as string | undefined, usage: { prompt_eval_count: json.prompt_eval_count, eval_count: json.eval_count } }
     }
     const choices = json.choices as { message?: { content?: string | null; tool_calls?: { id?: string; function?: { name?: string; arguments?: unknown } }[] }; finish_reason?: string }[] | undefined
     const msg = choices?.[0]?.message ?? {}
@@ -323,7 +326,7 @@ export async function chatCompletionTools(
         arguments: typeof a === 'string' ? a : JSON.stringify(a ?? {})
       }
     })
-    return { content: msg.content ?? '', toolCalls, finishReason: choices?.[0]?.finish_reason }
+    return { content: msg.content ?? '', toolCalls, finishReason: choices?.[0]?.finish_reason, usage: json.usage }
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw new Error(`AI 请求超时（${timeoutMs}ms）`)
     throw e

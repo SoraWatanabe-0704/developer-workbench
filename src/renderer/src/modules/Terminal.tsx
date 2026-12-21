@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
-import { AlertTriangle, PlugZap, RefreshCw, Server, SquareTerminal } from 'lucide-react'
-import type { WorkspaceTab } from '@shared/types'
+import { AlertTriangle, Bookmark, ChevronDown, ChevronUp, Columns2, PlugZap, Plus, RefreshCw, Search, Server, SquareTerminal, Trash2, X } from 'lucide-react'
+import type { QueryFavorite, WorkspaceTab } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, errMsg } from '../lib/utils'
-import { Badge, Button, Spinner } from '../components/ui'
+import { Badge, Button, IconButton, Spinner } from '../components/ui'
 import { appendTerminalOutput, clearTerminalOutput } from '../lib/terminalBuffer'
 
 function xtermTheme(dark: boolean): Record<string, string> {
@@ -42,31 +43,33 @@ function xtermTheme(dark: boolean): Record<string, string> {
       }
 }
 
-export function TerminalView({ tab, active = true }: { tab: WorkspaceTab; active?: boolean }): React.JSX.Element {
-  const termId = tab.params.path || tab.params.title || tab.id
-  const kind = tab.params.termKind ?? 'local'
-  const connectionId = tab.params.connectionId
-  const shell = tab.params.shell ?? 'bash'
-  const connections = useApp((s) => s.connections)
-  const themeResolved = useApp((s) => s.themeResolved)
-  const toast = useApp((s) => s.toast)
-  const conn = connections.find((c) => c.id === connectionId)
+interface PaneProps {
+  termId: string
+  kind: 'local' | 'ssh'
+  connectionId?: string
+  shell: string
+  active: boolean
+  onActivate: () => void
+  showSearch: boolean
+}
 
+function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, showSearch }: PaneProps): React.JSX.Element {
+  const themeResolved = useApp((s) => s.themeResolved)
   const containerRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<XTerm | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
+  const searchAddonRef = useRef<SearchAddon | null>(null)
   const [phase, setPhase] = useState<'connecting' | 'ready' | 'error' | 'exited'>('connecting')
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const themeRef = useRef(themeResolved)
+  const [searchQuery, setSearchQuery] = useState('')
 
-  // 主题切换
   useEffect(() => {
     themeRef.current = themeResolved
     if (termRef.current) termRef.current.options.theme = xtermTheme(themeResolved === 'dark')
   }, [themeResolved])
 
-  // 从隐藏标签页切回时：重新按容器尺寸 fit 并聚焦（会话本身一直保留，不重建）
   useEffect(() => {
     if (!active) return
     const raf = requestAnimationFrame(() => {
@@ -95,7 +98,10 @@ export function TerminalView({ tab, active = true }: { tab: WorkspaceTab; active
       convertEol: true
     })
     const fit = new FitAddon()
+    const searchAddon = new SearchAddon()
     term.loadAddon(fit)
+    term.loadAddon(searchAddon)
+    searchAddonRef.current = searchAddon
     try {
       term.loadAddon(new WebLinksAddon())
     } catch {
@@ -165,6 +171,7 @@ export function TerminalView({ tab, active = true }: { tab: WorkspaceTab; active
       clearTerminalOutput(termId)
       term.dispose()
       termRef.current = null
+      searchAddonRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [termId, kind, connectionId, shell, attempt])
@@ -173,41 +180,35 @@ export function TerminalView({ tab, active = true }: { tab: WorkspaceTab; active
     setAttempt((a) => a + 1)
   }
 
+  const find = (direction: 'next' | 'prev'): void => {
+    const q = searchQuery.trim()
+    if (!q) return
+    if (direction === 'next') searchAddonRef.current?.findNext(q, { caseSensitive: false, incremental: false })
+    else searchAddonRef.current?.findPrevious(q, { caseSensitive: false, incremental: false })
+  }
+
   return (
-    <div className="flex h-full min-h-0 flex-col bg-card" style={{ background: themeResolved === 'dark' ? '#12141b' : '#ffffff' }}>
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
-        {kind === 'ssh' ? <Server size={14} className="text-indigo-500" /> : <SquareTerminal size={14} className="text-teal-600" />}
-        <span className="text-[12.5px] font-semibold">{kind === 'ssh' ? `SSH · ${conn?.name ?? connectionId ?? ''}` : `本地终端 · ${shell}`}</span>
-        {kind === 'ssh' && conn && (
-          <span className="text-[11.5px] text-muted-foreground">
-            {conn.config.username}@{conn.config.host}:{conn.config.port}
-          </span>
-        )}
-        <Badge color={phase === 'ready' ? 'green' : phase === 'connecting' ? 'amber' : 'red'}>
-          {phase === 'ready' ? '已连接' : phase === 'connecting' ? '连接中' : phase === 'exited' ? '已退出' : '连接失败'}
-        </Badge>
-        <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" size="xs" icon={<RefreshCw size={12} />} onClick={reconnect}>
-            重新连接
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
-            icon={<PlugZap size={12} />}
-            onClick={async () => {
-              try {
-                if (kind === 'ssh' && connectionId) await api.ssh.disconnect(connectionId)
-                else await api.terminal.close(termId)
-                toast('info', '已断开')
-              } catch (e) {
-                toast('error', errMsg(e))
+    <div className="flex h-full min-h-0 flex-1 flex-col" style={{ background: themeResolved === 'dark' ? '#12141b' : '#ffffff' }} onMouseDown={onActivate}>
+      {showSearch && (
+        <div className="flex h-8 shrink-0 items-center gap-1.5 border-b border-border bg-panel px-2">
+          <Search size={13} className="text-muted-foreground" />
+          <input
+            autoFocus
+            className="field-sm h-6 min-w-0 flex-1 max-w-[280px] text-[11.5px]"
+            placeholder="在终端输出中搜索（Enter 下一个，Shift+Enter 上一个）"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                find(e.shiftKey ? 'prev' : 'next')
               }
             }}
-          >
-            断开
-          </Button>
+          />
+          <IconButton size="sm" title="上一个" onClick={() => find('prev')}><ChevronUp size={13} /></IconButton>
+          <IconButton size="sm" title="下一个" onClick={() => find('next')}><ChevronDown size={13} /></IconButton>
         </div>
-      </div>
+      )}
       <div className="relative min-h-0 flex-1">
         <div ref={containerRef} className="absolute inset-0" />
         {phase === 'connecting' && (
@@ -230,6 +231,160 @@ export function TerminalView({ tab, active = true }: { tab: WorkspaceTab; active
               <Button variant="outline" size="sm" onClick={() => useApp.getState().setActiveModule('connections')}>
                 前往连接管理
               </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function TerminalView({ tab, active = true }: { tab: WorkspaceTab; active?: boolean }): React.JSX.Element {
+  const termId = tab.params.path || tab.params.title || tab.id
+  const kind = tab.params.termKind ?? 'local'
+  const connectionId = tab.params.connectionId
+  const shell = tab.params.shell ?? 'bash'
+  const connections = useApp((s) => s.connections)
+  const toast = useApp((s) => s.toast)
+  const conn = connections.find((c) => c.id === connectionId)
+
+  const [split, setSplit] = useState(false)
+  const [activePane, setActivePane] = useState<'main' | 'split'>('main')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [snippetOpen, setSnippetOpen] = useState(false)
+  const [snippets, setSnippets] = useState<QueryFavorite[]>([])
+  const [snipName, setSnipName] = useState('')
+  const [snipCmd, setSnipCmd] = useState('')
+  const [reconnectNonce, setReconnectNonce] = useState(0)
+
+  const splitTermId = `${termId}:split`
+  const activeTermId = split && activePane === 'split' ? splitTermId : termId
+  const snippetScope = kind === 'ssh' ? connectionId ?? null : null
+
+  const loadSnippets = useCallback(async () => {
+    try {
+      setSnippets(await api.favorites.list('shell', snippetScope))
+    } catch {
+      setSnippets([])
+    }
+  }, [snippetScope])
+
+  useEffect(() => {
+    if (snippetOpen) void loadSnippets()
+  }, [snippetOpen, loadSnippets])
+
+  const saveSnippet = async (): Promise<void> => {
+    if (!snipName.trim() || !snipCmd.trim()) return toast('warning', '请输入片段名称与命令内容')
+    try {
+      await api.favorites.save({ module: 'shell', connectionId: snippetScope, name: snipName.trim(), content: snipCmd.trim() })
+      setSnipName('')
+      setSnipCmd('')
+      void loadSnippets()
+      toast('success', '命令片段已保存')
+    } catch (e) {
+      toast('error', errMsg(e))
+    }
+  }
+
+  const runSnippet = (content: string): void => {
+    void api.terminal.write(activeTermId, content + '\r').catch(() => undefined)
+  }
+
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-card">
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
+        {kind === 'ssh' ? <Server size={14} className="text-indigo-500" /> : <SquareTerminal size={14} className="text-teal-600" />}
+        <span className="text-[12.5px] font-semibold">{kind === 'ssh' ? `SSH · ${conn?.name ?? connectionId ?? ''}` : `本地终端 · ${shell}`}</span>
+        {kind === 'ssh' && conn && (
+          <span className="text-[11.5px] text-muted-foreground">
+            {conn.config.username}@{conn.config.host}:{conn.config.port}
+          </span>
+        )}
+        {split && <Badge color="blue">分屏 · {activePane === 'split' ? '右侧' : '左侧'}激活</Badge>}
+        <div className="ml-auto flex items-center gap-1">
+          <IconButton size="sm" title="搜索终端输出" active={searchOpen} onClick={() => setSearchOpen((v) => !v)}>
+            <Search size={13} />
+          </IconButton>
+          <IconButton size="sm" title={split ? '关闭分屏' : '左右分屏（新开一个同连接终端）'} active={split} onClick={() => { setSplit((v) => !v); setActivePane('main') }}>
+            <Columns2 size={13} />
+          </IconButton>
+          <IconButton size="sm" title="命令片段" active={snippetOpen} onClick={() => setSnippetOpen((v) => !v)}>
+            <Bookmark size={13} />
+          </IconButton>
+          <Button variant="ghost" size="xs" icon={<RefreshCw size={12} />} onClick={() => setReconnectNonce((n) => n + 1)}>
+            重新连接
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            icon={<PlugZap size={12} />}
+            onClick={async () => {
+              try {
+                if (kind === 'ssh' && connectionId) await api.ssh.disconnect(connectionId)
+                else await api.terminal.close(activeTermId)
+                toast('info', '已断开')
+              } catch (e) {
+                toast('error', errMsg(e))
+              }
+            }}
+          >
+            断开
+          </Button>
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1">
+          <div className={split ? 'flex w-1/2 min-w-0 border-r border-border' : 'flex min-w-0 flex-1'}>
+            <TerminalPane
+              key={`${termId}:${reconnectNonce}`}
+              termId={termId}
+              kind={kind}
+              connectionId={connectionId}
+              shell={shell}
+              active={active && activePane === 'main'}
+              onActivate={() => setActivePane('main')}
+              showSearch={searchOpen}
+            />
+          </div>
+          {split && (
+            <div className="flex w-1/2 min-w-0">
+              <TerminalPane
+                key={`${splitTermId}:${reconnectNonce}`}
+                termId={splitTermId}
+                kind={kind}
+                connectionId={connectionId}
+                shell={shell}
+                active={active && activePane === 'split'}
+                onActivate={() => setActivePane('split')}
+                showSearch={searchOpen}
+              />
+            </div>
+          )}
+        </div>
+
+        {snippetOpen && (
+          <div className="flex w-[250px] shrink-0 flex-col border-l border-border bg-panel">
+            <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-2.5">
+              <span className="flex items-center gap-1.5 text-[12px] font-semibold"><Bookmark size={13} /> 命令片段</span>
+              <IconButton size="sm" title="关闭" onClick={() => setSnippetOpen(false)}><X size={13} /></IconButton>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-2">
+              {snippets.length === 0 && <div className="p-2 text-center text-[11.5px] text-muted-foreground">还没有片段。保存常用命令后点击即可发送到当前终端。</div>}
+              {snippets.map((s) => (
+                <div key={s.id} className="mb-1.5 rounded-lg border border-border bg-card p-2">
+                  <div className="flex items-center gap-1">
+                    <button className="min-w-0 flex-1 truncate text-left text-[12px] font-medium hover:text-primary" title="点击发送到当前激活的终端" onClick={() => runSnippet(s.content)}>{s.name}</button>
+                    <IconButton size="sm" title="删除片段" onClick={async () => { await api.favorites.remove(s.id).catch(() => undefined); void loadSnippets() }}><Trash2 size={11} className="text-destructive" /></IconButton>
+                  </div>
+                  <div className="mt-1 line-clamp-2 break-all font-mono text-[10.5px] text-muted-foreground">{s.content}</div>
+                </div>
+              ))}
+            </div>
+            <div className="shrink-0 space-y-1.5 border-t border-border p-2">
+              <input className="field-sm w-full text-[11.5px]" placeholder="片段名称" value={snipName} onChange={(e) => setSnipName(e.target.value)} />
+              <textarea className="field-sm h-[54px] w-full resize-none py-1 font-mono text-[11px]" placeholder="命令内容，如 docker ps -a" value={snipCmd} onChange={(e) => setSnipCmd(e.target.value)} />
+              <Button variant="primary" size="xs" icon={<Plus size={11} />} className="w-full" onClick={() => void saveSnippet()}>保存片段</Button>
             </div>
           </div>
         )}

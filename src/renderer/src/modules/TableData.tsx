@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  ArrowRightLeft,
   Braces,
   ChevronLeft,
   ChevronRight,
@@ -11,6 +12,7 @@ import {
   RefreshCw,
   Save,
   Trash2,
+  Upload,
   X
 } from 'lucide-react'
 import type { DbDialect, TableDataFilter, TableDataResult, TableStructure, WorkspaceTab } from '@shared/types'
@@ -19,6 +21,7 @@ import { api, cellText, cn, errMsg, fmtDuration } from '../lib/utils'
 import { Badge, Button, Empty, Field, IconButton, Input, Modal, Select, Spinner } from '../components/ui'
 import { DataGrid } from '../components/DataGrid'
 import { useWorkspaceContext } from '../store/contextStore'
+import { ImportDataModal, TransferDataModal } from '../components/DbDialogs'
 
 const OPS: TableDataFilter['op'][] = ['=', '!=', '>', '>=', '<', '<=', 'LIKE', 'NOT LIKE', 'IS NULL', 'IS NOT NULL', 'IN']
 
@@ -51,6 +54,8 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const [selected, setSelected] = useState<number | null>(null)
   const [edit, setEdit] = useState<EditState | null>(null)
   const [saving, setSaving] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  const [transferOpen, setTransferOpen] = useState(false)
 
   const load = useCallback(async () => {
     if (!connectionId || !table) return
@@ -263,6 +268,12 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           <Button variant="ghost" size="sm" icon={<Trash2 size={13} />} disabled={!selectedRow || pkColumns.length === 0} onClick={() => void deleteSelected()} title={pkColumns.length === 0 ? '该表没有主键，无法安全删除' : ''}>
             删除
           </Button>
+          <Button variant="ghost" size="sm" icon={<Upload size={13} />} disabled={!structure} onClick={() => setImportOpen(true)} title="从 CSV / JSON / SQL 文件导入数据">
+            导入
+          </Button>
+          <Button variant="ghost" size="sm" icon={<ArrowRightLeft size={13} />} onClick={() => setTransferOpen(true)} title="把该表数据复制到另一个连接 / 数据库">
+            传输
+          </Button>
           <div className="mx-1 h-5 w-px bg-border" />
           <Button
             variant="ghost"
@@ -375,6 +386,9 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           )}
         </span>
       </div>
+
+      <ImportDataModal open={importOpen} connectionId={connectionId} database={database} schema={schema} table={table} structure={structure} onClose={() => setImportOpen(false)} onDone={() => void load()} />
+      <TransferDataModal open={transferOpen} source={{ connectionId, database, schema, table }} onClose={() => setTransferOpen(false)} />
 
       {/* 新增 / 编辑弹窗 */}
       <Modal

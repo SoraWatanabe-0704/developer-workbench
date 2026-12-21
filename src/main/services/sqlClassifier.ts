@@ -455,6 +455,10 @@ export function analyzeSql(sql: string, dialect: DbDialect, opts: AnalyzeOptions
     } else {
       requiresConfirm = risk !== 'safe'
     }
+    // 跨库语句即使只读也需要确认（避免误操作其它库的数据）
+    if (c.crossDatabase && opts.mode !== 'manual') {
+      requiresConfirm = true
+    }
     // AI 生成的 SQL 一律需要人工确认（即使只读 SELECT 也不能自动执行）
     if (ai) {
       requiresConfirm = true

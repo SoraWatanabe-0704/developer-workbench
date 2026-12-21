@@ -2,11 +2,15 @@ import { Client } from '@elastic/elasticsearch'
 import type {
   Connection,
   ConnectionTestResult,
+  EsAliasInfo,
   EsClusterInfo,
   EsDslRequest,
   EsIndexDetail,
   EsIndexInfo,
-  EsSearchResult
+  EsIndexTemplateInfo,
+  EsSearchResult,
+  EsSnapshotInfo,
+  EsSnapshotRepoInfo
 } from '../../shared/types'
 import type { ConnectionManager, OperationLogger } from './coreStores'
 import type { HistoryStore } from './aiProviderService'
@@ -233,6 +237,181 @@ export class EsService {
     const client = await this.getClient(connectionId)
     await client.delete({ index, id, refresh: 'wait_for' })
     this.logOp(connectionId, '删除文档', `${index}/${id}`, true)
+  }
+
+
+  // ------------------------- 索引模板 / 别名 / 快照 / Reindex -------------------------
+
+  private async req<T = unknown>(connectionId: string, method: string, path: string, body?: unknown): Promise<T> {
+    try {
+      return (await this.rawRequest(connectionId, method, path, body)) as T
+    } catch (e) {
+      throw new Error(describeEsError(e))
+    }
+  }
+
+  async listTemplates(connectionId: string): Promise<EsIndexTemplateInfo[]> {
+    const res = await this.req<{ index_templates?: { name: string; index_template?: Record<string, unknown> }[] }>(connectionId, 'GET', '/_index_template')
+    return (res?.index_templates ?? [])
+      .map((t) => {
+        const body = t.index_template ?? {}
+        return {
+          name: t.name,
+          indexPatterns: Array.isArray(body.index_patterns) ? (body.index_patterns as string[]) : [],
+          priority: Number(body.priority ?? 0) || 0,
+          body: JSON.stringify(body, null, 2)
+        }
+      })
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  async putTemplate(connectionId: string, name: string, bodyText: string): Promise<boolean> {
+    if (!name.trim()) throw new Error('模板名不能为空')
+    let body: unknown
+    try {
+      body = JSON.parse(bodyText)
+    } catch (e) {
+      throw new Error('模板内容不是合法的 JSON：' + (e as Error).message)
+    }
+    await this.req(connectionId, 'PUT', `/_index_template/${encodeURIComponent(name.trim())}`, body)
+    this.logOp(connectionId, '创建/更新索引模板', name.trim(), true)
+    return true
+  }
+
+  async deleteTemplate(connectionId: string, name: string): Promise<boolean> {
+    await this.req(connectionId, 'DELETE', `/_index_template/${encodeURIComponent(name)}`)
+    this.logOp(connectionId, '删除索引模板', name, true)
+    return true
+  }
+
+  async listAliases(connectionId: string, index?: string): Promise<EsAliasInfo[]> {
+    const path = index?.trim() ? `/${encodeURIComponent(index.trim())}/_alias` : '/_alias'
+    const res = await this.req<Record<string, { aliases?: Record<string, { is_write_index?: boolean }> }>>(connectionId, 'GET', path)
+    const grouped = new Map<string, EsAliasInfo>()
+    for (const [idx, info] of Object.entries(res ?? {})) {
+      for (const [alias, meta] of Object.entries(info?.aliases ?? {})) {
+        const cur = grouped.get(alias) ?? { alias, indices: [], isWriteIndex: false }
+        cur.indices.push(idx)
+        if (meta?.is_write_index) cur.isWriteIndex = true
+        grouped.set(alias, cur)
+      }
+    }
+    return [...grouped.values()].sort((a, b) => a.alias.localeCompare(b.alias))
+  }
+
+  async updateAlias(connectionId: string, action: 'add' | 'remove', index: string, alias: string): Promise<boolean> {
+    if (!index.trim() || !alias.trim()) throw new Error('索引名与别名不能为空')
+    const actions = [{ [action]: { index: index.trim(), alias: alias.trim() } }]
+    await this.req(connectionId, 'POST', '/_aliases', { actions })
+    this.logOp(connectionId, action === 'add' ? '添加别名' : '移除别名', `${alias.trim()} → ${index.trim()}`, true)
+    return true
+  }
+
+  async listSnapshotRepos(connectionId: string): Promise<EsSnapshotRepoInfo[]> {
+    try {
+      const res = await this.req<Record<string, { type?: string; settings?: Record<string, unknown> }>>(connectionId, 'GET', '/_snapshot/_all')
+      return Object.entries(res ?? {})
+        .map(([name, info]) => ({ name, type: info?.type, settings: info?.settings }))
+        .sort((a, b) => a.name.localeCompare(b.name))
+    } catch (e) {
+      if (/404|repository_missing|missing/.test((e as Error).message)) return []
+      throw e
+    }
+  }
+
+  async createSnapshotRepo(connectionId: string, name: string, bodyText: string): Promise<boolean> {
+    if (!name.trim()) throw new Error('仓库名不能为空')
+    let body: unknown
+    try {
+      body = JSON.parse(bodyText)
+    } catch (e) {
+      throw new Error('仓库配置不是合法 JSON：' + (e as Error).message)
+    }
+    await this.req(connectionId, 'PUT', `/_snapshot/${encodeURIComponent(name.trim())}`, body)
+    this.logOp(connectionId, '创建快照仓库', name.trim(), true)
+    return true
+  }
+
+  async deleteSnapshotRepo(connectionId: string, name: string): Promise<boolean> {
+    await this.req(connectionId, 'DELETE', `/_snapshot/${encodeURIComponent(name)}`)
+    this.logOp(connectionId, '删除快照仓库', name, true)
+    return true
+  }
+
+  async listSnapshots(connectionId: string, repo: string): Promise<EsSnapshotInfo[]> {
+    const res = await this.req<{ snapshots?: { snapshot?: string; state?: string; indices?: string[]; start_time_in_millis?: number; end_time_in_millis?: number }[] }>(connectionId, 'GET', `/_snapshot/${encodeURIComponent(repo)}/_all`)
+    return (res?.snapshots ?? [])
+      .map((s) => ({
+        name: String(s.snapshot ?? ''),
+        state: s.state,
+        indices: s.indices ?? [],
+        startTime: s.start_time_in_millis ? new Date(s.start_time_in_millis).toISOString() : null,
+        endTime: s.end_time_in_millis ? new Date(s.end_time_in_millis).toISOString() : null
+      }))
+      .sort((a, b) => (b.startTime ?? '').localeCompare(a.startTime ?? ''))
+  }
+
+  async createSnapshot(connectionId: string, repo: string, snapshot: string, opts?: { indices?: string; includeGlobalState?: boolean }): Promise<unknown> {
+    if (!snapshot.trim()) throw new Error('快照名不能为空')
+    const body = { indices: opts?.indices?.trim() || '*', include_global_state: !!opts?.includeGlobalState }
+    const res = await this.req(connectionId, 'PUT', `/_snapshot/${encodeURIComponent(repo)}/${encodeURIComponent(snapshot.trim())}?wait_for_completion=true`, body)
+    this.logOp(connectionId, '创建快照', `${repo}/${snapshot.trim()}`, true)
+    return res
+  }
+
+  async restoreSnapshot(connectionId: string, repo: string, snapshot: string, opts?: { indices?: string; renamePattern?: string; renameReplacement?: string }): Promise<unknown> {
+    const body: Record<string, unknown> = {}
+    if (opts?.indices?.trim()) body.indices = opts.indices.trim()
+    if (opts?.renamePattern?.trim()) {
+      body.rename_pattern = opts.renamePattern.trim()
+      body.rename_replacement = opts.renameReplacement ?? ''
+    }
+    const res = await this.req(connectionId, 'POST', `/_snapshot/${encodeURIComponent(repo)}/${encodeURIComponent(snapshot)}/_restore?wait_for_completion=true`, body)
+    this.logOp(connectionId, '恢复快照', `${repo}/${snapshot}`, true)
+    return res
+  }
+
+  async reindex(connectionId: string, sourceIndex: string, destIndex: string, queryText?: string): Promise<Record<string, unknown>> {
+    if (!sourceIndex.trim() || !destIndex.trim()) throw new Error('源索引与目标索引不能为空')
+    if (sourceIndex.trim() === destIndex.trim()) throw new Error('源索引与目标索引不能相同')
+    const source: Record<string, unknown> = { index: sourceIndex.trim() }
+    if (queryText?.trim()) {
+      try {
+        source.query = JSON.parse(queryText)
+      } catch (e) {
+        throw new Error('查询条件不是合法 JSON：' + (e as Error).message)
+      }
+    }
+    const res = await this.req<Record<string, unknown>>(connectionId, 'POST', '/_reindex?refresh=true', { source, dest: { index: destIndex.trim() } })
+    this.logOp(connectionId, 'Reindex', `${sourceIndex.trim()} → ${destIndex.trim()}`, true)
+    return res
+  }
+
+  /** 读取索引 Mapping 中的全部字段路径（用于 DSL 编辑器字段补全） */
+  async getFields(connectionId: string, index: string): Promise<{ name: string; type: string }[]> {
+    if (!index.trim()) return []
+    let detail: EsIndexDetail
+    try {
+      detail = await this.getIndexDetail(connectionId, index.trim())
+    } catch {
+      return []
+    }
+    const mappings = (detail.mappings ?? {}) as { properties?: Record<string, unknown> }
+    const out: { name: string; type: string }[] = []
+    const walk = (props: Record<string, unknown> | undefined, prefix: string, depth: number): void => {
+      if (!props || depth > 8) return
+      for (const [name, raw] of Object.entries(props)) {
+        const prop = (raw ?? {}) as { type?: string; properties?: Record<string, unknown>; fields?: Record<string, { type?: string }> }
+        const full = prefix ? `${prefix}.${name}` : name
+        out.push({ name: full, type: prop.type || (prop.properties ? 'object' : '') })
+        if (prop.properties) walk(prop.properties, full, depth + 1)
+        if (prop.fields) {
+          for (const [sub, meta] of Object.entries(prop.fields)) out.push({ name: `${full}.${sub}`, type: meta?.type ?? '' })
+        }
+      }
+    }
+    walk(mappings.properties, '', 0)
+    return out.slice(0, 800)
   }
 
   /** 原始 REST 请求（AI 工具 es.request 使用） */

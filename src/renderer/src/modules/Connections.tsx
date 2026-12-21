@@ -23,6 +23,7 @@ export function Connections(): React.JSX.Element {
   const [testing, setTesting] = useState<Record<string, boolean>>({})
   const [testResults, setTestResults] = useState<Record<string, ConnectionTestResult>>({})
   const [ioOpen, setIoOpen] = useState(false)
+  const [envText, setEnvText] = useState('')
   const [ioSecrets, setIoSecrets] = useState(false)
   const [ioText, setIoText] = useState('')
 
@@ -293,6 +294,56 @@ export function Connections(): React.JSX.Element {
             </div>
             <textarea className="field field-mono h-[90px] resize-none text-[11px]" placeholder="粘贴导出文件 JSON 内容" value={ioText.startsWith('{') && ioText.includes('"connections"') ? '' : ioText} onChange={(e) => setIoText(e.target.value)} />
             <div className="mt-1.5 text-[11px] text-muted-foreground">导入会为每个连接生成新 ID（不会覆盖现有连接），凭据字段会重新写入安全存储。</div>
+          </div>
+          <div className="rounded-lg border border-border bg-panel p-3">
+            <div className="mb-2 text-[12.5px] font-semibold">从 .env 导入连接</div>
+            <div className="mb-2 flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  const p = await api.dialog.pickFile({ title: '选择 .env 文件' })
+                  if (!p) return
+                  try {
+                    const res = await api.connections.importEnv(await api.file.readText(p))
+                    toast(res.created > 0 ? 'success' : 'info', `从 .env 导入：新增 ${res.created} 个连接${res.skipped ? `，跳过已存在 ${res.skipped} 个` : ''}`)
+                    if (res.warnings.length) toast('info', res.warnings.slice(0, 2).join('；'))
+                    void useApp.getState().refreshConnections()
+                  } catch (e) {
+                    toast('error', '导入失败：' + errMsg(e))
+                  }
+                }}
+              >
+                选择 .env 文件…
+              </Button>
+              <span className="self-center text-[11px] text-muted-foreground">支持 DATABASE_URL / MYSQL_* / PG* / REDIS_URL / REDIS_* / ELASTICSEARCH_URL 等变量</span>
+            </div>
+            <textarea
+              className="field field-mono h-[80px] resize-none text-[11px]"
+              placeholder={'示例：\nDATABASE_URL=postgres://user:pass@localhost:5432/app\nREDIS_URL=redis://:password@localhost:6379/0'}
+              value={envText}
+              onChange={(e) => setEnvText(e.target.value)}
+            />
+            <div className="mt-2 flex justify-end">
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={!envText.trim()}
+                onClick={async () => {
+                  try {
+                    const res = await api.connections.importEnv(envText)
+                    toast(res.created > 0 ? 'success' : 'info', `从 .env 导入：新增 ${res.created} 个连接${res.skipped ? `，跳过已存在 ${res.skipped} 个` : ''}`)
+                    if (res.warnings.length) toast('info', res.warnings.slice(0, 2).join('；'))
+                    setEnvText('')
+                    void useApp.getState().refreshConnections()
+                  } catch (e) {
+                    toast('error', '导入失败：' + errMsg(e))
+                  }
+                }}
+              >
+                导入上方 .env 内容
+              </Button>
+            </div>
           </div>
           <div className="flex justify-end"><Button variant="ghost" size="md" onClick={() => setIoOpen(false)}>关闭</Button></div>
         </div>

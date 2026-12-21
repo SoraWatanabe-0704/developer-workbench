@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Bot, Clock, Database, Eraser, Layers, Pencil, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react'
+import { Activity, Bot, Clock, Database, Eraser, Layers, Pencil, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react'
 import type { RedisKeyDetail, RedisKeyInfo, WorkspaceTab } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, cn, errMsg, fmtBytes, fmtTime } from '../lib/utils'
 import { Badge, Button, Empty, Field, IconButton, Input, Modal, Select, Spinner, Textarea } from '../components/ui'
 import { useWorkspaceContext } from '../store/contextStore'
 import { askAiAboutTabContext } from '../lib/aiActions'
+import { RedisAnalysisModal } from '../components/RedisExtras'
 
 const TYPE_COLOR: Record<string, 'blue' | 'green' | 'amber' | 'purple' | 'teal' | 'orange' | 'gray'> = {
   string: 'blue',
@@ -62,6 +63,7 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
   // 弹窗
   const [newKeyModal, setNewKeyModal] = useState<{ key: string; type: string; value: string; ttl: string } | null>(null)
   const [renameModal, setRenameModal] = useState<{ value: string } | null>(null)
+  const [analysisOpen, setAnalysisOpen] = useState(false)
 
   // 发布 Redis 浏览器快照：当前筛选 + Key 列表 + 选中 Key 的完整详情，供 AI 上下文授权
   useEffect(() => {
@@ -228,7 +230,10 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
         <Badge color="gray">{conn.config.host}:{conn.config.port}/{conn.config.db ?? 0}</Badge>
         {dbsize !== null && <Badge color="blue">DBSIZE {dbsize.toLocaleString()}</Badge>}
         <span className="text-[11.5px] text-muted-foreground">已扫描 {scanned} 个 Key（SCAN 分页，不使用 KEYS *）</span>
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-1.5">
+          <Button variant="outline" size="sm" icon={<Activity size={13} />} onClick={() => setAnalysisOpen(true)} title="Info / Slowlog / BigKey / 集群 / PubSub">
+            运维分析
+          </Button>
           <Button variant="primary" size="sm" icon={<Plus size={13} />} onClick={() => setNewKeyModal({ key: '', type: 'string', value: '', ttl: '-1' })}>
             新建 Key
           </Button>
@@ -634,6 +639,7 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
           <Input autoFocus mono value={renameModal?.value ?? ''} onChange={(e) => setRenameModal({ value: e.target.value })} />
         </Field>
       </Modal>
+      <RedisAnalysisModal open={analysisOpen} connectionId={connectionId} onClose={() => setAnalysisOpen(false)} />
     </div>
   )
 }

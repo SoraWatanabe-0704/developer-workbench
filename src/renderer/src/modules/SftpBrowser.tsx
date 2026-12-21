@@ -442,6 +442,11 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                     取消
                   </button>
                 )}
+                {t.status === 'error' && (
+                  <button className="text-[11px] text-primary hover:underline" onClick={() => void startTransfer(t.direction, t.localPath, t.remotePath)}>
+                    重试
+                  </button>
+                )}
                 {t.error && <span className="max-w-[180px] truncate text-destructive" title={t.error}>{t.error}</span>}
               </div>
             ))}

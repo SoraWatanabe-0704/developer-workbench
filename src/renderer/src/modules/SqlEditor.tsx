@@ -10,20 +10,24 @@ import {
   Clock,
   Download,
   Eraser,
+  FolderOpen,
   History,
   Languages,
   ListTree,
   Play,
   RefreshCw,
+  Save,
   Send,
   ShieldAlert,
   Sparkles,
   Square,
+  Star,
   Table2,
+  Trash2,
   Wrench,
   X
 } from 'lucide-react'
-import type { DbDialect, Environment, QueryResult, ResultError, SqlConfirmationItem, SqlExecuteResponse, SqlStatementAnalysis, WorkspaceTab } from '@shared/types'
+import type { DbDialect, Environment, QueryFavorite, QueryResult, ResultError, SqlConfirmationItem, SqlExecuteResponse, SqlStatementAnalysis, WorkspaceTab } from '@shared/types'
 import { DB_KINDS } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, cellText, cn, downloadText, errMsg, fmtDuration, fmtTime, shortcutLabel } from '../lib/utils'
@@ -47,6 +51,7 @@ interface SqlTabState {
   message: { kind: 'ok' | 'error' | 'warn'; text: string } | null
   durationMs?: number
   showHistory: boolean
+  showFavorites: boolean
 }
 
 const tabCache = new Map<string, SqlTabState>()
@@ -64,7 +69,8 @@ function getState(tab: WorkspaceTab): SqlTabState {
       activeIdx: 0,
       pinnedResultIdxs: [],
       message: null,
-      showHistory: false
+      showHistory: false,
+      showFavorites: false
     }
     tabCache.set(tab.id, st)
   }
@@ -234,6 +240,8 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const [convertModal, setConvertModal] = useState<ConvertOptions | null>(null)
   const [selectedSql, setSelectedSql] = useState('')
   const [selection, setSelection] = useState<SqlSelectionSnapshot | null>(null)
+  const [favorites, setFavorites] = useState<QueryFavorite[]>([])
+  const [favModal, setFavModal] = useState<{ id?: string; name: string; content: string } | null>(null)
 
   // 发布当前 SQL 标签页快照，供 AI 面板「授权当前上下文」与上下文刷新读取
   const publishSnapshot = useCallback(
@@ -370,6 +378,58 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     if (state.showHistory) void loadHistory()
   }, [state.showHistory, loadHistory])
 
+  const loadFavorites = useCallback(async () => {
+    try {
+      const list = await api.favorites.list('sql', connectionId || null)
+      setFavorites(list)
+    } catch (e) {
+      toast('error', errMsg(e))
+    }
+  }, [connectionId, toast])
+
+  useEffect(() => {
+    if (state.showFavorites) void loadFavorites()
+  }, [state.showFavorites, loadFavorites])
+
+  const openSqlFile = useCallback(async () => {
+    try {
+      const path = await api.dialog.pickFile({ title: '打开 SQL 文件', filters: [{ name: 'SQL 文件', extensions: ['sql', 'txt'] }] })
+      if (!path) return
+      const text = await api.file.readText(path)
+      patch({ sql: text, aiGenerated: false, results: [], analysis: [], activeIdx: 0, pinnedResultIdxs: [], message: null })
+      setSelectedSql('')
+      setSelection(null)
+      updateTabParams(tab.id, { filePath: path })
+      updateTab(tab.id, { title: path.split(/[\\/]/).pop() || tab.title })
+      toast('success', `已打开 ${path}`)
+    } catch (e) {
+      toast('error', '打开文件失败：' + errMsg(e))
+    }
+  }, [patch, tab.id, tab.title, updateTabParams, updateTab, toast])
+
+  const saveSqlFile = useCallback(
+    async (saveAs: boolean) => {
+      try {
+        let path = tab.params.filePath
+        if (!path || saveAs) {
+          const suggested = path?.split(/[\\/]/).pop() || `query-${new Date().toISOString().slice(0, 10)}.sql`
+          const picked = await api.dialog.pickSavePath(suggested, [{ name: 'SQL 文件', extensions: ['sql'] }])
+          if (!picked) return
+          path = picked
+        }
+        await api.file.writeText(path, state.sql)
+        updateTabParams(tab.id, { filePath: path })
+        updateTab(tab.id, { title: path.split(/[\\/]/).pop() || tab.title })
+        toast('success', `已保存到 ${path}`)
+      } catch (e) {
+        toast('error', '保存文件失败：' + errMsg(e))
+      }
+    },
+    [state.sql, tab.params.filePath, tab.id, tab.title, updateTabParams, updateTab, toast]
+  )
+  const saveFileRef = useRef<(saveAs: boolean) => void>(() => undefined)
+  saveFileRef.current = (saveAs: boolean) => void saveSqlFile(saveAs)
+
   const focusEditor = (): void => editorRef.current?.focus()
 
   const getEditorSelectionSql = (): string => {
@@ -416,7 +476,11 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         activeIdx: withRows >= 0 ? withRows : 0,
         pinnedResultIdxs: [],
         durationMs: res.totalDurationMs,
-        message: err?.error ? { kind: 'error', text: err.error.message } : { kind: 'ok', text: `执行成功 · ${res.results?.length ?? 0} 条语句 · ${fmtDuration(res.totalDurationMs)}` }
+        message: res.cancelled
+          ? { kind: 'warn', text: `查询已取消（已完成 ${res.results?.length ?? 0} 条语句）` }
+          : err?.error
+            ? { kind: 'error', text: err.error.message }
+            : { kind: 'ok', text: `执行成功 · ${res.results?.length ?? 0} 条语句 · ${fmtDuration(res.totalDurationMs)}` }
       })
     } else if (res.status === 'blocked') {
       patch({ message: { kind: 'error', text: res.error || '该操作被策略禁止执行' } })
@@ -425,6 +489,16 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       patch({ message: { kind: 'error', text: res.error || '执行失败' } })
     }
     if (state.showHistory) void loadHistory()
+  }
+
+  const cancelSql = async (): Promise<void> => {
+    if (!connectionId) return
+    try {
+      await api.db.cancelQuery(connectionId)
+      patch({ message: { kind: 'warn', text: '正在取消查询…' } })
+    } catch (e) {
+      toast('error', errMsg(e))
+    }
   }
 
   const runSql = async (sqlText: string, opts?: { onlyStatementIndex?: number }): Promise<void> => {
@@ -563,6 +637,16 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       runRef.current('auto')
       return true
     }
+    if (e.key.toLowerCase() === 's' && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
+      e.preventDefault()
+      saveFileRef.current(false)
+      return true
+    }
+    if (e.key.toLowerCase() === 's' && (e.metaKey || e.ctrlKey) && e.shiftKey) {
+      e.preventDefault()
+      saveFileRef.current(true)
+      return true
+    }
     return false
   }
   useEffect(() => {
@@ -645,16 +729,21 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           </Badge>
         )}
         <div className="mx-1 h-5 w-px bg-border" />
-        <Button
-          variant="primary"
-          size="sm"
-          loading={state.running}
-          icon={state.running ? <Square size={12} /> : <Play size={13} />}
-          onClick={() => executeFromEditor('auto')}
-          title={`执行选中内容或全部 SQL（${shortcutLabel(settings.shortcuts.executeSql)}）`}
-        >
-          执行
-        </Button>
+        {state.running ? (
+          <Button variant="primary" size="sm" icon={<Square size={12} />} onClick={() => void cancelSql()} title="取消正在执行的查询">
+            取消
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<Play size={13} />}
+            onClick={() => executeFromEditor('auto')}
+            title={`执行选中内容或全部 SQL（${shortcutLabel(settings.shortcuts.executeSql)}）`}
+          >
+            执行
+          </Button>
+        )}
         <Button variant="outline" size="sm" disabled={state.running} onClick={() => executeFromEditor('current')} title="仅执行光标所在的语句">
           当前语句
         </Button>
@@ -706,6 +795,25 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           转换
         </Button>
         <div className="ml-auto flex items-center gap-0.5">
+          {tab.params.filePath && (
+            <span className="max-w-[160px] truncate px-1 font-mono text-[11px] text-muted-foreground" title={tab.params.filePath}>
+              {tab.params.filePath.split(/[\\/]/).pop()}
+            </span>
+          )}
+          <IconButton size="sm" title="打开本地 .sql 文件" onClick={() => void openSqlFile()}>
+            <FolderOpen size={14} />
+          </IconButton>
+          <IconButton size="sm" title="保存到本地文件（Ctrl/⌘+S）" onClick={() => void saveSqlFile(false)}>
+            <Save size={14} />
+          </IconButton>
+          <IconButton
+            size="sm"
+            title="收藏当前 SQL（查询片段库）"
+            disabled={!state.sql.trim()}
+            onClick={() => setFavModal({ name: '', content: effectiveSql() })}
+          >
+            <Star size={14} />
+          </IconButton>
           <IconButton size="sm" title="清空编辑器" onClick={() => { patch({ sql: '', results: [], analysis: [], activeIdx: 0, pinnedResultIdxs: [], message: null, aiGenerated: false }); setSelectedSql(''); setSelection(null) }}>
             <Eraser size={14} />
           </IconButton>
@@ -714,6 +822,9 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           </IconButton>
           <IconButton size="sm" title="SQL 历史" active={state.showHistory} onClick={() => patch({ showHistory: !state.showHistory })}>
             <History size={14} />
+          </IconButton>
+          <IconButton size="sm" title="SQL 收藏 / 片段库" active={state.showFavorites} onClick={() => patch({ showFavorites: !state.showFavorites })}>
+            <Star size={14} />
           </IconButton>
         </div>
       </div>
@@ -923,6 +1034,58 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           </div>
         </div>
 
+        {/* 收藏面板 */}
+        {state.showFavorites && (
+          <div className="flex w-[320px] shrink-0 flex-col border-l border-border bg-panel">
+            <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-3">
+              <span className="flex items-center gap-1.5 text-[12px] font-semibold"><Star size={13} /> SQL 收藏 / 片段</span>
+              <div className="flex items-center gap-1">
+                <button className="text-[11px] text-primary hover:underline" disabled={!state.sql.trim()} onClick={() => setFavModal({ name: '', content: effectiveSql() })}>
+                  + 收藏当前
+                </button>
+                <IconButton size="sm" title="关闭" onClick={() => patch({ showFavorites: false })}>
+                  <X size={14} />
+                </IconButton>
+              </div>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-2">
+              {favorites.length === 0 && <div className="p-3 text-center text-[12px] text-muted-foreground">还没有收藏。把常用 SQL 收藏起来，随时一键载入编辑器。</div>}
+              {favorites.map((f) => (
+                <div key={f.id} className="mb-1.5 rounded-lg border border-border bg-card p-2 hover:border-primary/40">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      className="min-w-0 flex-1 truncate text-left text-[12px] font-medium hover:text-primary"
+                      title="点击载入到编辑器"
+                      onClick={() => {
+                        patch({ sql: f.content, aiGenerated: false })
+                        setSelectedSql('')
+                        setSelection(null)
+                        focusEditor()
+                      }}
+                    >
+                      {f.name}
+                    </button>
+                    <IconButton size="sm" title="编辑收藏名称" onClick={() => setFavModal({ id: f.id, name: f.name, content: f.content })}>
+                      <Wrench size={12} />
+                    </IconButton>
+                    <IconButton
+                      size="sm"
+                      title="删除收藏"
+                      onClick={async () => {
+                        await api.favorites.remove(f.id).catch(() => undefined)
+                        void loadFavorites()
+                      }}
+                    >
+                      <Trash2 size={12} className="text-destructive" />
+                    </IconButton>
+                  </div>
+                  <div className="selectable mt-1 line-clamp-3 font-mono text-[11px] leading-snug text-muted-foreground">{f.content}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* 历史面板 */}
         {state.showHistory && (
           <div className="flex w-[320px] shrink-0 flex-col border-l border-border bg-panel">
@@ -977,6 +1140,51 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           </div>
         )}
       </div>
+
+      {/* 收藏弹窗 */}
+      <Modal
+        open={!!favModal}
+        onClose={() => setFavModal(null)}
+        title={favModal?.id ? '编辑 SQL 收藏' : '收藏当前 SQL'}
+        width={560}
+        footer={
+          <>
+            <Button variant="ghost" size="md" onClick={() => setFavModal(null)}>取消</Button>
+            <Button
+              variant="primary"
+              size="md"
+              onClick={async () => {
+                if (!favModal) return
+                if (!favModal.name.trim()) return toast('warning', '请输入收藏名称')
+                if (!favModal.content.trim()) return toast('warning', '收藏内容不能为空')
+                try {
+                  await api.favorites.save({ id: favModal.id, module: 'sql', connectionId: connectionId || null, name: favModal.name.trim(), content: favModal.content })
+                  toast('success', favModal.id ? '收藏已更新' : '已收藏')
+                  setFavModal(null)
+                  void loadFavorites()
+                } catch (e) {
+                  toast('error', errMsg(e))
+                }
+              }}
+            >
+              保存
+            </Button>
+          </>
+        }
+      >
+        {favModal && (
+          <div className="space-y-3">
+            <div>
+              <div className="mb-1 text-[12px] font-medium text-foreground/80">收藏名称</div>
+              <input className="field-sm w-full" autoFocus placeholder="如：最近 7 天订单统计" value={favModal.name} onChange={(e) => setFavModal({ ...favModal, name: e.target.value })} />
+            </div>
+            <div>
+              <div className="mb-1 text-[12px] font-medium text-foreground/80">SQL 内容</div>
+              <Textarea rows={10} className="font-mono" value={favModal.content} onChange={(e) => setFavModal({ ...favModal, content: e.target.value })} />
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* 执行确认弹窗 */}
       {confirmState && (

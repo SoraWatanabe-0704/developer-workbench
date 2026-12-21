@@ -12,6 +12,7 @@ import { StatusBar } from './components/StatusBar'
 import { AiPanel } from './components/AiPanel'
 import { CommandPalette } from './components/CommandPalette'
 import { ConfirmHost, ToastHost } from './components/ui'
+import { OnboardingWizard } from './components/Onboarding'
 import { Dashboard } from './modules/Dashboard'
 import { SqlEditor } from './modules/SqlEditor'
 import { TableData } from './modules/TableData'
@@ -138,6 +139,10 @@ export function App(): React.JSX.Element {
     root.style.colorScheme = themeResolved
   }, [themeResolved])
 
+  useEffect(() => {
+    document.documentElement.lang = settings.locale || 'zh-CN'
+  }, [settings.locale])
+
   // 界面缩放 / 动画开关 / 编辑器字体
   useEffect(() => {
     const root = document.documentElement
@@ -153,6 +158,25 @@ export function App(): React.JSX.Element {
     const off = api.events.onOperationLog((entry) => pushLog(entry))
     return off
   }, [pushLog])
+
+  // 会话恢复：主窗口在标签页 / 模块变化后防抖保存到本地数据库
+  const activeByModule = useApp((s) => s.activeByModule)
+  const canPersistSession = useApp((s) => s.canPersistSession)
+  useEffect(() => {
+    if (!ready || !canPersistSession) return
+    const timer = setTimeout(() => {
+      const st = useApp.getState()
+      void api.session
+        .save({
+          tabs: st.tabs.map((t) => ({ id: t.id, type: t.type, title: t.title, params: t.params, pinned: t.pinned })),
+          activeTabId: st.activeTabId,
+          activeModule: st.activeModule,
+          activeByModule: st.activeByModule as Record<string, string | null>
+        })
+        .catch(() => undefined)
+    }, 400)
+    return () => clearTimeout(timer)
+  }, [ready, canPersistSession, tabs, activeTabId, activeModule, activeByModule])
 
   // 多窗口数据同步：其它窗口修改设置 / 连接 / 环境后，当前窗口立即刷新
   useEffect(() => {
@@ -311,6 +335,7 @@ export function App(): React.JSX.Element {
       <ConfirmHost />
       <ToastHost />
       {paletteOpen && <CommandPalette />}
+      <OnboardingWizard />
     </div>
   )
 }

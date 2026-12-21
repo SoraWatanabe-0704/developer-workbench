@@ -2,29 +2,31 @@ import { Database, LayoutDashboard, Layers, ScrollText, Send, Server, SlidersHor
 import { useApp, type ModuleKey } from '../store/appStore'
 import { cn } from './ui'
 import { openLocalTerminal } from '../lib/terminal'
+import { useT } from '../lib/i18n'
 
-const ITEMS: { key: ModuleKey; label: string; icon: React.ReactNode }[] = [
-  { key: 'dashboard', label: '首页', icon: <LayoutDashboard size={18} /> },
-  { key: 'database', label: '数据库', icon: <Database size={18} /> },
-  { key: 'servers', label: '服务器', icon: <Server size={18} /> },
-  { key: 'redis', label: 'Redis', icon: <Boxes size={18} /> },
-  { key: 'elasticsearch', label: 'Elasticsearch', icon: <Search size={18} /> },
-  { key: 'api', label: 'API Client', icon: <Send size={18} /> },
-  { key: 'terminal', label: '本地终端', icon: <SquareTerminal size={18} /> },
-  { key: 'connections', label: '连接管理', icon: <SlidersHorizontal size={18} /> },
-  { key: 'environments', label: '环境管理', icon: <Layers size={18} /> },
-  { key: 'logs', label: '操作日志', icon: <ScrollText size={18} /> }
+const ITEMS: { key: ModuleKey; i18n: string; fallback: string; icon: React.ReactNode }[] = [
+  { key: 'dashboard', i18n: 'nav.dashboard', fallback: '首页', icon: <LayoutDashboard size={18} /> },
+  { key: 'database', i18n: 'nav.database', fallback: '数据库', icon: <Database size={18} /> },
+  { key: 'servers', i18n: 'nav.servers', fallback: '服务器', icon: <Server size={18} /> },
+  { key: 'redis', i18n: 'nav.redis', fallback: 'Redis', icon: <Boxes size={18} /> },
+  { key: 'elasticsearch', i18n: 'nav.elasticsearch', fallback: 'Elasticsearch', icon: <Search size={18} /> },
+  { key: 'api', i18n: 'nav.api', fallback: 'API Client', icon: <Send size={18} /> },
+  { key: 'terminal', i18n: 'nav.terminal', fallback: '本地终端', icon: <SquareTerminal size={18} /> },
+  { key: 'connections', i18n: 'nav.connections', fallback: '连接管理', icon: <SlidersHorizontal size={18} /> },
+  { key: 'environments', i18n: 'nav.environments', fallback: '环境管理', icon: <Layers size={18} /> },
+  { key: 'logs', i18n: 'nav.logs', fallback: '操作日志', icon: <ScrollText size={18} /> }
 ]
 
 export function ActivityBar(): React.JSX.Element {
   const active = useApp((s) => s.activeModule)
   const setActiveModule = useApp((s) => s.setActiveModule)
+  const t = useT()
   return (
     <div className="flex w-[54px] shrink-0 flex-col items-center gap-1 border-r border-border bg-sidebar py-2">
       {ITEMS.map((it) => (
         <button
           key={it.key}
-          title={it.label}
+          title={t(it.i18n) === it.i18n ? it.fallback : t(it.i18n)}
           onClick={() => {
             if (it.key === 'terminal') {
               const st = useApp.getState()

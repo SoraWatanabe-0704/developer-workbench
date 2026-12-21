@@ -73,6 +73,8 @@ interface AppState {
   paletteOpen: boolean
   paletteMode: 'commands' | 'search'
   sidebarVisible: boolean
+  /** 主窗口才持久化会话标签页（次窗口不覆盖主窗口会话） */
+  canPersistSession: boolean
 
   init: () => Promise<void>
   refreshEnvironments: () => Promise<void>
@@ -174,6 +176,7 @@ export const useApp = create<AppState>((set, get) => ({
   paletteOpen: false,
   paletteMode: 'commands',
   sidebarVisible: true,
+  canPersistSession: false,
 
   async init() {
     try {
@@ -209,8 +212,29 @@ export const useApp = create<AppState>((set, get) => ({
         })
         if (activeId) get().setActiveTab(activeId)
       } else {
-        // 默认进入首页（整页总览，不占标签）
-        get().setActiveModule('dashboard')
+        // 主窗口：恢复上次会话的标签页 / 当前模块；没有会话记录时进入首页
+        set({ canPersistSession: true })
+        const saved = await api.session.load().catch(() => null)
+        if (saved && Array.isArray(saved.tabs) && saved.tabs.length > 0) {
+          const idMap = new Map<string, string>()
+          saved.tabs.forEach((t) => {
+            if (!t || !t.type) return
+            const newId = get().openTab({ type: t.type, title: t.title, params: t.params ?? {}, pinned: t.pinned })
+            if (t.id) idMap.set(t.id, newId)
+          })
+          const restoredActive = saved.activeTabId ? (idMap.get(saved.activeTabId) ?? null) : null
+          const mod = saved.activeModule as ModuleKey
+          if (mod && isWorkspaceModule(mod) && restoredActive && get().tabs.some((t) => t.id === restoredActive)) {
+            const tab = get().tabs.find((t) => t.id === restoredActive)
+            set({ activeModule: moduleOfTab(tab!), activeTabId: restoredActive })
+          } else if (mod === 'logs' || mod === 'settings' || mod === 'connections' || mod === 'environments') {
+            set({ activeModule: mod })
+          } else {
+            get().setActiveModule('dashboard')
+          }
+        } else {
+          get().setActiveModule('dashboard')
+        }
       }
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
         const s = get().settings

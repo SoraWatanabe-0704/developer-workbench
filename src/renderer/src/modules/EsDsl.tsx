@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Bot, Braces, Clock, FileJson, Play, RefreshCw, RotateCcw, Search, Sparkles } from 'lucide-react'
-import type { EsIndexInfo, EsSearchResult, WorkspaceTab } from '@shared/types'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { editor as MonacoEditor } from 'monaco-editor'
+import { AlertTriangle, Bot, Braces, Clock, FileJson, Play, RefreshCw, RotateCcw, Search, Sparkles, Star, Trash2 } from 'lucide-react'
+import type { EsIndexInfo, EsSearchResult, QueryFavorite, WorkspaceTab } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, cn, errMsg, fmtTime } from '../lib/utils'
-import { Badge, Button, IconButton, Modal, Select, Spinner } from '../components/ui'
+import { Badge, Button, IconButton, Input, Modal, Select, Spinner } from '../components/ui'
 import { CodeEditor } from '../components/CodeEditor'
 import { SimpleMarkdown } from '../components/AiPanel'
 import { useWorkspaceContext } from '../store/contextStore'
@@ -42,6 +43,13 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const [durationMs, setDurationMs] = useState<number | null>(null)
   const [rightTab, setRightTab] = useState<'hits' | 'aggs' | 'raw'>('hits')
   const [history, setHistory] = useState<EsHistoryItem[]>([])
+  const [fields, setFields] = useState<{ name: string; type: string }[]>([])
+  const [fieldsQuery, setFieldsQuery] = useState('')
+  const [favorites, setFavorites] = useState<QueryFavorite[]>([])
+  const [favModal, setFavModal] = useState<{ id?: string; name: string; content: string } | null>(null)
+  const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null)
+  const fieldsRef = useRef<{ name: string; type: string }[]>([])
+  fieldsRef.current = fields
   const [aiOpen, setAiOpen] = useState(false)
   const [aiState, setAiState] = useState({
     question: '',
@@ -90,13 +98,54 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     }
   }, [connectionId])
 
+  const loadFavorites = useCallback(async (): Promise<void> => {
+    try {
+      setFavorites(await api.favorites.list('es', connectionId || null))
+    } catch {
+      /* ignore */
+    }
+  }, [connectionId])
+
   useEffect(() => {
     void api.es
       .listIndices(connectionId)
       .then(setIndices)
       .catch(() => setIndices([]))
     void loadHistory()
-  }, [connectionId, loadHistory])
+    void loadFavorites()
+  }, [connectionId, loadHistory, loadFavorites])
+
+  useEffect(() => {
+    if (!connectionId || !index.trim() || index.includes('*')) {
+      setFields([])
+      return
+    }
+    let alive = true
+    void api.es
+      .getFields(connectionId, index.trim())
+      .then((list) => alive && setFields(list))
+      .catch(() => alive && setFields([]))
+    return () => {
+      alive = false
+    }
+  }, [connectionId, index])
+
+  const filteredFields = useMemo(() => {
+    const kw = fieldsQuery.trim().toLowerCase()
+    return (kw ? fields.filter((f) => f.name.toLowerCase().includes(kw) || f.type.toLowerCase().includes(kw)) : fields).slice(0, 40)
+  }, [fields, fieldsQuery])
+
+  const insertField = (name: string): void => {
+    const ed = editorRef.current
+    if (!ed) {
+      void navigator.clipboard?.writeText(`"${name}"`)
+      return
+    }
+    const sel = ed.getSelection()
+    if (!sel) return
+    ed.executeEdits('es-insert-field', [{ range: sel, text: `"${name}"`, forceMoveMarkers: true }])
+    ed.focus()
+  }
 
   const run = useCallback(
     async (p?: number): Promise<void> => {
@@ -228,6 +277,9 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         <Button variant="ghost" size="sm" icon={<Sparkles size={12} className="text-teal-500" />} onClick={() => setAiOpen(true)} title="AI 生成 ES DSL / Painless 脚本">
           AI 写 DSL / 脚本
         </Button>
+        <Button variant="ghost" size="sm" icon={<Star size={12} />} onClick={() => setFavModal({ name: '', content: dsl })} title="收藏当前 DSL 查询">
+          收藏
+        </Button>
         <Select
           className="ml-auto h-7 w-[200px] text-[11.5px]"
           value=""
@@ -246,6 +298,26 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       <div className="flex min-h-0 flex-1">
         {/* 左：DSL 编辑 */}
         <div className="flex w-[44%] min-w-[320px] shrink-0 flex-col border-r border-border">
+          <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border bg-panel px-2 py-1.5">
+            <Search size={12} className="shrink-0 text-muted-foreground" />
+            <input className="field-sm h-6 w-[130px] shrink-0 text-[11px]" placeholder="字段补全（{index}）" value={fieldsQuery} onChange={(e) => setFieldsQuery(e.target.value)} />
+            {fields.length === 0 ? (
+              <span className="shrink-0 text-[11px] text-muted-foreground">选择索引后可查看字段并插入 DSL</span>
+            ) : (
+              filteredFields.map((f) => (
+                <button
+                  key={f.name}
+                  className="inline-flex shrink-0 items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10.5px] hover:border-primary/50 hover:text-primary"
+                  title={`${f.name} (${f.type}) · 点击插入到光标处`}
+                  onClick={() => insertField(f.name)}
+                >
+                  {f.name}
+                  <span className="text-[9.5px] text-muted-foreground">{f.type}</span>
+                </button>
+              ))
+            )}
+            {fields.length > 40 && filteredFields.length === 40 && <span className="shrink-0 text-[10.5px] text-muted-foreground">…共 {fields.length} 个字段</span>}
+          </div>
           <div className="min-h-0 flex-1">
             <CodeEditor
               language="json"
@@ -253,7 +325,27 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               onChange={setDsl}
               options={{ minimap: { enabled: false }, lineNumbers: 'on' }}
               onMount={(editor, monaco) => {
+                editorRef.current = editor
                 editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => void runRef.current(1))
+                const provider = monaco.languages.registerCompletionItemProvider('json', {
+                  triggerCharacters: ['"', '.'],
+                  provideCompletionItems: (model, position) => {
+                    const word = model.getWordUntilPosition(position)
+                    const range = { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: word.startColumn, endColumn: word.endColumn }
+                    const list = fieldsRef.current.slice(0, 300)
+                    if (list.length === 0) return { suggestions: [] }
+                    return {
+                      suggestions: list.map((f) => ({
+                        label: f.name,
+                        kind: monaco.languages.CompletionItemKind.Field,
+                        detail: f.type,
+                        insertText: f.name,
+                        range
+                      }))
+                    }
+                  }
+                })
+                editor.onDidDispose(() => provider.dispose())
               }}
             />
           </div>
@@ -262,7 +354,7 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               <span className="flex items-center gap-1"><FileJson size={12} /> 查询历史（点击载入）</span>
               <span>{history.length} 条</span>
             </div>
-            <div className="max-h-[130px] overflow-y-auto px-1.5 pb-1.5">
+            <div className="max-h-[110px] overflow-y-auto px-1.5 pb-1.5">
               {history.length === 0 && <div className="px-1 py-2 text-[11.5px] text-muted-foreground">暂无历史</div>}
               {history.map((h) => (
                 <button
@@ -279,6 +371,36 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                   <span className="shrink-0 rounded bg-muted px-1 text-[10px]">{h.indexName || '*'}</span>
                   <span className="min-w-0 flex-1 truncate">{h.dsl.replace(/\s+/g, ' ')}</span>
                 </button>
+              ))}
+            </div>
+            <div className="flex items-center justify-between border-t border-border px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
+              <span className="flex items-center gap-1"><Star size={12} /> 查询收藏（点击载入）</span>
+              <span>{favorites.length} 条</span>
+            </div>
+            <div className="max-h-[100px] overflow-y-auto px-1.5 pb-1.5">
+              {favorites.length === 0 && <div className="px-1 py-2 text-[11.5px] text-muted-foreground">暂无收藏（点击顶部「收藏」保存当前 DSL）</div>}
+              {favorites.map((f) => (
+                <div key={f.id} className="group flex items-center gap-1.5 rounded px-1.5 py-1 hover:bg-muted">
+                  <button
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left font-mono text-[11px]"
+                    onClick={() => setDsl(f.content)}
+                    title={f.content}
+                  >
+                    <Star size={11} className="shrink-0 text-amber-500" />
+                    <span className="shrink-0 text-foreground">{f.name}</span>
+                    <span className="min-w-0 flex-1 truncate text-muted-foreground">{f.content.replace(/\s+/g, ' ')}</span>
+                  </button>
+                  <button
+                    className="shrink-0 text-muted-foreground opacity-0 hover:text-destructive group-hover:opacity-100"
+                    title="删除收藏"
+                    onClick={async () => {
+                      await api.favorites.remove(f.id).catch(() => undefined)
+                      void loadFavorites()
+                    }}
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                </div>
               ))}
             </div>
           </div>
@@ -366,6 +488,38 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           </div>
         </div>
       </div>
+      <Modal
+        open={!!favModal}
+        onClose={() => setFavModal(null)}
+        title={favModal?.id ? '编辑 DSL 收藏' : '收藏当前 DSL'}
+        width={560}
+        footer={
+          <>
+            <Button variant="ghost" size="md" onClick={() => setFavModal(null)}>取消</Button>
+            <Button
+              variant="primary"
+              size="md"
+              onClick={async () => {
+                if (!favModal) return
+                if (!favModal.name.trim()) return
+                await api.favorites.save({ id: favModal.id, module: 'es', connectionId: connectionId || null, name: favModal.name.trim(), content: favModal.content }).catch(() => undefined)
+                setFavModal(null)
+                void loadFavorites()
+              }}
+            >
+              保存
+            </Button>
+          </>
+        }
+      >
+        {favModal && (
+          <div className="space-y-2">
+            <Input autoFocus value={favModal.name} placeholder="收藏名称，如：最近 7 天错误日志聚合" onChange={(e) => setFavModal({ ...favModal, name: e.target.value })} />
+            <pre className="max-h-[200px] overflow-auto rounded-lg border border-border bg-panel p-2 font-mono text-[11px]">{favModal.content}</pre>
+          </div>
+        )}
+      </Modal>
+
       <Modal
         open={aiOpen}
         onClose={() => setAiOpen(false)}

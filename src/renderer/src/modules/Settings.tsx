@@ -6,9 +6,11 @@ import {
   Database,
   Download,
   FileText,
+  Globe,
   Keyboard,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   Settings as SettingsIcon,
@@ -17,7 +19,7 @@ import {
   Upload,
   XCircle
 } from 'lucide-react'
-import { DEFAULT_SHORTCUTS, type AiProvider, type AiProviderInput, type AiProviderType, type AppSettings, type SqlExecutionMode } from '@shared/types'
+import { DEFAULT_REDACTION_RULES, DEFAULT_SHORTCUTS, type AiProvider, type AiProviderInput, type AiProviderType, type AiUsageStats, type AppSettings, type McpServerConfig, type RedactionRule, type ShellDangerRule, type SqlExecutionMode } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { useAiStore } from '../store/aiStore'
 import { useApiTree } from '../store/apiTreeStore'
@@ -139,6 +141,19 @@ function GeneralSection(): React.JSX.Element {
         </Card>
 
         <Card>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[13px] font-semibold">界面语言</div>
+              <div className="mt-0.5 text-[12px] text-muted-foreground">切换界面语言（核心导航与首页已支持中 / 英，其余模块将逐步补齐翻译）。</div>
+            </div>
+            <Select className="w-[160px]" value={settings.locale ?? 'zh-CN'} onChange={(e) => void updateSettings({ locale: e.target.value as AppSettings['locale'] })}>
+              <option value="zh-CN">简体中文</option>
+              <option value="en-US">English</option>
+            </Select>
+          </div>
+        </Card>
+
+        <Card>
           <div className="flex items-center justify-between">
             <div>
               <div className="text-[13px] font-semibold">界面动画</div>
@@ -166,9 +181,11 @@ interface ProviderForm {
   temperature: string
   maxTokens: string
   timeoutMs: string
+  inputPricePer1M: string
+  outputPricePer1M: string
 }
 
-const emptyProviderForm: ProviderForm = { name: '', type: 'openai', baseUrl: 'https://api.openai.com/v1', model: '', apiKey: '', hasKey: false, removeApiKey: false, temperature: '0.2', maxTokens: '4096', timeoutMs: '30000' }
+const emptyProviderForm: ProviderForm = { name: '', type: 'openai', baseUrl: 'https://api.openai.com/v1', model: '', apiKey: '', hasKey: false, removeApiKey: false, temperature: '0.2', maxTokens: '4096', timeoutMs: '30000', inputPricePer1M: '0', outputPricePer1M: '0' }
 
 function AiSection(): React.JSX.Element {
   const toast = useApp((s) => s.toast)
@@ -198,7 +215,7 @@ function AiSection(): React.JSX.Element {
 
   const openEdit = (p: AiProvider): void => {
     setTestResult(null)
-    setForm({ id: p.id, name: p.name, type: p.type, baseUrl: p.baseUrl, model: p.model, apiKey: '', hasKey: p.secretKeys.includes('apiKey'), removeApiKey: false, temperature: String(p.temperature), maxTokens: String(p.maxTokens), timeoutMs: String(p.timeoutMs) })
+    setForm({ id: p.id, name: p.name, type: p.type, baseUrl: p.baseUrl, model: p.model, apiKey: '', hasKey: p.secretKeys.includes('apiKey'), removeApiKey: false, temperature: String(p.temperature), maxTokens: String(p.maxTokens), timeoutMs: String(p.timeoutMs), inputPricePer1M: String(p.inputPricePer1M ?? 0), outputPricePer1M: String(p.outputPricePer1M ?? 0) })
   }
 
   const toInput = (f: ProviderForm): AiProviderInput & { id?: string } => ({
@@ -210,6 +227,8 @@ function AiSection(): React.JSX.Element {
     temperature: Number(f.temperature) || 0.2,
     maxTokens: Number(f.maxTokens) || 4096,
     timeoutMs: Number(f.timeoutMs) || 30000,
+    inputPricePer1M: Math.max(0, Number(f.inputPricePer1M) || 0),
+    outputPricePer1M: Math.max(0, Number(f.outputPricePer1M) || 0),
     ...(f.apiKey.trim() && !f.removeApiKey ? { apiKey: f.apiKey.trim() } : {}),
     ...(f.removeApiKey ? { removeApiKey: true } : {})
   })
@@ -303,6 +322,9 @@ function AiSection(): React.JSX.Element {
                 </div>
                 <div className="mt-1 break-all font-mono text-[11.5px] text-muted-foreground">{p.baseUrl} · 模型 {p.model}</div>
                 <div className="mt-0.5 text-[11px] text-muted-foreground">温度 {p.temperature} · 最大输出 {p.maxTokens} tokens · 超时 {p.timeoutMs}ms · 更新于 {fmtTime(p.updatedAt)}</div>
+                {(p.inputPricePer1M > 0 || p.outputPricePer1M > 0) && (
+                  <div className="mt-0.5 text-[11px] text-muted-foreground">计费：输入 ${p.inputPricePer1M}/1M · 输出 ${p.outputPricePer1M}/1M Token</div>
+                )}
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <Button variant="outline" size="xs" loading={!!rowTesting[p.id]} onClick={() => void testRow(p)}>测试</Button>
@@ -372,6 +394,14 @@ function AiSection(): React.JSX.Element {
               <Field label="Max Tokens"><Input mono value={form.maxTokens} onChange={(e) => setForm({ ...form, maxTokens: e.target.value })} /></Field>
               <Field label="超时（ms）"><Input mono value={form.timeoutMs} onChange={(e) => setForm({ ...form, timeoutMs: e.target.value })} /></Field>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="输入单价（美元 / 百万 Token）" hint="可选，用于费用估算；0 表示不计算费用">
+                <Input mono value={form.inputPricePer1M} onChange={(e) => setForm({ ...form, inputPricePer1M: e.target.value })} placeholder="0" />
+              </Field>
+              <Field label="输出单价（美元 / 百万 Token）" hint="例如 DeepSeek：输入 0.27 / 输出 1.10">
+                <Input mono value={form.outputPricePer1M} onChange={(e) => setForm({ ...form, outputPricePer1M: e.target.value })} placeholder="0" />
+              </Field>
+            </div>
             {testResult && (
               <div className={cn('flex items-start gap-2 rounded-lg border px-3 py-2 text-[12.5px]', testResult.ok ? 'border-emerald-500/30 bg-emerald-500/8 text-emerald-700 dark:text-emerald-400' : 'border-destructive/30 bg-destructive/8 text-destructive')}>
                 {testResult.ok ? <CheckCircle2 size={14} className="mt-[2px] shrink-0" /> : <XCircle size={14} className="mt-[2px] shrink-0" />}
@@ -381,7 +411,547 @@ function AiSection(): React.JSX.Element {
           </div>
         )}
       </Modal>
+
+      <div className="mt-6 space-y-4">
+        <AiUsageCard />
+        <RedactionCard />
+        <McpCard />
+      </div>
     </div>
+  )
+}
+
+// ------------------------------ AI 用量与预算 ------------------------------
+
+function AiUsageCard(): React.JSX.Element {
+  const settings = useApp((s) => s.settings)
+  const updateSettings = useApp((s) => s.updateSettings)
+  const confirm = useApp((s) => s.confirm)
+  const toast = useApp((s) => s.toast)
+  const [usage, setUsage] = useState<AiUsageStats | null>(null)
+  const [budget, setBudget] = useState(String(settings.aiMonthlyTokenBudget || 0))
+
+  const refresh = async (): Promise<void> => {
+    try {
+      setUsage(await api.ai.usage())
+    } catch {
+      setUsage(null)
+    }
+  }
+
+  useEffect(() => {
+    void refresh()
+    setBudget(String(settings.aiMonthlyTokenBudget || 0))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.aiMonthlyTokenBudget])
+
+  const saveBudget = async (): Promise<void> => {
+    const n = Math.max(0, Math.round(Number(budget) || 0))
+    await updateSettings({ aiMonthlyTokenBudget: n })
+    toast('success', n > 0 ? `月度 Token 预算已设置为 ${n.toLocaleString()}` : '已取消月度预算限制')
+    void refresh()
+  }
+
+  const pct = usage && usage.budgetTokens > 0 ? Math.min(100, Math.round((usage.monthTokens / usage.budgetTokens) * 100)) : 0
+  const maxDay = usage ? Math.max(1, ...usage.days.map((d) => d.tokens)) : 1
+
+  return (
+    <Card>
+      <div className="mb-3 flex items-center justify-between">
+        <div className="flex items-center gap-2 text-[13px] font-semibold"><Bot size={15} className="text-primary" /> Token 用量与月度预算</div>
+        <Button variant="ghost" size="xs" icon={<RefreshCw size={12} />} onClick={() => void refresh()}>刷新</Button>
+      </div>
+      {!usage ? (
+        <div className="flex items-center gap-2 text-[12px] text-muted-foreground"><Spinner size={12} /> 加载中…</div>
+      ) : (
+        <>
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="rounded-lg border border-border bg-panel p-3">
+              <div className="text-[11px] text-muted-foreground">本月 Token</div>
+              <div className="mt-0.5 text-[18px] font-semibold">{usage.monthTokens.toLocaleString()}</div>
+              <div className="text-[10.5px] text-muted-foreground">输入 {usage.monthPromptTokens.toLocaleString()} · 输出 {usage.monthCompletionTokens.toLocaleString()}</div>
+            </div>
+            <div className="rounded-lg border border-border bg-panel p-3">
+              <div className="text-[11px] text-muted-foreground">本月估算费用</div>
+              <div className="mt-0.5 text-[18px] font-semibold">${usage.monthCostUsd.toFixed(4)}</div>
+              <div className="text-[10.5px] text-muted-foreground">{usage.monthRequests} 次请求 · 累计 ${usage.totalCostUsd.toFixed(4)}</div>
+            </div>
+            <div className="rounded-lg border border-border bg-panel p-3">
+              <div className="text-[11px] text-muted-foreground">月度预算（Token）</div>
+              <div className="mt-1 flex items-center gap-1.5">
+                <Input className="h-7 w-[110px] text-[12px]" type="number" min={0} value={budget} onChange={(e) => setBudget(e.target.value)} />
+                <Button variant="outline" size="xs" icon={<Save size={11} />} onClick={() => void saveBudget()}>保存</Button>
+              </div>
+              <div className="text-[10.5px] text-muted-foreground">0 = 不限制；超出预算后 AI 调用会被阻止</div>
+            </div>
+          </div>
+          {usage.budgetTokens > 0 && (
+            <div className="mt-3">
+              <div className="mb-1 flex items-center justify-between text-[11.5px] text-muted-foreground">
+                <span>本月预算使用进度</span>
+                <span className={pct >= 90 ? 'text-destructive' : pct >= 70 ? 'text-amber-600' : ''}>{pct}%</span>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-muted">
+                <div className={cn('h-full rounded-full transition-all', pct >= 90 ? 'bg-destructive' : pct >= 70 ? 'bg-amber-500' : 'bg-primary')} style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          )}
+          {usage.days.length > 0 && (
+            <div className="mt-3">
+              <div className="mb-1 text-[11.5px] text-muted-foreground">近 30 天每日 Token</div>
+              <div className="flex h-12 items-end gap-[3px]">
+                {usage.days.map((d) => (
+                  <div key={d.date} title={`${d.date}：${d.tokens.toLocaleString()} tokens · $${d.costUsd.toFixed(4)}`} className="min-w-[4px] flex-1 rounded-t bg-primary/50 hover:bg-primary" style={{ height: `${Math.max(2, Math.round((d.tokens / maxDay) * 100))}%` }} />
+                ))}
+              </div>
+            </div>
+          )}
+          {usage.byModel.length > 0 && (
+            <div className="mt-3 overflow-hidden rounded-lg border border-border">
+              <table className="w-full text-[11.5px]">
+                <thead className="bg-panel text-muted-foreground"><tr><th className="px-2.5 py-1.5 text-left font-medium">模型</th><th className="px-2.5 py-1.5 text-right font-medium">请求</th><th className="px-2.5 py-1.5 text-right font-medium">输入</th><th className="px-2.5 py-1.5 text-right font-medium">输出</th><th className="px-2.5 py-1.5 text-right font-medium">费用（$）</th></tr></thead>
+                <tbody>
+                  {usage.byModel.map((m) => (
+                    <tr key={m.providerName + m.model} className="border-t border-border">
+                      <td className="px-2.5 py-1.5">{m.providerName ? `${m.providerName} · ` : ''}{m.model || '—'}</td>
+                      <td className="px-2.5 py-1.5 text-right">{m.requests}</td>
+                      <td className="px-2.5 py-1.5 text-right">{m.promptTokens.toLocaleString()}</td>
+                      <td className="px-2.5 py-1.5 text-right">{m.completionTokens.toLocaleString()}</td>
+                      <td className="px-2.5 py-1.5 text-right">{m.costUsd.toFixed(4)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="mt-3 flex items-center justify-between">
+            <span className="text-[11px] text-muted-foreground">费用按各模型配置的「美元 / 百万 Token」单价估算；未配置单价的模型费用记为 0。</span>
+            <Button
+              variant="ghost"
+              size="xs"
+              icon={<Trash2 size={11} />}
+              onClick={async () => {
+                const ok = await confirm({ title: '清空 AI 用量统计', message: '将删除所有历史 Token 用量与费用记录（不影响对话记录与模型配置）。', tone: 'danger', confirmLabel: '清空' })
+                if (!ok) return
+                await api.ai.clearUsage()
+                toast('success', '用量统计已清空')
+                void refresh()
+              }}
+            >
+              清空统计
+            </Button>
+          </div>
+        </>
+      )}
+    </Card>
+  )
+}
+
+// ------------------------------ AI 脱敏规则 ------------------------------
+
+function RedactionCard(): React.JSX.Element {
+  const settings = useApp((s) => s.settings)
+  const updateSettings = useApp((s) => s.updateSettings)
+  const toast = useApp((s) => s.toast)
+  const [rules, setRules] = useState<RedactionRule[]>(settings.aiRedaction?.rules ?? DEFAULT_REDACTION_RULES)
+  const [enabled, setEnabled] = useState(settings.aiRedaction?.enabled ?? true)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    setRules(settings.aiRedaction?.rules ?? DEFAULT_REDACTION_RULES)
+    setEnabled(settings.aiRedaction?.enabled ?? true)
+  }, [settings.aiRedaction])
+
+  const save = async (nextRules = rules, nextEnabled = enabled): Promise<void> => {
+    for (const r of nextRules) {
+      if (!r.pattern.trim()) return toast('warning', `规则「${r.name}」的正则表达式不能为空`)
+      try {
+        new RegExp(r.pattern, 'g')
+      } catch (e) {
+        return toast('error', `规则「${r.name}」的正则无效：${(e as Error).message}`)
+      }
+    }
+    setSaving(true)
+    try {
+      await updateSettings({ aiRedaction: { enabled: nextEnabled, rules: nextRules } })
+      toast('success', 'AI 脱敏规则已保存')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Card>
+      <div className="mb-2 flex items-center justify-between">
+        <div className="flex items-center gap-2 text-[13px] font-semibold"><ShieldCheck size={15} className="text-emerald-600" /> AI 发送前脱敏</div>
+        <Toggle
+          checked={enabled}
+          onChange={(v) => {
+            setEnabled(v)
+            void save(rules, v)
+          }}
+        />
+      </div>
+      <p className="mb-3 text-[12px] leading-relaxed text-muted-foreground">
+        开启后，所有发给 AI 模型的内容（对话、授权上下文、SQL / Redis / ES / API 等 AI 技能）在发送前都会按下方规则自动遮盖敏感信息；AI 面板的上下文卡片会显示「脱敏 N 处」并支持预览原文与遮盖效果。
+      </p>
+      <div className="mb-2 overflow-hidden rounded-lg border border-border">
+        <table className="w-full text-[11.5px]">
+          <thead className="bg-panel text-muted-foreground">
+            <tr>
+              <th className="w-[42px] px-2 py-1.5 text-left font-medium">启用</th>
+              <th className="w-[110px] px-2 py-1.5 text-left font-medium">名称</th>
+              <th className="px-2 py-1.5 text-left font-medium">正则表达式（JS）</th>
+              <th className="w-[110px] px-2 py-1.5 text-left font-medium">替换为</th>
+              <th className="w-[36px] px-2 py-1.5"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rules.map((r, i) => (
+              <tr key={r.id} className="border-t border-border">
+                <td className="px-2 py-1.5">
+                  <input type="checkbox" className="accent-[var(--primary)]" checked={r.enabled} onChange={(e) => setRules(rules.map((x, idx) => (idx === i ? { ...x, enabled: e.target.checked } : x)))} />
+                </td>
+                <td className="px-2 py-1.5">
+                  <input className="field-sm w-full" value={r.name} onChange={(e) => setRules(rules.map((x, idx) => (idx === i ? { ...x, name: e.target.value } : x)))} />
+                </td>
+                <td className="px-2 py-1.5">
+                  <input className="field-sm w-full font-mono text-[11px]" value={r.pattern} onChange={(e) => setRules(rules.map((x, idx) => (idx === i ? { ...x, pattern: e.target.value } : x)))} />
+                </td>
+                <td className="px-2 py-1.5">
+                  <input className="field-sm w-full" value={r.replacement} onChange={(e) => setRules(rules.map((x, idx) => (idx === i ? { ...x, replacement: e.target.value } : x)))} />
+                </td>
+                <td className="px-1 py-1.5">
+                  <IconButton size="sm" title="删除规则" onClick={() => setRules(rules.filter((_, idx) => idx !== i))}>
+                    <Trash2 size={12} className="text-destructive" />
+                  </IconButton>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          size="xs"
+          icon={<Plus size={12} />}
+          onClick={() => setRules([...rules, { id: `rule_${Date.now()}`, name: '自定义规则', pattern: '', replacement: '[已脱敏]', enabled: true }])}
+        >
+          添加规则
+        </Button>
+        <Button variant="primary" size="xs" icon={<Save size={12} />} loading={saving} onClick={() => void save()}>
+          保存脱敏规则
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          icon={<RotateCcw size={12} />}
+          onClick={() => {
+            setRules(DEFAULT_REDACTION_RULES)
+            setEnabled(true)
+            void save(DEFAULT_REDACTION_RULES, true)
+          }}
+        >
+          恢复默认规则
+        </Button>
+      </div>
+    </Card>
+  )
+}
+
+
+// ------------------------------ MCP Client / Server ------------------------------
+
+interface McpFormState {
+  id?: string
+  name: string
+  transport: 'stdio' | 'http'
+  command: string
+  argsText: string
+  envText: string
+  url: string
+  headersText: string
+  enabled: boolean
+}
+
+function McpCard(): React.JSX.Element {
+  const settings = useApp((s) => s.settings)
+  const updateSettings = useApp((s) => s.updateSettings)
+  const confirm = useApp((s) => s.confirm)
+  const toast = useApp((s) => s.toast)
+  const [servers, setServers] = useState<McpServerConfig[]>([])
+  const [status, setStatus] = useState<{ running: boolean; port: number; url: string; token: string; error?: string } | null>(null)
+  const [form, setForm] = useState<McpFormState | null>(null)
+  const [portDraft, setPortDraft] = useState(String(settings.mcpServerPort || 3927))
+  const [testing, setTesting] = useState<Record<string, boolean>>({})
+  const [saving, setSaving] = useState(false)
+
+  const refresh = async (): Promise<void> => {
+    try {
+      const [list, st] = await Promise.all([api.ai.listMcpServers(), api.ai.mcpServerStatus()])
+      setServers(list)
+      setStatus(st)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  useEffect(() => {
+    void refresh()
+    setPortDraft(String(settings.mcpServerPort || 3927))
+  }, [settings.mcpServerPort, settings.mcpServerEnabled])
+
+  const openEdit = (srv: McpServerConfig): void => {
+    setForm({
+      id: srv.id,
+      name: srv.name,
+      transport: srv.transport,
+      command: srv.command ?? '',
+      argsText: (srv.args ?? []).join('\n'),
+      envText: Object.keys(srv.env ?? {}).length ? JSON.stringify(srv.env, null, 2) : '',
+      url: srv.url ?? '',
+      headersText: Object.keys(srv.headers ?? {}).length ? JSON.stringify(srv.headers, null, 2) : '',
+      enabled: srv.enabled
+    })
+  }
+
+  const saveForm = async (): Promise<void> => {
+    if (!form) return
+    if (!form.name.trim()) return toast('warning', '请输入服务器名称')
+    let env: Record<string, string> = {}
+    let headers: Record<string, string> = {}
+    try {
+      if (form.envText.trim()) env = JSON.parse(form.envText) as Record<string, string>
+    } catch (e) {
+      return toast('error', '环境变量不是合法 JSON：' + (e as Error).message)
+    }
+    try {
+      if (form.headersText.trim()) headers = JSON.parse(form.headersText) as Record<string, string>
+    } catch (e) {
+      return toast('error', 'Headers 不是合法 JSON：' + (e as Error).message)
+    }
+    setSaving(true)
+    try {
+      await api.ai.saveMcpServer({
+        id: form.id,
+        name: form.name.trim(),
+        transport: form.transport,
+        command: form.transport === 'stdio' ? form.command.trim() : undefined,
+        args: form.transport === 'stdio' ? form.argsText.split(/\r?\n/).map((a) => a.trim()).filter(Boolean) : undefined,
+        env: form.transport === 'stdio' && Object.keys(env).length ? env : undefined,
+        url: form.transport === 'http' ? form.url.trim() : undefined,
+        headers: form.transport === 'http' && Object.keys(headers).length ? headers : undefined,
+        enabled: form.enabled
+      })
+      toast('success', form.id ? 'MCP 服务器已更新' : 'MCP 服务器已添加')
+      setForm(null)
+      void refresh()
+    } catch (e) {
+      toast('error', errMsg(e))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const testServer = async (srv: McpServerConfig): Promise<void> => {
+    setTesting((t) => ({ ...t, [srv.id]: true }))
+    try {
+      const res = await api.ai.testMcpServer(srv.id)
+      if (res.ok) toast('success', `「${srv.name}」${res.message}`)
+      else toast('error', `「${srv.name}」连接失败：${res.message}`)
+    } finally {
+      setTesting((t) => ({ ...t, [srv.id]: false }))
+    }
+  }
+
+  const serverConfigSnippet = (): string => {
+    const url = status?.url || `http://127.0.0.1:${settings.mcpServerPort || 3927}/mcp`
+    return JSON.stringify(
+      {
+        mcpServers: {
+          'developer-workbench': {
+            type: 'http',
+            url,
+            headers: status?.token ? { Authorization: `Bearer ${status.token}` } : {}
+          }
+        }
+      },
+      null,
+      2
+    )
+  }
+
+  return (
+    <Card>
+      <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold"><Bot size={15} className="text-primary" /> MCP 集成（Client / Server）</div>
+      <p className="mb-3 text-[12px] leading-relaxed text-muted-foreground">
+        MCP（Model Context Protocol）让工作台与外部 AI 工具互通：作为 <b>Client</b> 连接外部 MCP Server 并把工具提供给全局 Agent；作为 <b>Server</b> 把工作台的只读查询能力暴露给 Claude Code / Cursor 等支持 MCP 的工具。
+      </p>
+
+      {/* 内置 MCP Server */}
+      <div className="mb-4 rounded-lg border border-border bg-panel p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <div className="flex items-center gap-2 text-[12.5px] font-semibold">
+            内置 MCP Server
+            <Badge color={status?.running ? 'green' : 'gray'}>{status?.running ? `运行中 · 127.0.0.1:${status.port}` : '未启动'}</Badge>
+            {status?.error && <span className="text-[11px] text-destructive">{status.error}</span>}
+          </div>
+          <Toggle checked={settings.mcpServerEnabled} onChange={(v) => void updateSettings({ mcpServerEnabled: v })} />
+        </div>
+        {settings.mcpServerEnabled && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2 text-[12px]">
+              <span className="text-muted-foreground">监听端口</span>
+              <Input className="h-7 w-[90px] text-[12px]" value={portDraft} onChange={(e) => setPortDraft(e.target.value)} />
+              <Button
+                variant="outline"
+                size="xs"
+                icon={<Save size={11} />}
+                onClick={async () => {
+                  const n = Number(portDraft)
+                  if (!Number.isInteger(n) || n < 1024 || n > 65535) return toast('warning', '端口需在 1024-65535 之间')
+                  await updateSettings({ mcpServerPort: n })
+                  setTimeout(() => void refresh(), 400)
+                  toast('success', 'MCP Server 端口已更新并重新应用')
+                }}
+              >
+                保存端口
+              </Button>
+              <span className="text-muted-foreground">访问 Token（Bearer）</span>
+              <code className="max-w-[220px] truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">{status?.token || '（自动生成中…）'}</code>
+              <Button variant="ghost" size="xs" onClick={() => { if (status?.token) { void navigator.clipboard.writeText(status.token); toast('success', '已复制 Token') } }}>复制 Token</Button>
+              <Button variant="ghost" size="xs" onClick={() => { void updateSettings({ mcpServerToken: '' }).then(() => setTimeout(() => void refresh(), 400)); toast('info', '将重新生成 Token') }}>重置 Token</Button>
+            </div>
+            <div className="text-[11.5px] leading-relaxed text-muted-foreground">
+              提供只读工具：db_list_connections / db_schema / db_query / redis_command（仅安全命令）/ es_search / recent_logs / http_get。仅监听本机 127.0.0.1，并通过 Bearer Token 鉴权。
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="xs" onClick={() => { void navigator.clipboard.writeText(serverConfigSnippet()); toast('success', '已复制 MCP 客户端配置 JSON') }}>复制 MCP 配置 JSON</Button>
+              <span className="font-mono text-[10.5px] text-muted-foreground">{status?.url || `http://127.0.0.1:${settings.mcpServerPort}/mcp`}</span>
+            </div>
+            <pre className="selectable max-h-[130px] overflow-auto rounded-md border border-border bg-card p-2 font-mono text-[10.5px] leading-relaxed">{serverConfigSnippet()}</pre>
+          </div>
+        )}
+      </div>
+
+      {/* 外部 MCP Servers */}
+      <div className="mb-2 flex items-center justify-between">
+        <div className="text-[12.5px] font-semibold">外部 MCP Server（Client，{servers.length}）</div>
+        <Button
+          variant="outline"
+          size="xs"
+          icon={<Plus size={12} />}
+          onClick={() => setForm({ name: '', transport: 'stdio', command: '', argsText: '', envText: '', url: '', headersText: '', enabled: true })}
+        >
+          添加 MCP Server
+        </Button>
+      </div>
+      {servers.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-border p-3 text-[12px] text-muted-foreground">还没有外部 MCP Server。添加后，其工具会在「Agent 模式」中可用（每次调用仍需确认）。</div>
+      ) : (
+        <div className="space-y-1.5">
+          {servers.map((srv) => (
+            <div key={srv.id} className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-2 text-[12px]">
+              <Badge color={srv.transport === 'http' ? 'purple' : 'blue'}>{srv.transport}</Badge>
+              <span className="min-w-0 shrink-0 max-w-[160px] truncate font-medium">{srv.name}</span>
+              <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">{srv.transport === 'http' ? srv.url : [srv.command, ...(srv.args ?? [])].join(' ')}</span>
+              <Badge color={srv.enabled ? 'green' : 'gray'}>{srv.enabled ? '已启用' : '已停用'}</Badge>
+              <Button variant="ghost" size="xs" loading={!!testing[srv.id]} onClick={() => void testServer(srv)}>测试</Button>
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={async () => {
+                  try {
+                    await api.ai.saveMcpServer({ id: srv.id, name: srv.name, transport: srv.transport, command: srv.command, args: srv.args, env: srv.env, url: srv.url, headers: srv.headers, enabled: !srv.enabled })
+                    void refresh()
+                  } catch (e) {
+                    toast('error', errMsg(e))
+                  }
+                }}
+              >
+                {srv.enabled ? '停用' : '启用'}
+              </Button>
+              <IconButton size="sm" title="编辑" onClick={() => openEdit(srv)}><Pencil size={12} /></IconButton>
+              <IconButton
+                size="sm"
+                title="删除"
+                onClick={async () => {
+                  const ok = await confirm({ title: '删除 MCP Server', message: `确定删除「${srv.name}」的 MCP 配置吗？`, tone: 'danger', confirmLabel: '删除' })
+                  if (!ok) return
+                  await api.ai.deleteMcpServer(srv.id).catch(() => undefined)
+                  void refresh()
+                }}
+              >
+                <Trash2 size={12} className="text-destructive" />
+              </IconButton>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Modal
+        open={!!form}
+        onClose={() => setForm(null)}
+        title={form?.id ? '编辑 MCP Server' : '添加 MCP Server'}
+        width={600}
+        footer={
+          <>
+            <Button variant="ghost" size="md" onClick={() => setForm(null)}>取消</Button>
+            <Button variant="primary" size="md" loading={saving} onClick={() => void saveForm()}>保存</Button>
+          </>
+        }
+      >
+        {form && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <div className="mb-1 text-[12px] font-medium">名称</div>
+                <Input autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="如 filesystem / github" />
+              </div>
+              <div>
+                <div className="mb-1 text-[12px] font-medium">传输方式</div>
+                <Select value={form.transport} onChange={(e) => setForm({ ...form, transport: e.target.value as 'stdio' | 'http' })}>
+                  <option value="stdio">stdio（本地命令）</option>
+                  <option value="http">Streamable HTTP</option>
+                </Select>
+              </div>
+            </div>
+            {form.transport === 'stdio' ? (
+              <>
+                <div>
+                  <div className="mb-1 text-[12px] font-medium">启动命令</div>
+                  <Input mono value={form.command} onChange={(e) => setForm({ ...form, command: e.target.value })} placeholder="如 npx" />
+                </div>
+                <div>
+                  <div className="mb-1 text-[12px] font-medium">参数（每行一个）</div>
+                  <textarea className="field h-[84px] resize-none py-2 font-mono text-[11.5px]" value={form.argsText} onChange={(e) => setForm({ ...form, argsText: e.target.value })} placeholder={'-y\n@modelcontextprotocol/server-filesystem\n/tmp'} />
+                </div>
+                <div>
+                  <div className="mb-1 text-[12px] font-medium">环境变量（JSON，可选）</div>
+                  <textarea className="field h-[64px] resize-none py-2 font-mono text-[11.5px]" value={form.envText} onChange={(e) => setForm({ ...form, envText: e.target.value })} placeholder={'{ "GITHUB_TOKEN": "..." }'} />
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <div className="mb-1 text-[12px] font-medium">URL</div>
+                  <Input mono value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="http://127.0.0.1:3000/mcp" />
+                </div>
+                <div>
+                  <div className="mb-1 text-[12px] font-medium">Headers（JSON，可选）</div>
+                  <textarea className="field h-[64px] resize-none py-2 font-mono text-[11.5px]" value={form.headersText} onChange={(e) => setForm({ ...form, headersText: e.target.value })} placeholder={'{ "Authorization": "Bearer ..." }'} />
+                </div>
+              </>
+            )}
+            <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
+              <input type="checkbox" className="accent-[var(--primary)]" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
+              启用（工具会提供给全局 Agent）
+            </label>
+          </div>
+        )}
+      </Modal>
+    </Card>
   )
 }
 
@@ -475,7 +1045,182 @@ function SqlSection(): React.JSX.Element {
           </div>
         )}
       </Card>
+
+      <ShellRulesCard />
+      <NetworkApiCard />
     </div>
+  )
+}
+
+// ------------------------------ Shell 危险命令规则 ------------------------------
+
+function ShellRulesCard(): React.JSX.Element {
+  const settings = useApp((s) => s.settings)
+  const updateSettings = useApp((s) => s.updateSettings)
+  const toast = useApp((s) => s.toast)
+  const [rules, setRules] = useState<ShellDangerRule[]>(settings.shellDangerRules ?? [])
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    setRules(settings.shellDangerRules ?? [])
+  }, [settings.shellDangerRules])
+
+  const save = async (next = rules): Promise<void> => {
+    for (const r of next) {
+      if (!r.pattern.trim()) return toast('warning', `规则「${r.name}」的正则不能为空`)
+      try {
+        new RegExp(r.pattern, 'i')
+      } catch (e) {
+        return toast('error', `规则「${r.name}」的正则无效：${(e as Error).message}`)
+      }
+    }
+    setSaving(true)
+    try {
+      await updateSettings({ shellDangerRules: next })
+      toast('success', 'Shell 危险命令规则已保存')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Card className="mt-4">
+      <div className="mb-2 flex items-center justify-between">
+        <div className="flex items-center gap-2 text-[13px] font-semibold"><ShieldCheck size={15} className="text-amber-600" /> Shell 危险命令规则</div>
+        <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
+          生产环境拒绝执行高危命令
+          <Toggle checked={settings.shellDenyHighRiskInProduction} onChange={(v) => void updateSettings({ shellDenyHighRiskInProduction: v })} />
+        </label>
+      </div>
+      <p className="mb-2 text-[12px] leading-relaxed text-muted-foreground">
+        用于 AI 生成的 Shell 命令与 SSH 运维 Agent 的风险识别。可添加自定义正则规则（名称包含「高危」时按高危处理）；开启「生产环境拒绝执行高危命令」后，生产环境连接上的高危命令会被直接拦截。
+      </p>
+      <div className="overflow-hidden rounded-lg border border-border">
+        <table className="w-full text-[11.5px]">
+          <thead className="bg-panel text-muted-foreground">
+            <tr>
+              <th className="w-[42px] px-2 py-1.5 text-left font-medium">启用</th>
+              <th className="w-[170px] px-2 py-1.5 text-left font-medium">规则名称</th>
+              <th className="px-2 py-1.5 text-left font-medium">正则表达式（不区分大小写）</th>
+              <th className="w-[36px] px-2 py-1.5"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rules.map((r, i) => (
+              <tr key={r.id} className="border-t border-border">
+                <td className="px-2 py-1.5"><input type="checkbox" className="accent-[var(--primary)]" checked={r.enabled} onChange={(e) => setRules(rules.map((x, idx) => (idx === i ? { ...x, enabled: e.target.checked } : x)))} /></td>
+                <td className="px-2 py-1.5"><input className="field-sm w-full" value={r.name} onChange={(e) => setRules(rules.map((x, idx) => (idx === i ? { ...x, name: e.target.value } : x)))} /></td>
+                <td className="px-2 py-1.5"><input className="field-sm w-full font-mono text-[11px]" value={r.pattern} onChange={(e) => setRules(rules.map((x, idx) => (idx === i ? { ...x, pattern: e.target.value } : x)))} /></td>
+                <td className="px-1 py-1.5"><IconButton size="sm" title="删除规则" onClick={() => setRules(rules.filter((_, idx) => idx !== i))}><Trash2 size={12} className="text-destructive" /></IconButton></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-2 flex items-center gap-2">
+        <Button variant="outline" size="xs" icon={<Plus size={12} />} onClick={() => setRules([...rules, { id: `shell_${Date.now()}`, name: '自定义危险规则', pattern: '', enabled: true }])}>添加规则</Button>
+        <Button variant="primary" size="xs" icon={<Save size={12} />} loading={saving} onClick={() => void save()}>保存规则</Button>
+      </div>
+    </Card>
+  )
+}
+
+// ------------------------------ 网络代理与 API Cookie ------------------------------
+
+function NetworkApiCard(): React.JSX.Element {
+  const settings = useApp((s) => s.settings)
+  const updateSettings = useApp((s) => s.updateSettings)
+  const toast = useApp((s) => s.toast)
+  const [proxy, setProxy] = useState(settings.apiProxyUrl ?? '')
+  const [cookies, setCookies] = useState<{ domain: string; name: string; value: string }[]>([])
+
+  const loadCookies = async (): Promise<void> => {
+    try {
+      setCookies(await api.api.listCookies())
+    } catch {
+      setCookies([])
+    }
+  }
+
+  useEffect(() => {
+    setProxy(settings.apiProxyUrl ?? '')
+  }, [settings.apiProxyUrl])
+
+  useEffect(() => {
+    void loadCookies()
+  }, [])
+
+  return (
+    <Card className="mt-4">
+      <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold"><Globe size={15} className="text-primary" /> API 调试网络</div>
+      <div className="space-y-3">
+        <div>
+          <div className="mb-1 text-[12px] font-medium text-foreground/80">HTTP / HTTPS 代理</div>
+          <div className="flex items-center gap-2">
+            <Input mono className="max-w-[360px]" value={proxy} onChange={(e) => setProxy(e.target.value)} placeholder="如 http://127.0.0.1:7890，留空使用系统网络设置" />
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Save size={12} />}
+              onClick={async () => {
+                await updateSettings({ apiProxyUrl: proxy.trim() })
+                toast('success', proxy.trim() ? 'API 代理已设置（对 API Client 请求生效）' : '已恢复为系统网络设置')
+              }}
+            >
+              保存代理
+            </Button>
+          </div>
+          <div className="mt-1 text-[11.5px] text-muted-foreground">配置后，API Client 的 HTTP 请求与 SSE / WebSocket 连接会走该代理。</div>
+        </div>
+
+        <div className="flex items-center justify-between border-t border-border pt-3">
+          <div>
+            <div className="text-[12.5px] font-medium">自动保存并发送 Cookie</div>
+            <div className="mt-0.5 text-[11.5px] text-muted-foreground">开启后，响应中的 Set-Cookie 会按域名保存，后续请求自动附带 Cookie Header（会话级，重启清空）。</div>
+          </div>
+          <Toggle checked={settings.apiUseCookies} onChange={(v) => void updateSettings({ apiUseCookies: v })} />
+        </div>
+
+        <div className="border-t border-border pt-3">
+          <div className="mb-1.5 flex items-center justify-between">
+            <div className="text-[12px] font-medium text-foreground/80">已保存 Cookie（{cookies.length}）</div>
+            <div className="flex items-center gap-1.5">
+              <Button variant="ghost" size="xs" icon={<RefreshCw size={11} />} onClick={() => void loadCookies()}>刷新</Button>
+              <Button
+                variant="ghost"
+                size="xs"
+                icon={<Trash2 size={11} />}
+                disabled={cookies.length === 0}
+                onClick={async () => {
+                  await api.api.clearCookies()
+                  setCookies([])
+                }}
+              >
+                清空 Cookie
+              </Button>
+            </div>
+          </div>
+          {cookies.length === 0 ? (
+            <div className="text-[11.5px] text-muted-foreground">暂无 Cookie</div>
+          ) : (
+            <div className="max-h-[160px] overflow-auto rounded-lg border border-border">
+              <table className="w-full text-[11.5px]">
+                <thead className="bg-panel text-muted-foreground"><tr><th className="px-2 py-1 text-left font-medium">域名</th><th className="px-2 py-1 text-left font-medium">名称</th><th className="px-2 py-1 text-left font-medium">值</th></tr></thead>
+                <tbody>
+                  {cookies.map((c, i) => (
+                    <tr key={i} className="border-t border-border">
+                      <td className="px-2 py-1 font-mono">{c.domain}</td>
+                      <td className="px-2 py-1 font-mono">{c.name}</td>
+                      <td className="max-w-[280px] truncate px-2 py-1 font-mono text-muted-foreground" title={c.value}>{c.value}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    </Card>
   )
 }
 
@@ -848,7 +1593,16 @@ function AboutSection(): React.JSX.Element {
         </ul>
       </Card>
 
-      <div className="mt-4 flex justify-end">
+      <div className="mt-4 flex items-center justify-end gap-4">
+        <button
+          className="text-[11.5px] text-primary underline hover:text-primary/80"
+          onClick={async () => {
+            await updateSettings({ onboardingDone: false })
+            useApp.getState().setActiveModule('dashboard')
+          }}
+        >
+          重新查看新手引导
+        </button>
         <button
           className="text-[11.5px] text-muted-foreground underline hover:text-foreground"
           onClick={async () => {

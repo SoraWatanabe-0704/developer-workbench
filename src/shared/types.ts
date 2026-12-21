@@ -243,6 +243,8 @@ export interface SqlExecuteResponse {
   environmentId?: string | null
   environmentType?: EnvironmentType | null
   analysis?: SqlStatementAnalysis[]
+  /** 用户主动取消了执行 */
+  cancelled?: boolean
 }
 
 export interface DbColumn {
@@ -714,6 +716,10 @@ export interface AiProvider {
   temperature: number
   maxTokens: number
   timeoutMs: number
+  /** 输入 Token 单价（美元 / 百万 Token），用于费用估算；0 表示未配置 */
+  inputPricePer1M: number
+  /** 输出 Token 单价（美元 / 百万 Token） */
+  outputPricePer1M: number
   secretKeys: string[]
   createdAt: number
   updatedAt: number
@@ -728,6 +734,8 @@ export interface AiProviderInput {
   temperature?: number
   maxTokens?: number
   timeoutMs?: number
+  inputPricePer1M?: number
+  outputPricePer1M?: number
   apiKey?: string
   removeApiKey?: boolean
 }
@@ -798,6 +806,8 @@ export interface AiAgentStepRequest {
   /** 用户显式授权的上下文（仅本地终端 Agent 透传，避免越权） */
   context?: AiContextSection[]
   messages: AiAgentRequestMessage[]
+  /** ssh：绑定单台 SSH 主机的受限运维 Agent；general：全局多模块 Agent（数据库 / Redis / ES / HTTP / SSH / MCP） */
+  mode?: 'ssh' | 'general'
 }
 
 export interface AiAgentStepResult {
@@ -817,6 +827,7 @@ export interface AiAgentExecRequest {
   tool: string
   args: Record<string, unknown>
   allowedLocalPaths: string[]
+  mode?: 'ssh' | 'general'
 }
 
 export interface AiAgentExecResult {
@@ -975,8 +986,44 @@ export interface LayoutState {
   bottomPanelTab: 'terminal' | 'output' | 'logs'
 }
 
+export interface RedactionRule {
+  id: string
+  name: string
+  /** JS 正则源码（不带首尾 / 与 flags；匹配时使用全局匹配） */
+  pattern: string
+  replacement: string
+  enabled: boolean
+}
+
+export interface RedactionSettings {
+  enabled: boolean
+  rules: RedactionRule[]
+}
+
+export const DEFAULT_REDACTION_RULES: RedactionRule[] = [
+  { id: 'phone', name: '手机号', pattern: '(?<!\\d)1[3-9]\\d{9}(?!\\d)', replacement: '[手机号]', enabled: true },
+  { id: 'email', name: '邮箱', pattern: '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}', replacement: '[邮箱]', enabled: true },
+  { id: 'idcard', name: '身份证号', pattern: '(?<!\\d)[1-9]\\d{5}(?:19|20)\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])\\d{3}[\\dXx](?!\\d)', replacement: '[身份证号]', enabled: true },
+  { id: 'secret', name: '密钥 / Token', pattern: '(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\\s+[A-Za-z0-9._-]{16,}|(?:password|passwd|secret|token|api[_-]?key)\\s*[=:]\\s*[^\\s,;"\']{6,})', replacement: '[密钥]', enabled: true },
+  { id: 'bankcard', name: '银行卡号', pattern: '(?<!\\d)[4-6]\\d{15,18}(?!\\d)', replacement: '[银行卡号]', enabled: false }
+]
+
+export interface ShellDangerRule {
+  id: string
+  name: string
+  pattern: string
+  enabled: boolean
+}
+
+export const DEFAULT_SHELL_DANGER_RULES: ShellDangerRule[] = [
+  { id: 'ssh-stop', name: '停止/重启/禁用系统服务', pattern: '(systemctl|service)\\s+(stop|restart|disable|mask)\\b', enabled: true },
+  { id: 'firewall-off', name: '关闭防火墙', pattern: '(ufw|firewalld).*(disable|stop)', enabled: true },
+  { id: 'rm-rf', name: '递归强制删除', pattern: 'rm\\s+-[a-zA-Z]*r[a-zA-Z]*f|rm\\s+-[a-zA-Z]*f[a-zA-Z]*r', enabled: true }
+]
+
 export interface AppSettings {
   theme: 'light' | 'dark' | 'system'
+  locale: 'zh-CN' | 'en-US'
   editorFontFamily: string
   editorFontSize: number
   uiScale: number
@@ -987,6 +1034,23 @@ export interface AppSettings {
   knownHosts: Record<string, string>
   apiGlobalVariables: KeyValueItem[]
   activeEnvironmentId: string | null
+  /** AI 发送前敏感信息脱敏 */
+  aiRedaction: RedactionSettings
+  /** 每月 AI Token 预算上限（0 表示不限制） */
+  aiMonthlyTokenBudget: number
+  /** 是否已完成首次启动引导 */
+  onboardingDone: boolean
+  /** Shell 危险命令自定义规则（在生产环境中默认拒绝执行高危命令） */
+  shellDangerRules: ShellDangerRule[]
+  shellDenyHighRiskInProduction: boolean
+  /** API 调试代理（如 http://127.0.0.1:7890，留空直连） */
+  apiProxyUrl: string
+  /** API 调试自动保存并发送 Cookie */
+  apiUseCookies: boolean
+  /** 内置 MCP Server（供 Claude Code / Cursor 等外部 AI 工具连接） */
+  mcpServerEnabled: boolean
+  mcpServerPort: number
+  mcpServerToken: string
 }
 
 export const DEFAULT_SHORTCUTS: Record<string, string> = {
@@ -1002,6 +1066,7 @@ export const DEFAULT_SHORTCUTS: Record<string, string> = {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'light',
+  locale: 'zh-CN',
   editorFontFamily: '"JetBrains Mono", "SF Mono", Menlo, Consolas, monospace',
   editorFontSize: 13,
   uiScale: 1,
@@ -1019,7 +1084,17 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   knownHosts: {},
   apiGlobalVariables: [],
-  activeEnvironmentId: null
+  activeEnvironmentId: null,
+  aiRedaction: { enabled: true, rules: DEFAULT_REDACTION_RULES },
+  aiMonthlyTokenBudget: 0,
+  onboardingDone: false,
+  shellDangerRules: DEFAULT_SHELL_DANGER_RULES,
+  shellDenyHighRiskInProduction: true,
+  apiProxyUrl: '',
+  apiUseCookies: true,
+  mcpServerEnabled: false,
+  mcpServerPort: 3927,
+  mcpServerToken: ''
 }
 
 // --------------------------------- Backup ----------------------------------
@@ -1076,6 +1151,10 @@ export interface WorkspaceTabParams {
   aiGenerated?: boolean
   /** 单例标签页（操作日志等）重复打开时用于触发页内刷新，不新增标签 */
   nonce?: number
+  /** SQL 编辑器当前关联的本地 .sql 文件路径 */
+  filePath?: string
+  /** API 调试模式：HTTP / WebSocket / SSE */
+  apiMode?: 'http' | 'ws' | 'sse'
 }
 
 export interface WorkspaceTab {
@@ -1097,3 +1176,422 @@ export interface WindowInitPayload {
 }
 
 export const MAX_PREVIEW_ROWS = 2000
+
+// --------------------------- Session / Favorites ----------------------------
+
+export interface SessionState {
+  tabs: (WindowBootstrapTab & { id?: string })[]
+  activeTabId: string | null
+  activeModule: string
+  activeByModule: Record<string, string | null>
+}
+
+export type FavoriteModule = 'sql' | 'es' | 'shell' | 'redis'
+
+export interface QueryFavorite {
+  id: string
+  module: FavoriteModule
+  connectionId: string | null
+  name: string
+  content: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface QueryFavoriteInput {
+  id?: string
+  module: FavoriteModule
+  connectionId?: string | null
+  name: string
+  content: string
+}
+
+// -------------------------- AI Usage / Conversations ------------------------
+
+export interface AiUsageStats {
+  monthTokens: number
+  monthPromptTokens: number
+  monthCompletionTokens: number
+  monthCostUsd: number
+  monthRequests: number
+  totalTokens: number
+  totalCostUsd: number
+  budgetTokens: number
+  byModel: { providerName: string; model: string; requests: number; promptTokens: number; completionTokens: number; costUsd: number }[]
+  days: { date: string; tokens: number; costUsd: number }[]
+}
+
+export interface AiConversationMessage {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  error?: string
+  durationMs?: number
+  provider?: string
+  ts: number
+  toolCalls?: {
+    id: string
+    name: string
+    args: Record<string, unknown>
+    status: 'pending' | 'running' | 'done' | 'error' | 'rejected'
+    result?: unknown
+    error?: string
+    risk?: 'safe' | 'confirm' | 'danger'
+    riskReason?: string
+  }[]
+}
+
+export interface AiConversation {
+  id: string
+  title: string
+  messages: AiConversationMessage[]
+  context: AiContextSection[]
+  createdAt: number
+  updatedAt: number
+}
+
+export interface AiConversationInput {
+  id?: string
+  title?: string
+  messages: AiConversationMessage[]
+  context?: AiContextSection[]
+}
+
+export interface PromptTemplate {
+  id: string
+  title: string
+  content: string
+  category: string
+  builtin: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface PromptTemplateInput {
+  id?: string
+  title: string
+  content: string
+  category?: string
+}
+
+export interface CustomSkill {
+  id: string
+  name: string
+  description: string
+  systemPrompt: string
+  inputHint: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface CustomSkillInput {
+  id?: string
+  name: string
+  description: string
+  systemPrompt: string
+  inputHint?: string
+}
+
+// ----------------------------------- MCP ------------------------------------
+
+export interface McpServerConfig {
+  id: string
+  name: string
+  transport: 'stdio' | 'http'
+  command?: string
+  args?: string[]
+  env?: Record<string, string>
+  url?: string
+  headers?: Record<string, string>
+  enabled: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface McpServerInput {
+  id?: string
+  name: string
+  transport: 'stdio' | 'http'
+  command?: string
+  args?: string[]
+  env?: Record<string, string>
+  url?: string
+  headers?: Record<string, string>
+  enabled?: boolean
+}
+
+export interface McpToolInfo {
+  serverId: string
+  serverName: string
+  name: string
+  description?: string
+  inputSchema?: Record<string, unknown>
+}
+
+export interface McpCallResult {
+  ok: boolean
+  content?: unknown
+  error?: string
+  durationMs?: number
+}
+
+// ------------------------------ Database extras -----------------------------
+
+export interface ImportRowsRequest {
+  connectionId: string
+  database?: string
+  schema?: string
+  table: string
+  columns: string[]
+  rows: (Record<string, unknown> | unknown[])[]
+  /** true 时先清空目标表再写入 */
+  truncateFirst?: boolean
+}
+
+export interface ImportRowsResult {
+  ok: boolean
+  inserted: number
+  failed: number
+  errors: string[]
+  truncated?: boolean
+}
+
+export interface SchemaDiffColumn {
+  name: string
+  status: 'same' | 'different' | 'onlyA' | 'onlyB'
+  a?: string
+  b?: string
+}
+
+export interface SchemaDiffTable {
+  name: string
+  status: 'same' | 'different' | 'onlyA' | 'onlyB'
+  columns: SchemaDiffColumn[]
+  indexesOnlyA: string[]
+  indexesOnlyB: string[]
+}
+
+export interface SchemaDiffResult {
+  tables: SchemaDiffTable[]
+  summary: { same: number; different: number; onlyA: number; onlyB: number }
+  generatedAt: number
+}
+
+export interface SchemaCompareRequest {
+  a: { connectionId: string; database?: string }
+  b: { connectionId: string; database?: string }
+}
+
+export interface DataTransferRequest {
+  source: { connectionId: string; database?: string; schema?: string; table: string }
+  target: { connectionId: string; database?: string; schema?: string; table: string }
+  createIfNotExists: boolean
+  truncateFirst?: boolean
+}
+
+export interface DataTransferResult {
+  ok: boolean
+  copiedRows: number
+  created: boolean
+  targetTable: string
+  error?: string
+  durationMs: number
+}
+
+export interface DumpRequest {
+  connectionId: string
+  database?: string
+  schema?: string
+  tables?: string[]
+  includeStructure: boolean
+  includeData: boolean
+  maxRowsPerTable?: number
+}
+
+export interface DumpResult {
+  path: string
+  tables: number
+  statements: number
+  bytes: number
+  durationMs: number
+  warnings: string[]
+}
+
+export interface RestoreFileRequest {
+  connectionId: string
+  database?: string
+  filePath: string
+}
+
+export interface RestoreFileResult {
+  ok: boolean
+  statements: number
+  failed: number
+  errors: string[]
+  durationMs: number
+}
+
+// ------------------------------ Port Forwarding -----------------------------
+
+export interface PortForwardRule {
+  id: string
+  connectionId: string
+  localHost: string
+  localPort: number
+  remoteHost: string
+  remotePort: number
+}
+
+export interface PortForwardStatus extends PortForwardRule {
+  status: 'running' | 'stopped' | 'error'
+  error?: string
+  connections: number
+}
+
+// ------------------------------ API Runner / WS -----------------------------
+
+export interface CollectionRunOptions {
+  collectionId: string
+  folderId?: string | null
+  environmentId?: string | null
+  stopOnFailure?: boolean
+  delayMs?: number
+  iterations?: number
+}
+
+export interface CollectionRunItemResult {
+  itemId: string
+  name: string
+  method: string
+  url: string
+  status: number | null
+  ok: boolean
+  durationMs: number
+  tests: ApiTestResult[]
+  error?: string
+}
+
+export interface CollectionRunResult {
+  collectionId: string
+  total: number
+  passed: number
+  failed: number
+  durationMs: number
+  items: CollectionRunItemResult[]
+}
+
+export interface ApiStreamRequest {
+  streamId: string
+  request: ApiRequestConfig
+  inheritedAuth?: ApiAuth
+  environmentId?: string | null
+  collectionVariables?: KeyValueItem[]
+}
+
+export interface ApiWsRequest {
+  wsId: string
+  url: string
+  headers?: { key: string; value: string }[]
+  protocols?: string[]
+  environmentId?: string | null
+}
+
+export interface ApiStreamEvent {
+  id: string
+  type: 'open' | 'message' | 'close' | 'error'
+  data?: string
+  code?: number
+  error?: string
+}
+
+// ------------------------------ Redis analytics -----------------------------
+
+export interface RedisSlowlogEntry {
+  id: number
+  timestamp: number
+  durationUs: number
+  command: string
+  clientAddr: string
+  clientName: string
+}
+
+export interface RedisBigKeyInfo {
+  key: string
+  type: string
+  sizeBytes: number
+  elements: number | null
+  ttl: number
+}
+
+export interface RedisBigKeyResult {
+  scanned: number
+  sampled: boolean
+  keys: RedisBigKeyInfo[]
+  durationMs: number
+}
+
+export interface RedisClusterNodeInfo {
+  id: string
+  address: string
+  flags: string[]
+  masterId: string | null
+  slots: string
+  linkState: string
+}
+
+export interface RedisInfoResult {
+  sections: { section: string; entries: { key: string; value: string }[] }[]
+}
+
+export interface RedisPubSubEvent {
+  connectionId: string
+  channel: string
+  message: string
+  ts: number
+}
+
+// ------------------------------ Elasticsearch -------------------------------
+
+export interface EsIndexTemplateInfo {
+  name: string
+  indexPatterns: string[]
+  priority?: number
+  body: string
+}
+
+export interface EsAliasInfo {
+  alias: string
+  indices: string[]
+  isWriteIndex?: boolean
+}
+
+export interface EsSnapshotRepoInfo {
+  name: string
+  type?: string
+  settings?: Record<string, unknown>
+}
+
+export interface EsSnapshotInfo {
+  name: string
+  state?: string
+  indices?: string[]
+  startTime?: string | null
+  endTime?: string | null
+}
+
+// --------------------------- Connection import ------------------------------
+
+export interface EnvImportResult {
+  created: number
+  skipped: number
+  connections: string[]
+  warnings: string[]
+}
+
+// ---------------------------------- MCP -------------------------------------
+
+export interface McpToolCallRequest {
+  serverId: string
+  name: string
+  args: Record<string, unknown>
+}
