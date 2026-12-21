@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Bot, Check, Eraser, FileText, Paperclip, Send, ShieldCheck, SquareTerminal, Upload, Wrench, X } from 'lucide-react'
+import { AlertTriangle, Bot, Check, Eraser, FileText, Paperclip, RefreshCw, Send, ShieldCheck, SquareTerminal, Upload, Wrench, X } from 'lucide-react'
 import { isWorkspaceModule, useApp } from '../store/appStore'
 import { useAiStore } from '../store/aiStore'
 import { api, errMsg, fmtDuration } from '../lib/utils'
 import { Badge, Button, Empty, IconButton, Select, Spinner, cn } from './ui'
 import { getTerminalOutput } from '../lib/terminalBuffer'
+import { useWorkspaceContext } from '../store/contextStore'
+import { isContextStale } from '../lib/aiContext'
+import { attachTabContext, refreshContextSection } from '../lib/aiActions'
 
 /** 极简 Markdown 渲染：代码块 + 行内代码 + 粗体 + 换行 */
 export function SimpleMarkdown({ text }: { text: string }): React.JSX.Element {
@@ -146,7 +149,9 @@ export function AiPanel(): React.JSX.Element {
   const sendAgent = useAiStore((s) => s.sendAgent)
   const [input, setInput] = useState('')
   const [dragging, setDragging] = useState(false)
+  const [refreshingKey, setRefreshingKey] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const snapshots = useWorkspaceContext((s) => s.snapshots)
 
   // 首页 / 设置等整页模块不会清空 activeTabId；只有当前确实处于工作区模块时才把标签页当作当前上下文
   const activeTab = isWorkspaceModule(activeModule) ? tabs.find((t) => t.id === activeTabId) : undefined
@@ -200,48 +205,51 @@ export function AiPanel(): React.JSX.Element {
     }
   }
 
+  const SUPPORTED_CONTEXT_TABS = new Set(['sql', 'table-data', 'table-structure', 'redis-browser', 'redis-command', 'es-dsl', 'es-index'])
+
   /** 授权当前模块上下文：用户显式点击才会把当前内容放入上下文（PRD 9.4） */
   const attachCurrentContext = async (): Promise<void> => {
     try {
-      if (!activeTab) return toast('info', '当前页面没有可授权的上下文（请切换到 SQL / 表 / 终端标签页）')
+      if (!activeTab) {
+        return toast('info', '当前页面没有可授权的上下文（请切换到 SQL / 表数据 / Redis / ES / 终端标签页）')
+      }
       const p = activeTab.params
-      if ((activeTab.type === 'sql' || activeTab.type === 'table-data' || activeTab.type === 'table-structure') && p.connectionId) {
-        const conn = connections.find((c) => c.id === p.connectionId)
-        if (activeTab.type === 'table-structure' || activeTab.type === 'table-data') {
-          const st = await api.db.tableStructure(p.connectionId, p.database, p.table || '')
-          useAiStore.getState().addContext({
-            title: `表结构：${p.table}${p.database ? ' @ ' + p.database : ''}`,
-            module: 'database',
-            content: `连接：${conn?.name ?? ''}（${conn?.kind}）\n表：${p.table}\n列：\n${st.columns.map((c) => `- ${c.name} ${c.dataType}${c.nullable ? '' : ' NOT NULL'}${c.primaryKey ? ' PK' : ''}`).join('\n')}\nDDL:\n${st.ddl ?? '(无)'}`
-          })
-        } else {
-          const sc = await api.db.schemaContext(p.connectionId, p.database)
-          useAiStore.getState().addContext({ title: `数据库 Schema：${conn?.name ?? ''}/${p.database ?? ''}`, module: 'database', content: sc.text })
-        }
-        toast('success', '已将当前数据库上下文加入授权列表')
-      } else if (activeTab.type === 'terminal') {
+      if (SUPPORTED_CONTEXT_TABS.has(activeTab.type)) {
+        const res = await attachTabContext(activeTab)
+        toast(res.ok ? 'success' : 'info', res.ok ? `已将当前标签页内容加入授权上下文（${res.count} 项）` : res.message)
+        return
+      }
+      if (activeTab.type === 'terminal') {
         const termId = p.path || p.title || activeTab.id
         const output = getTerminalOutput(termId).trim()
         const tail = output ? output.slice(-6000) : '（终端暂无输出）'
         if (p.connectionId) {
           const conn = connections.find((c) => c.id === p.connectionId)
-          useAiStore.getState().addContext({
-            title: `SSH 会话：${conn?.name ?? ''}`,
-            module: 'ssh',
-            content: `主机：${conn?.config.host}:${conn?.config.port}，用户：${conn?.config.username}。\n最近终端输出：\n${tail}`
-          })
+          useAiStore.getState().upsertContexts([
+            {
+              title: `SSH 会话：${conn?.name ?? ''}`,
+              module: 'ssh',
+              key: `terminal:${activeTab.id}:primary`,
+              tabId: activeTab.id,
+              content: `主机：${conn?.config.host}:${conn?.config.port}，用户：${conn?.config.username}。\n最近终端输出：\n${tail}`
+            }
+          ])
           toast('success', '已加入 SSH 会话上下文')
         } else {
-          useAiStore.getState().addContext({
-            title: `本地终端：${p.shell ?? 'bash'}`,
-            module: 'terminal',
-            content: `本地 Shell：${p.shell ?? 'bash'}（本地机器，非远程主机）。\n最近终端输出：\n${tail}`
-          })
+          useAiStore.getState().upsertContexts([
+            {
+              title: `本地终端：${p.shell ?? 'bash'}`,
+              module: 'terminal',
+              key: `terminal:${activeTab.id}:primary`,
+              tabId: activeTab.id,
+              content: `本地 Shell：${p.shell ?? 'bash'}（本地机器，非远程主机）。\n最近终端输出：\n${tail}`
+            }
+          ])
           toast('success', '已加入本地终端上下文')
         }
-      } else {
-        toast('info', '当前标签页没有可授权的上下文（支持 SQL / 表 / 终端）')
+        return
       }
+      toast('info', '当前标签页没有可授权的上下文（支持 SQL / 表数据 / Redis / ES / 终端）')
     } catch (e) {
       toast('error', '获取上下文失败：' + errMsg(e))
     }
@@ -333,15 +341,44 @@ export function AiPanel(): React.JSX.Element {
 
       {context.length > 0 && (
         <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-border bg-panel px-3 py-2">
-          {context.map((c, i) => (
-            <span key={i} className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-card px-2 py-0.5 text-[11.5px] text-foreground/85" title={c.content.slice(0, 2000)}>
-              <FileText size={11} className="text-primary" />
-              <span className="truncate">{c.title}</span>
-              <button onClick={() => removeContext(i)} className="text-muted-foreground hover:text-destructive">
-                <X size={11} />
-              </button>
-            </span>
-          ))}
+          {context.map((c, i) => {
+            const stale = isContextStale(c, snapshots)
+            const rk = c.key ?? `idx:${i}`
+            return (
+              <span
+                key={rk}
+                className={cn(
+                  'inline-flex max-w-full items-center gap-1 rounded-md border bg-card px-2 py-0.5 text-[11.5px] text-foreground/85',
+                  stale ? 'border-amber-500/60' : 'border-border'
+                )}
+                title={c.content.slice(0, 2000)}
+              >
+                <FileText size={11} className="shrink-0 text-primary" />
+                <span className="truncate">{c.title}</span>
+                {stale && (
+                  <>
+                    <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-400">内容已更新</span>
+                    <button
+                      className="shrink-0 text-primary hover:text-primary/80 disabled:opacity-50"
+                      title="用当前页面最新内容刷新该上下文"
+                      disabled={refreshingKey === rk}
+                      onClick={async () => {
+                        setRefreshingKey(rk)
+                        const ok = await refreshContextSection(c).catch(() => false)
+                        setRefreshingKey(null)
+                        if (ok) toast('success', '上下文已刷新为最新内容')
+                      }}
+                    >
+                      <RefreshCw size={11} className={refreshingKey === rk ? 'animate-spin-slow' : ''} />
+                    </button>
+                  </>
+                )}
+                <button onClick={() => removeContext(i)} className="shrink-0 text-muted-foreground hover:text-destructive">
+                  <X size={11} />
+                </button>
+              </span>
+            )
+          })}
           <button className="text-[11.5px] text-muted-foreground underline hover:text-foreground" onClick={clearContext}>
             清空上下文
           </button>

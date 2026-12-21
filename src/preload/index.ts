@@ -115,6 +115,7 @@ const api = {
     listObjects: (connectionId: string, database?: string) => invoke<{ tables: string[]; views: string[]; procedures: string[]; functions: string[]; triggers: string[] }>('db:listObjects', connectionId, database),
     tableStructure: (connectionId: string, database: string | undefined, table: string) => invoke<TableStructure>('db:tableStructure', connectionId, database, table),
     tableDdl: (connectionId: string, database: string | undefined, table: string) => invoke<string | null>('db:tableDdl', connectionId, database, table),
+    objectDefinition: (connectionId: string, type: import('@shared/types').DbObjectType, name: string, database?: string, schema?: string) => invoke<string | null>('db:objectDefinition', connectionId, type, name, database ?? schema),
     tableData: (req: TableDataRequest) => invoke<TableDataResult>('db:tableData', req),
     insertRow: (req: RowMutationRequest) => invoke<RowMutationResponse>('db:insertRow', req),
     updateRow: (req: RowMutationRequest) => invoke<RowMutationResponse>('db:updateRow', req),

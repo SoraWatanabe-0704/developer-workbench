@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3'
 import type {
   ConnectionConfig,
+  DbObjectType,
   DbObjects,
   ExplainResponse,
   RowMutationRequest,
@@ -217,6 +218,16 @@ export class SqliteAdapter implements DbAdapter {
     const dbName = database || this.currentDatabase() || 'main'
     const q = quoteIdent('sqlite', dbName)
     const row = this.ensure().prepare(`SELECT sql FROM ${q}.sqlite_master WHERE name = ?`).get(table) as { sql?: string } | undefined
+    return row?.sql ?? null
+  }
+
+  async getObjectDefinition(database: string | undefined, type: DbObjectType, name: string): Promise<string | null> {
+    if (type === 'procedure' || type === 'function') return null
+    const dbName = database || this.currentDatabase() || 'main'
+    const q = quoteIdent('sqlite', dbName)
+    const row = this.ensure()
+      .prepare(`SELECT sql FROM ${q}.sqlite_master WHERE name = ? AND type = ?`)
+      .get(name, type) as { sql?: string } | undefined
     return row?.sql ?? null
   }
 

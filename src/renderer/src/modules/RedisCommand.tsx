@@ -6,6 +6,8 @@ import { api, cn, errMsg, fmtDuration, fmtTime } from '../lib/utils'
 import { Badge, Button, Empty, IconButton, Modal, Spinner } from '../components/ui'
 import { SimpleMarkdown } from '../components/AiPanel'
 import { CodeEditor } from '../components/CodeEditor'
+import { useWorkspaceContext } from '../store/contextStore'
+import { askAiAboutTabContext } from '../lib/aiActions'
 
 const QUICK = ['PING', 'INFO server', 'DBSIZE', 'SCAN 0 COUNT 20', 'KEYS *', 'GET ', 'HSET ', 'TTL ']
 
@@ -40,6 +42,47 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
   const patchScript = (p: Partial<typeof scriptState>): void => setScriptState((s) => ({ ...s, ...p }))
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+
+  // 发布命令控制台快照：输入命令 + 最近执行结果 + Lua 脚本弹窗状态
+  useEffect(() => {
+    if (!connectionId) return
+    useWorkspaceContext.getState().publish({
+      kind: 'redis-command',
+      tabId: tab.id,
+      connectionId,
+      connectionName: conn?.name,
+      host: conn?.config.host,
+      port: conn?.config.port,
+      db: conn?.config.db,
+      input,
+      results,
+      script:
+        scriptOpen || scriptState.script.trim() || scriptState.keys.trim() || scriptState.argv.trim()
+          ? {
+              script: scriptState.script,
+              keys: scriptState.keys,
+              argv: scriptState.argv,
+              execError: scriptState.execError || undefined,
+              explanation: scriptState.explanation || undefined
+            }
+          : null
+    })
+  }, [
+    tab.id,
+    connectionId,
+    conn?.name,
+    conn?.config.host,
+    conn?.config.port,
+    conn?.config.db,
+    input,
+    results,
+    scriptOpen,
+    scriptState.script,
+    scriptState.keys,
+    scriptState.argv,
+    scriptState.execError,
+    scriptState.explanation
+  ])
 
   useEffect(() => {
     void api.db
@@ -93,13 +136,21 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
 
   const runAi = async (mode: 'generate' | 'explain'): Promise<void> => {
     if (mode === 'generate' && !aiQuestion.trim()) return
-    if (mode === 'explain' && !input.trim()) return toast('warning', '请先在命令输入框输入要解释的命令')
+    const latest = results[results.length - 1]
+    const cmd = input.trim() || latest?.command.trim() || ''
+    if (mode === 'explain' && !cmd) return toast('warning', '请先在命令输入框输入要解释的命令，或先执行一条命令')
+    const useLatestResult = !!latest && (!input.trim() || latest.command.trim() === input.trim())
+    const resultText = useLatestResult ? (latest!.ok ? latest!.formatted : latest!.error || latest!.formatted || '') : ''
     setAiModal({ mode, loading: true })
     try {
       const res =
         mode === 'generate'
           ? await api.ai.skill({ skill: 'redis-generate', messages: [], skillParams: { goal: aiQuestion.trim() } })
-          : await api.ai.skill({ skill: 'redis-explain', messages: [], skillParams: { command: input.trim() } })
+          : await api.ai.skill({
+              skill: 'redis-explain',
+              messages: [],
+              skillParams: { command: cmd, result: resultText ? resultText.slice(0, 8000) : undefined }
+            })
       if (!res.ok) {
         setAiModal({ mode, loading: false, error: res.error || 'AI 调用失败' })
         return
@@ -205,7 +256,7 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
         <span className="text-[13px] font-semibold">Redis 命令控制台</span>
         <Badge color="gray">{conn?.name ?? '未选择连接'} · {conn?.config.host}:{conn?.config.port}</Badge>
         <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" size="sm" icon={<Bot size={13} />} onClick={() => runAi('explain')} title="解释输入框中的命令">
+          <Button variant="ghost" size="sm" icon={<Bot size={13} />} onClick={() => runAi('explain')} title="解释输入框中的命令，或结合最近一次执行结果/报错分析">
             AI 解释
           </Button>
           <Button variant="ghost" size="sm" icon={<Bot size={13} />} onClick={() => setAiModal({ mode: 'generate', loading: false })}>
@@ -373,6 +424,15 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
               <div className="flex items-center justify-between">
                 <span className="text-[11px] text-muted-foreground">执行将走 EVAL，并强制二次确认；KEYS/ARGV 会按顺序传给脚本</span>
                 <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    icon={<Bot size={12} />}
+                    onClick={() => void askAiAboutTabContext(tab, '请解释这个 Redis Lua 脚本的逻辑、KEYS/ARGV 用法、原子性与性能影响，以及潜在风险。')}
+                    title="把当前 Lua 脚本、KEYS/ARGV、执行报错作为上下文发给 AI 解释"
+                  >
+                    AI 解释脚本
+                  </Button>
                   <Button variant="outline" size="sm" icon={<Bot size={12} />} loading={scriptState.loading} onClick={() => void generateScript()}>
                     重新生成
                   </Button>

@@ -292,6 +292,8 @@ export interface DbObjects {
   triggers: string[]
 }
 
+export type DbObjectType = 'view' | 'procedure' | 'function' | 'trigger'
+
 export interface TableDataFilter {
   column: string
   op: '=' | '!=' | '>' | '>=' | '<' | '<=' | 'LIKE' | 'NOT LIKE' | 'IS NULL' | 'IS NOT NULL' | 'IN'
@@ -739,6 +741,14 @@ export interface AiContextSection {
   title: string
   module?: string
   content: string
+  /** 稳定标识：重复授权同一来源时按 key 替换，避免上下文重复堆积 */
+  key?: string
+  /** 来源标签页 id，用于检测快照是否已更新 */
+  tabId?: string
+  /** 授权时对应标签页快照的 revision；当前 revision 变化时提示「内容已更新」 */
+  sourceRevision?: number
+  /** 授权时间戳 */
+  updatedAt?: number
 }
 
 export interface AiChatRequest {
@@ -877,6 +887,7 @@ export type AiSkillName =
   | 'sql-explain'
   | 'sql-optimize'
   | 'sql-fix'
+  | 'sql-convert'
   | 'shell-explain'
   | 'shell-generate'
   | 'shell-error'

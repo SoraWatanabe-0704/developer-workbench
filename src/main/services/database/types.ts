@@ -1,5 +1,6 @@
 import type {
   DbDialect,
+  DbObjectType,
   DbObjects,
   ExplainResponse,
   QueryResult,
@@ -55,6 +56,8 @@ export interface DbAdapter {
   listObjects(database?: string): Promise<DbObjects>
   getTableStructure(database: string | undefined, table: string): Promise<TableStructure>
   getTableDdl(database: string | undefined, table: string): Promise<string | null>
+  /** 读取存储过程 / 函数 / 视图 / 触发器的定义正文（不支持或权限不足时返回 null） */
+  getObjectDefinition(database: string | undefined, type: DbObjectType, name: string): Promise<string | null>
   getTableData(req: Omit<TableDataRequest, 'connectionId'>): Promise<TableDataResult>
   insertRow(req: RowMutationRequest): Promise<RowMutationResponse>
   updateRow(req: RowMutationRequest): Promise<RowMutationResponse>

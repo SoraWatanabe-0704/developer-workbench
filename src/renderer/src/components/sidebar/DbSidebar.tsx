@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronRight, Database as DbIcon, FolderTree, Pencil, Plus, RefreshCw, Server, SquareTerminal, Terminal, Trash2, Layers, Search, Braces, Table2 } from 'lucide-react'
-import type { Connection, DbObjects } from '@shared/types'
+import { Bot, ChevronDown, ChevronRight, Database as DbIcon, FolderTree, Pencil, Plus, RefreshCw, Server, SquareTerminal, Terminal, Trash2, Layers, Search, Braces, Table2 } from 'lucide-react'
+import type { Connection, DbObjectType, DbObjects } from '@shared/types'
 import { DB_KINDS } from '@shared/types'
 import { useApp } from '../../store/appStore'
 import { api, errMsg, KIND_COLORS, KIND_SHORT, cn, connectionSubtitle } from '../../lib/utils'
 import { openSshTerminal } from '../../lib/terminal'
 import { ConnectionModal } from '../ConnectionModal'
 import { Badge, Empty, IconButton, Spinner } from '../ui'
+import { askAiAboutDbObject } from '../../lib/aiActions'
 
 // ------------------------------ 通用小组件 ------------------------------
 
@@ -124,6 +125,10 @@ function TreeItem({ label, icon, depth, onClick, onDoubleClick, title, badge, ac
 
 function SqlTableNode({ connId, database, schema, table, kind }: { connId: string; database?: string; schema?: string; table: string; kind: 'table' | 'view' }): React.JSX.Element {
   const openTab = useApp((s) => s.openTab)
+  const explainView = async (): Promise<void> => {
+    const res = await askAiAboutDbObject({ connectionId: connId, database, schema }, 'view', table)
+    if (!res.ok && res.message) useApp.getState().toast('error', res.message)
+  }
   return (
     <TreeItem
       label={table}
@@ -132,26 +137,50 @@ function SqlTableNode({ connId, database, schema, table, kind }: { connId: strin
       onClick={() => openTab({ type: 'table-data', title: `${table}`, params: { connectionId: connId, database, schema, table }, dedupeKey: `table-data:${connId}:${database ?? ''}:${table}` })}
       title={`${table}（单击查看数据）`}
       action={
-        <IconButton
-          size="sm"
-          title="查看表结构"
-          onClick={(e) => {
-            e.stopPropagation()
-            openTab({ type: 'table-structure', title: `结构 · ${table}`, params: { connectionId: connId, database, schema, table }, dedupeKey: `table-structure:${connId}:${database ?? ''}:${table}` })
-          }}
-        >
-          <Braces size={12} />
-        </IconButton>
+        <span className="flex items-center">
+          {kind === 'view' && (
+            <IconButton
+              size="sm"
+              title="AI 解释视图定义"
+              onClick={(e) => {
+                e.stopPropagation()
+                void explainView()
+              }}
+            >
+              <Bot size={12} />
+            </IconButton>
+          )}
+          <IconButton
+            size="sm"
+            title="查看表结构"
+            onClick={(e) => {
+              e.stopPropagation()
+              openTab({ type: 'table-structure', title: `结构 · ${table}`, params: { connectionId: connId, database, schema, table }, dedupeKey: `table-structure:${connId}:${database ?? ''}:${table}` })
+            }}
+          >
+            <Braces size={12} />
+          </IconButton>
+        </span>
       }
     />
   )
 }
 
 function DbObjectsList({ connId, database, schema }: { connId: string; database?: string; schema?: string }): React.JSX.Element {
+  const toast = useApp((s) => s.toast)
   const [objs, setObjs] = useState<DbObjects | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [showMore, setShowMore] = useState(false)
+  const [explainingKey, setExplainingKey] = useState<string | null>(null)
+
+  const explainObj = async (type: DbObjectType, name: string): Promise<void> => {
+    const key = `${type}:${name}`
+    setExplainingKey(key)
+    const res = await askAiAboutDbObject({ connectionId: connId, database, schema }, type, name)
+    setExplainingKey(null)
+    if (!res.ok && res.message) toast('error', res.message)
+  }
   useEffect(() => {
     let alive = true
     setLoading(true)
@@ -183,16 +212,26 @@ function DbObjectsList({ connId, database, schema }: { connId: string; database?
             {showMore ? '收起' : `更多对象（存储过程 ${objs.procedures.length} · 函数 ${objs.functions.length} · 触发器 ${objs.triggers.length}）`}
           </button>
           {showMore && (
-            <div className="py-1 pl-12 text-[11.5px] text-muted-foreground">
-              {objs.procedures.map((p) => (
-                <div key={'p:' + p} className="truncate">PROC · {p}</div>
-              ))}
-              {objs.functions.map((p) => (
-                <div key={'f:' + p} className="truncate">FUNC · {p}</div>
-              ))}
-              {objs.triggers.map((p) => (
-                <div key={'t:' + p} className="truncate">TRIGGER · {p}</div>
-              ))}
+            <div className="py-1 pl-12 pr-2 text-[11.5px] text-muted-foreground">
+              {([
+                ['procedure', 'PROC', objs.procedures, 'p:'],
+                ['function', 'FUNC', objs.functions, 'f:'],
+                ['trigger', 'TRIGGER', objs.triggers, 't:']
+              ] as [DbObjectType, string, string[], string][]).map(([type, label, list, prefix]) =>
+                list.map((name) => (
+                  <div key={prefix + name} className="group flex items-center gap-1">
+                    <span className="min-w-0 flex-1 truncate" title={name}>{label} · {name}</span>
+                    <button
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-primary disabled:opacity-50"
+                      title={`AI 解释${type === 'procedure' ? '存储过程' : type === 'function' ? '函数' : '触发器'}定义（自动读取定义正文）`}
+                      disabled={explainingKey === `${type}:${name}`}
+                      onClick={() => void explainObj(type, name)}
+                    >
+                      {explainingKey === `${type}:${name}` ? <Spinner size={10} /> : <Bot size={11} />}
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           )}
         </>

@@ -13,11 +13,12 @@ import {
   Trash2,
   X
 } from 'lucide-react'
-import type { TableDataFilter, TableDataResult, TableStructure, WorkspaceTab } from '@shared/types'
+import type { DbDialect, TableDataFilter, TableDataResult, TableStructure, WorkspaceTab } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, cellText, cn, errMsg, fmtDuration } from '../lib/utils'
 import { Badge, Button, Empty, Field, IconButton, Input, Modal, Select, Spinner } from '../components/ui'
 import { DataGrid } from '../components/DataGrid'
+import { useWorkspaceContext } from '../store/contextStore'
 
 const OPS: TableDataFilter['op'][] = ['=', '!=', '>', '>=', '<', '<=', 'LIKE', 'NOT LIKE', 'IS NULL', 'IS NOT NULL', 'IN']
 
@@ -97,6 +98,28 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const pkColumns = useMemo(() => result?.primaryKeys ?? structure?.columns.filter((c) => c.primaryKey).map((c) => c.name) ?? [], [result, structure])
   const totalPages = result?.total !== null && result?.total !== undefined ? Math.max(1, Math.ceil(result.total / pageSize)) : null
   const selectedRow = selected !== null ? result?.rows[selected] : undefined
+
+  // 发布表数据页快照，供 AI 面板授权筛选/排序/分页/当前页数据/选中行（选项 7）
+  useEffect(() => {
+    if (!connectionId || !table) return
+    useWorkspaceContext.getState().publish({
+      kind: 'table-data',
+      tabId: tab.id,
+      connectionId,
+      connectionName: conn?.name,
+      dialect: conn?.kind as DbDialect,
+      database,
+      schema,
+      table,
+      filters,
+      orderBy: orderBy ? [orderBy] : null,
+      page,
+      pageSize,
+      result,
+      selectedRowIndex: selected,
+      error
+    })
+  }, [tab.id, connectionId, conn?.name, conn?.kind, database, schema, table, filters, orderBy, page, pageSize, result, selected, error])
 
   const addFilter = (): void => {
     if (!fCol) return

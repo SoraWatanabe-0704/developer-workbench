@@ -2,6 +2,7 @@ import type {
   Connection,
   ConnectionTestResult,
   DbDialect,
+  DbObjectType,
   Environment,
   ExplainResponse,
   QueryResult,
@@ -252,6 +253,11 @@ export class DatabaseService {
   async getTableStructure(connectionId: string, database: string | undefined, table: string): Promise<TableStructure> {
     const adapter = await this.getAdapter(connectionId)
     return adapter.getTableStructure(database, table)
+  }
+
+  async getObjectDefinition(connectionId: string, type: DbObjectType, name: string, database?: string): Promise<string | null> {
+    const adapter = await this.getAdapter(connectionId)
+    return adapter.getObjectDefinition(database, type, name)
   }
 
   /** 为 AI Text2SQL / Explain / Optimize 构建 Schema 上下文（仅读取必要的表结构） */

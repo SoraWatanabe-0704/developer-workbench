@@ -225,6 +225,7 @@ export function registerIpc(ctx: AppContext): void {
   h('db:listObjects', async (_e, connectionId: string, database?: string) => (await ctx.dbService.getAdapter(connectionId)).listObjects(database))
   h('db:tableStructure', async (_e, connectionId: string, database: string | undefined, table: string) => ctx.dbService.getTableStructure(connectionId, database, table))
   h('db:tableDdl', async (_e, connectionId: string, database: string | undefined, table: string) => (await ctx.dbService.getAdapter(connectionId)).getTableDdl(database, table))
+  h('db:objectDefinition', async (_e, connectionId: string, type: import('../shared/types').DbObjectType, name: string, database?: string) => ctx.dbService.getObjectDefinition(connectionId, type, name, database))
   h('db:tableData', async (_e, req: TableDataRequest) => {
     const adapter = await ctx.dbService.getAdapter(req.connectionId)
     return adapter.getTableData({ ...req, connectionId: undefined } as Omit<TableDataRequest, 'connectionId'>)

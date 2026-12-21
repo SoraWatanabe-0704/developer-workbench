@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Braces, Clock, FileJson, Play, RefreshCw, RotateCcw, Search, Sparkles } from 'lucide-react'
+import { AlertTriangle, Bot, Braces, Clock, FileJson, Play, RefreshCw, RotateCcw, Search, Sparkles } from 'lucide-react'
 import type { EsIndexInfo, EsSearchResult, WorkspaceTab } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, cn, errMsg, fmtTime } from '../lib/utils'
 import { Badge, Button, IconButton, Modal, Select, Spinner } from '../components/ui'
 import { CodeEditor } from '../components/CodeEditor'
 import { SimpleMarkdown } from '../components/AiPanel'
+import { useWorkspaceContext } from '../store/contextStore'
+import { askAiAboutTabContext } from '../lib/aiActions'
 
 const TEMPLATES: { label: string; dsl: (index: string) => string }[] = [
   { label: 'match_all（前 N 条）', dsl: () => JSON.stringify({ query: { match_all: {} } }, null, 2) },
@@ -61,6 +63,24 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   sizeRef.current = pageSize
   const indexRef = useRef(index)
   indexRef.current = index
+
+  // 发布 ES DSL 控制台快照：DSL + 结果/报错 + 分页，供 AI 上下文授权与刷新
+  useEffect(() => {
+    if (!connectionId) return
+    useWorkspaceContext.getState().publish({
+      kind: 'es-dsl',
+      tabId: tab.id,
+      connectionId,
+      connectionName: conn?.name,
+      index,
+      dsl,
+      page,
+      pageSize,
+      result,
+      error,
+      durationMs
+    })
+  }, [tab.id, connectionId, conn?.name, index, dsl, page, pageSize, result, error, durationMs])
 
   const loadHistory = useCallback(async (): Promise<void> => {
     try {
@@ -195,6 +215,15 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         </Select>
         <Button variant="primary" size="sm" icon={<Play size={12} />} loading={running} onClick={() => void run(1)} title="Ctrl/⌘ + Enter">
           执行 DSL
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={<Bot size={12} />}
+          onClick={() => void askAiAboutTabContext(tab, '请解释当前 ES DSL 的功能与查询逻辑，并结合执行结果或报错指出性能风险与改进建议。')}
+          title="把当前 DSL 与结果/报错加入上下文并让 AI 解释"
+        >
+          AI 解释
         </Button>
         <Button variant="ghost" size="sm" icon={<Sparkles size={12} className="text-teal-500" />} onClick={() => setAiOpen(true)} title="AI 生成 ES DSL / Painless 脚本">
           AI 写 DSL / 脚本

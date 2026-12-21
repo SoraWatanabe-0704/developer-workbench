@@ -1,6 +1,7 @@
 import mssql from 'mssql'
 import type {
   ConnectionConfig,
+  DbObjectType,
   DbObjects,
   ExplainResponse,
   RowMutationRequest,
@@ -271,6 +272,24 @@ export class SqlServerAdapter implements DbAdapter {
     try {
       const s = await this.getTableStructure(database, table)
       return s.ddl
+    } catch {
+      return null
+    }
+  }
+
+  async getObjectDefinition(database: string | undefined, type: DbObjectType, name: string): Promise<string | null> {
+    if (!['view', 'procedure', 'function', 'trigger'].includes(type)) return null
+    const dbRaw = database || this.currentDatabase() || 'master'
+    const db = quoteIdent('sqlserver', dbRaw)
+    try {
+      const req = this.ensure().request()
+      req.input('p1', name)
+      const res = await req.query(
+        `SELECT TOP 5 m.definition AS ddl FROM ${db}.sys.sql_modules m JOIN ${db}.sys.objects o ON m.object_id = o.object_id WHERE o.name = @p1`
+      )
+      const rows = (res.recordset as { ddl?: string }[]) ?? []
+      const defs = rows.map((r) => r.ddl).filter((x): x is string => !!x)
+      return defs.length ? defs.join('\n\n-- ----\n\n') : null
     } catch {
       return null
     }

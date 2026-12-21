@@ -1,6 +1,7 @@
 import oracledb from 'oracledb'
 import type {
   ConnectionConfig,
+  DbObjectType,
   DbObjects,
   ExplainResponse,
   RowMutationRequest,
@@ -260,6 +261,19 @@ export class OracleAdapter implements DbAdapter {
     try {
       const r = await this.queryStrict("SELECT DBMS_METADATA.GET_DDL('TABLE', :p1, :p2) AS ddl FROM dual", [table.toUpperCase(), owner])
       const v = r.rows[0]?.DDL
+      return v ? String(v) : null
+    } catch {
+      return null
+    }
+  }
+
+  async getObjectDefinition(database: string | undefined, type: DbObjectType, name: string): Promise<string | null> {
+    const owner = (database || this.currentDatabase() || '').toUpperCase()
+    if (!owner) return null
+    const objType = type.toUpperCase()
+    try {
+      const r = await this.queryStrict("SELECT DBMS_METADATA.GET_DDL(:p1, :p2, :p3) AS ddl FROM dual", [objType, name.toUpperCase(), owner])
+      const v = r.rows[0]?.DDL ?? r.rows[0]?.ddl
       return v ? String(v) : null
     } catch {
       return null

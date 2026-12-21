@@ -202,11 +202,61 @@ export class AiAssistant {
         return {
           messages: [
             sys(
-              `你是 SQL 错误修复专家。根据错误信息判断问题属于：语法错误、字段不存在、表不存在、类型不匹配、还是数据库方言差异，并重新生成可执行的修正 SQL。\n输出格式：\n\`\`\`sql\n<修正后的 SQL>\n\`\`\`\n错误原因：<简述>\n修改说明：<简述>`
+              `你是 SQL 错误修复专家。根据错误信息判断问题属于：语法错误、字段不存在、表不存在、类型不匹配、权限问题还是数据库方言差异，并重新生成可执行的修正 SQL。\n输出格式：\n\`\`\`sql\n<修正后的 SQL>\n\`\`\`\n错误原因：<简述>\n修改说明：<简述>\n如果错误并非仅靠修改 SQL 能解决（如缺权限/连接问题），也要说明原因，并尽量给出最接近的可执行 SQL。`
             ),
-            user(`数据库方言：${dialect || '未知'}\n原始 SQL：\n\`\`\`sql\n${sql}\n\`\`\`\n错误信息：\n${error}${schemaPart}${ctxText}`)
+            user(`数据库方言：${dialect || '未知'}\n原始 SQL：\n\`\`\`sql\n${sql}\n\`\`\`\n错误信息：\n${error || '（未提供具体错误信息）'}${schemaPart}${ctxText}`)
           ],
-          parse: (text) => ({ fixedSql: extractCodeBlock(text, ['sql', 'mysql', 'pgsql', 'plsql', 'tsql']) || '', explanation: text })
+          parse: (text) => {
+            const fixedSql = extractCodeBlock(text, ['sql', 'mysql', 'pgsql', 'plsql', 'tsql']) || ''
+            return { sql: fixedSql, fixedSql, explanation: text }
+          }
+        }
+      }
+      case 'sql-convert': {
+        const sql = String(params.sql || '').trim()
+        if (!sql) throw new Error('请选择或输入要转换/重写的 SQL')
+        const mode = String(params.mode || 'convert') === 'rewrite' ? 'rewrite' : 'convert'
+        let sourceDialect = String(params.dialect || params.sourceDialect || '').trim()
+        const targetDialect = String(params.targetDialect || sourceDialect || 'mysql').trim()
+        let schemaPart = ''
+        if (params.connectionId) {
+          try {
+            const s = await this.schemaFor(params.connectionId, params.database)
+            if (!sourceDialect) sourceDialect = s.dialect
+            schemaPart = `\n\n相关 Schema（只读参考）：\n${s.text}`
+          } catch {
+            /* ignore */
+          }
+        }
+        if (!sourceDialect) sourceDialect = 'mysql'
+        const extra = String(params.instructions || '').trim()
+        if (mode === 'convert') {
+          return {
+            messages: [
+              sys(
+                `你是 SQL 方言迁移专家。请把给定的 ${sourceDialect} SQL 转换为可在 ${targetDialect} 上执行的等价 SQL。\n要求：\n1. 正确处理分页、日期函数、字符串拼接、标识符引用、自增列、UPSERT/MERGE、正则、类型转换等方言差异；\n2. 保持业务语义等价，不要编造不存在的表/列；\n3. 如果存在无法直接等价转换的语法，在说明中明确列出差异与人工确认点；\n4. 输出格式：\n\`\`\`sql\n<目标方言 SQL>\n\`\`\`\n说明：<转换点、差异与风险>`
+              ),
+              user(`源方言：${sourceDialect}\n目标方言：${targetDialect}\n原始 SQL：\n\`\`\`sql\n${sql}\n\`\`\`${schemaPart}${extra ? `\n\n额外要求：${extra}` : ''}${ctxText}`)
+            ],
+            data: { sourceDialect, targetDialect },
+            parse: (text) => {
+              const outSql = extractCodeBlock(text, ['sql', 'mysql', 'pgsql', 'plsql', 'tsql', 'sqlite']) || ''
+              return { sql: outSql, explanation: text, sourceDialect, targetDialect }
+            }
+          }
+        }
+        return {
+          messages: [
+            sys(
+              `你是资深 SQL 重构专家。请对给定 SQL 做等价重写（保持结果集与语义完全一致），例如把相关子查询改写为 JOIN、拆分复杂表达式、消除重复逻辑、提升可读性/可维护性；如用户指定改写目标（如子查询改 JOIN、安全统计 SQL），优先满足。\n要求：\n1. 不得改变筛选条件、NULL 语义、JOIN 类型、去重/排序/分页语义；\n2. 如果无法保证等价，请明确说明原因，不要强行改写；\n3. 输出格式：\n\`\`\`sql\n<重写后的 SQL>\n\`\`\`\n改写点：<逐条说明为什么等价以及潜在风险>`
+            ),
+            user(`数据库方言：${sourceDialect}\n原始 SQL：\n\`\`\`sql\n${sql}\n\`\`\`${schemaPart}${extra ? `\n\n改写要求：${extra}` : '\n\n改写目标：在保证语义等价的前提下提升可读性与可维护性（可考虑子查询改 JOIN、CTE、窗口函数等）。'}${ctxText}`)
+          ],
+          data: { sourceDialect, targetDialect: sourceDialect, mode },
+          parse: (text) => {
+            const outSql = extractCodeBlock(text, ['sql', 'mysql', 'pgsql', 'plsql', 'tsql', 'sqlite']) || ''
+            return { sql: outSql, explanation: text }
+          }
         }
       }
       case 'shell-explain': {

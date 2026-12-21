@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Clock, Database, Eraser, Layers, Pencil, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react'
+import { Bot, Clock, Database, Eraser, Layers, Pencil, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react'
 import type { RedisKeyDetail, RedisKeyInfo, WorkspaceTab } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, cn, errMsg, fmtBytes, fmtTime } from '../lib/utils'
 import { Badge, Button, Empty, Field, IconButton, Input, Modal, Select, Spinner, Textarea } from '../components/ui'
+import { useWorkspaceContext } from '../store/contextStore'
+import { askAiAboutTabContext } from '../lib/aiActions'
 
 const TYPE_COLOR: Record<string, 'blue' | 'green' | 'amber' | 'purple' | 'teal' | 'orange' | 'gray'> = {
   string: 'blue',
@@ -60,6 +62,27 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
   // 弹窗
   const [newKeyModal, setNewKeyModal] = useState<{ key: string; type: string; value: string; ttl: string } | null>(null)
   const [renameModal, setRenameModal] = useState<{ value: string } | null>(null)
+
+  // 发布 Redis 浏览器快照：当前筛选 + Key 列表 + 选中 Key 的完整详情，供 AI 上下文授权
+  useEffect(() => {
+    if (!connectionId) return
+    useWorkspaceContext.getState().publish({
+      kind: 'redis-browser',
+      tabId: tab.id,
+      connectionId,
+      connectionName: conn?.name,
+      host: conn?.config.host,
+      port: conn?.config.port,
+      db: conn?.config.db,
+      pattern,
+      typeFilter,
+      keys,
+      dbsize,
+      selectedKey: selKey,
+      detail,
+      detailErr
+    })
+  }, [tab.id, connectionId, conn?.name, conn?.config.host, conn?.config.port, conn?.config.db, pattern, typeFilter, keys, dbsize, selKey, detail, detailErr])
 
   const scanKeys = useCallback(
     async (reset: boolean, nextCursor = '0'): Promise<void> => {
@@ -304,6 +327,15 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                   <IconButton size="sm" title="重命名 Key" onClick={() => setRenameModal({ value: detail.key })}>
                     <Pencil size={13} />
                   </IconButton>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    icon={<Bot size={11} />}
+                    onClick={() => void askAiAboutTabContext(tab, '请解释当前 Redis Key 的结构、数据特征、可能的业务用途，以及 TTL、大 Key 等潜在风险。')}
+                    title="把当前 Key 的类型、TTL 和值作为上下文发给 AI 解释"
+                  >
+                    AI 解释
+                  </Button>
                   <IconButton size="sm" title="刷新值" onClick={() => void loadDetail(selKey)}>
                     <RefreshCw size={13} />
                   </IconButton>

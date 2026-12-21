@@ -1,6 +1,7 @@
 import mysql from 'mysql2/promise'
 import type {
   ConnectionConfig,
+  DbObjectType,
   DbObjects,
   ExplainResponse,
   RowMutationRequest,
@@ -257,6 +258,31 @@ export class MysqlAdapter implements DbAdapter {
       const [rows] = await this.ensure().query(`SHOW CREATE TABLE ${quoteTableRef('mysql', { database: db, table })}`)
       const r = (rows as Record<string, string>[])[0]
       return r?.['Create Table'] ?? r?.['Create View'] ?? null
+    } catch {
+      return null
+    }
+  }
+
+  async getObjectDefinition(database: string | undefined, type: DbObjectType, name: string): Promise<string | null> {
+    const db = database || this.currentDatabase()
+    if (!db) return null
+    const ref = `${quoteIdent('mysql', db)}.${quoteIdent('mysql', name)}`
+    const stmt =
+      type === 'view'
+        ? `SHOW CREATE VIEW ${ref}`
+        : type === 'procedure'
+          ? `SHOW CREATE PROCEDURE ${ref}`
+          : type === 'function'
+            ? `SHOW CREATE FUNCTION ${ref}`
+            : `SHOW CREATE TRIGGER ${ref}`
+    try {
+      const [rows] = await this.ensure().query(stmt)
+      const row = (rows as Record<string, unknown>[])[0]
+      if (!row) return null
+      const preferred = Object.keys(row).find((k) => /^(Create (View|Procedure|Function|Trigger)|SQL Original Statement)$/i.test(k))
+      if (preferred && row[preferred]) return String(row[preferred])
+      const fallback = Object.values(row).find((v) => typeof v === 'string' && /\bCREATE\b/i.test(v))
+      return fallback ? String(fallback) : null
     } catch {
       return null
     }

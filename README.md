@@ -48,11 +48,11 @@ npm run dist:linux   # 在 Linux 上打包 AppImage / deb
 | Dashboard | 最近连接、最近操作、环境概览、快捷入口 |
 | 数据库 | 支持 SQLite / MySQL / PostgreSQL / SQL Server / Oracle；SQL 编辑器（Monaco，方言高亮、自动补全）、多语句分号拆分、结果表格（分页/排序/筛选/编辑/导出 CSV·JSON·Excel）、表结构查看与 DDL、表数据增删改、执行计划（原生 EXPLAIN，与 AI 分析严格区分） |
 | SQL 安全策略 | 三种执行模式：手动确认 / 自动执行只读 / AI 辅助；按风险分级（安全 / 需确认 / 高危双确认）；生产环境额外保护、AI 自动执行默认关闭；危险 DDL/DML 需二次确认；被拦截操作有明确提示 |
-| AI 助手 | 多模型 Provider 管理（OpenAI 兼容接口，API Key 加密保存）、流式对话、上下文显式授权（当前 SQL / 表结构 / 结果 / 连接信息）、模块级 AI 能力（Text2SQL、SQL 解释与优化、SQL 修复、Redis 命令生成与解释、ES DSL 生成与修复、API 请求/测试/类型生成等）、AI 生成结果执行前必须经用户确认 |
+| AI 助手 | 多模型 Provider 管理（OpenAI 兼容接口，API Key 加密保存）、流式对话、**显式授权上下文**（SQL 编辑器/选区 + 结果区报错或结果集/执行计划/选中行单元格、表结构 + 筛选/排序/分页/当前页数据、Redis 当前 Key/命令结果/Lua 脚本、ES 索引 Mapping/DSL/结果、终端输出与连接信息）、上下文快照「内容已更新」提示与一键刷新；模块级 AI 能力（Text2SQL、SQL 解释/优化/修复/错误一键修复、SQL 方言转换与等价重写、执行计划解读、结果集解释与对比、数据库对象解释、Redis 命令生成/解释、ES DSL 生成/解释/修复、API 请求/测试/类型生成等）；AI 生成结果先回填或展示，**执行前必须经用户确认** |
 | SSH 终端 | 多标签终端（xterm + node-pty）、密钥/密码认证、TOFU 首次主机指纹确认（展示 SHA256 指纹并写入 known_hosts）、Shell 危险命令识别、快捷命令历史 |
 | SFTP | 双栏本地/远程文件管理、上传下载（进度、取消、大小与耗时）、编辑远程文件（乐观锁 mtime 冲突检测）、搜索、新建文件夹、重命名、删除（递归需确认） |
-| Redis | SCAN 分页浏览（pattern / type 过滤）、String / Hash / List / Set / ZSet / Stream 六种类型可视化编辑、TTL 设置与倒计时、重命名、新建 Key；命令控制台（历史、危险命令确认机制、AI 生成/解释），禁止默认 KEYS * |
-| Elasticsearch | 连接与集群信息、索引列表；索引管理（文档查询/新增/编辑/删除、mappings / settings / stats）；DSL 查询编辑器（Monaco JSON、模板、历史、聚合结果可视化、原始响应）；兼容 ES 7.14+（已针对 7.17 验证） |
+| Redis | SCAN 分页浏览（pattern / type 过滤）、String / Hash / List / Set / ZSet / Stream 六种类型可视化编辑、TTL 设置与倒计时、重命名、新建 Key；命令控制台（历史、危险命令确认机制、AI 生成/解释，可结合最近执行结果与报错）、Lua 脚本弹窗（AI 生成/解释/修复、KEYS/ARGV、执行确认）；当前 Key / 命令结果+Lua 脚本可显式授权给 AI 助手，禁止默认 KEYS * |
+| Elasticsearch | 连接与集群信息、索引列表；索引管理（文档查询/新增/编辑/删除、mappings / settings / stats）；DSL 查询编辑器（Monaco JSON、模板、历史、聚合结果可视化、原始响应）；索引页（Mapping + 当前搜索/结果/当前查看文档）与 DSL 控制台（DSL + 结果/聚合/报错）均可显式授权给 AI 助手，并支持 AI 解释 DSL；兼容 ES 7.14+（已针对 7.17 验证） |
 | API Client | HTTP 全部方法、Params / Headers / Auth（None / Bearer / Basic / API Key / OAuth2 client_credentials）/ Body（JSON / urlencoded / form-data / binary / raw）、前置脚本与测试脚本沙箱（`pm.*`、`pm.test`、`pm.expect`）、响应查看（Pretty / Raw / Headers / Tests / Console）、环境变量 `{{var}}` 插值与多级优先级（全局 < Collection < 环境 < 局部）、API 环境与变量管理（API Client 顶部「环境」按钮：新建 / 编辑 / 删除环境，维护 `base_url`、`token` 等变量，切换环境与生产标识）、集合/文件夹/请求认证继承、历史记录、Postman Collection 导入导出、OpenAPI 3 导入 |
 | 连接管理 | 连接表格（搜索 / 类型 / 环境筛选）、测试连接、复制、收藏、编辑、删除确认；连接配置导入导出 |
 | 环境管理 | 开发 / 测试 / 预发 / 生产环境，颜色标识，生产环境全局明显警示；环境变量管理 |
@@ -80,6 +80,23 @@ npm run dist:linux   # 在 Linux 上打包 AppImage / deb
 3. 点击「测试连接」验证后启用。API Key 使用系统安全存储（Electron `safeStorage`，不可用时回退为本地 AES 加密）保存，列表中不回显明文。
 4. 未配置 AI 提供商时，所有非 AI 功能均可正常使用。
 
+## 五之二、AI 上下文授权说明
+
+AI 助手**不会自动读取任何页面或数据库内容**，只有你点击「授权当前上下文」或页面里的「AI 解释 / 发送选中给 AI」按钮时，当前快照才会加入上下文列表（可逐项移除或清空）。
+
+| 来源 | 授权内容 | 说明 / 限制 |
+| --- | --- | --- |
+| SQL 编辑器 | 当前 SQL（有文本选区时只发送选区）、连接 / 方言 / 数据库 / 环境、最近一次执行的 SQL 与错误（消息、错误码、行列/偏移、失败语句）、结果集（列名、行数、前 50 行样本、截断标记、耗时）、写操作影响行数、EXPLAIN 执行计划、AI 生成来源标记 | 结果区可固定多个结果让 AI 对比；可只选中若干行或单元格发送（最多 200 行）；存储过程/函数/视图/触发器 DDL 结果会完整保留正文（单单元格上限 24000 字符）而非按普通表格截断 |
+| 表结构 / 表数据 | 表结构（列、类型、非空、主键、默认值、注释、索引、外键、DDL）；表数据页的筛选条件、排序、分页、实际查询 SQL、当前页样本（前 100 行）和当前选中行 | 表数据与表结构按标签页关联；修改筛选/翻页/选中行后旧上下文会提示「内容已更新」 |
+| 数据库对象 | 左侧对象树中存储过程 / 函数 / 视图 / 触发器的定义正文（通过各数据库方言接口读取：MySQL `SHOW CREATE`、PostgreSQL `pg_get_*def`、SQL Server `sys.sql_modules`、Oracle `DBMS_METADATA.GET_DDL`、SQLite `sqlite_master`） | 权限不足或方言不支持时提示读取失败；不会在后台自动上传 |
+| Redis | 当前筛选与 Key 摘要，或选中 Key 的类型 / TTL / 内存占用 / 值；命令输入 + 最近 5 条执行结果（含报错/拦截/确认）；Lua 脚本 + KEYS/ARGV + 最近执行报错 | Redis 值/结果单块上限 12000 字符；大 Key 页面已截断时会显式标记 |
+| Elasticsearch | 索引 Mapping / Settings / Stats、当前搜索条件与命中样本（前 20 条）、聚合结果、报错；或 DSL 控制台中的 DSL + 结果摘要/聚合/报错；当前查看的文档 | Mapping 上限 14000 字符、命中 `_source` 单条上限 1500 字符；`raw` 原始响应不会整体发送 |
+| 终端 | 本地 / SSH 终端最近 6000 字符输出（只读快照） | SSH 终端还会显示独立的「SSH 运维 Agent」入口，其上传/执行走单独工具与逐步确认机制 |
+
+- **快照刷新**：每个上下文分区记录授权时的快照 revision；当对应标签页的 SQL、结果或页面数据变化后，上下文卡片会显示「内容已更新」，点击刷新按钮即可用最新内容替换旧快照，避免 AI 拿到过期结果。
+- **总长度保护**：单条上下文超过 36000 字符时会截断并标注原长度；普通结果单元格上限 800 字符、DDL 正文上限 24000 字符。
+- **敏感数据提醒**：授权内容会发送给你配置的 AI 模型服务商；请勿把生产环境密钥、身份证号、客户隐私等敏感数据放入上下文。上下文只包含你当前显式授权的标签页快照，不会自动附带其它标签页。
+
 ## 六、安全设计
 
 - **凭据加密**：连接密码 / 私钥 / API Key 等敏感字段加密后存入本地 SQLite，列表与 IPC 返回值仅含 `secretKeys` 字段名，不含明文。
@@ -105,7 +122,7 @@ npm run dist:linux   # 在 Linux 上打包 AppImage / deb
 # 1）类型检查
 npm run typecheck
 
-# 2）单元测试（纯逻辑：SQL 分类器、权限模型、脚本沙箱、Postman/OpenAPI 转换、变量插值）
+# 2）单元测试（纯逻辑：SQL 分类器、权限模型、脚本沙箱、Postman/OpenAPI 转换、变量插值、AI 上下文格式化/截断/过期判定）
 npx vitest run tests/unit.test.ts
 
 # 3）真实服务联调（需先准备并启动下列服务）
@@ -141,7 +158,8 @@ developer-workbench/
 │  ├─ renderer/             # 渲染进程（React + Zustand + Monaco + xterm + Tailwind）
 │  │  ├─ modules/           # Dashboard / SqlEditor / TableData / SshTerminal / SftpBrowser / Redis* / Es* / ApiClient / Connections / Environments / Logs / Settings / AiAssistant …
 │  │  ├─ components/        # 布局、侧边栏、命令面板、UI 组件库
-│  │  └─ store/             # 应用状态（标签页、连接、AI 等）
+│  │  ├─ lib/               # 工具库（AI 上下文构建 / 动作、终端缓冲等）
+│  │  └─ store/             # 应用状态（标签页、连接、AI、工作区快照 contextStore 等）
 │  └─ shared/               # 主进程与渲染进程共享类型
 ├─ tests/                   # unit.test.ts / integration.test.ts
 ├─ smoke/                   # 无头冒烟测试产物（smoke.json / smoke.png）

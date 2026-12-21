@@ -45,6 +45,7 @@ interface AiState {
   send: (text: string, opts?: { context?: AiContextSection[]; systemPrompt?: string }) => Promise<boolean>
   clear: () => void
   addContext: (sec: AiContextSection) => void
+  upsertContexts: (secs: AiContextSection[]) => void
   removeContext: (i: number) => void
   clearContext: () => void
   pushLocal: (role: 'user' | 'assistant', content: string, error?: string) => void
@@ -220,8 +221,23 @@ export const useAiStore = create<AiState>((set, get) => {
     },
 
     addContext(sec) {
-      const exists = get().context.some((c) => c.title === sec.title && c.content === sec.content)
-      if (!exists) set({ context: [...get().context, sec] })
+      get().upsertContexts([sec])
+    },
+
+    upsertContexts(secs) {
+      if (secs.length === 0) return
+      const next = [...get().context]
+      for (const sec of secs) {
+        if (sec.key) {
+          const idx = next.findIndex((c) => c.key === sec.key)
+          if (idx >= 0) next[idx] = sec
+          else next.push(sec)
+          continue
+        }
+        const exists = next.some((c) => c.title === sec.title && c.content === sec.content)
+        if (!exists) next.push(sec)
+      }
+      set({ context: next })
     },
 
     removeContext(i) {

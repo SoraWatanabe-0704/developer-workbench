@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ChevronLeft, ChevronRight, Database, FileJson, Pencil, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react'
+import { Bot, ChevronLeft, ChevronRight, Database, FileJson, Pencil, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react'
 import type { EsIndexDetail, EsSearchHit, EsSearchResult, WorkspaceTab } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, cn, errMsg } from '../lib/utils'
 import { Badge, Button, Empty, IconButton, Modal, Select, Spinner, Textarea } from '../components/ui'
+import { useWorkspaceContext } from '../store/contextStore'
+import { askAiAboutTabContext } from '../lib/aiActions'
 
 const HEALTH_COLOR: Record<string, 'green' | 'amber' | 'red' | 'gray'> = { green: 'green', yellow: 'amber', red: 'red' }
 
@@ -30,6 +32,27 @@ export function EsIndex({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const [searchErr, setSearchErr] = useState<string | null>(null)
 
   const [docModal, setDocModal] = useState<{ mode: 'view' | 'edit' | 'create'; id?: string; text: string; original?: string; saving?: boolean } | null>(null)
+
+  // 发布 ES 索引页快照：Mapping + 当前搜索/结果/错误 + 当前查看的文档
+  useEffect(() => {
+    if (!connectionId || !index) return
+    useWorkspaceContext.getState().publish({
+      kind: 'es-index',
+      tabId: tab.id,
+      connectionId,
+      connectionName: conn?.name,
+      index,
+      innerTab,
+      detail,
+      detailErr,
+      q,
+      page,
+      pageSize,
+      result,
+      searchErr,
+      openDoc: docModal && docModal.mode !== 'create' && docModal.id ? { id: docModal.id, source: docModal.text } : null
+    })
+  }, [tab.id, connectionId, conn?.name, index, innerTab, detail, detailErr, q, page, pageSize, result, searchErr, docModal])
 
   const loadDetail = useCallback(async (): Promise<void> => {
     if (!connectionId || !index) return
@@ -158,6 +181,15 @@ export function EsIndex({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           <button className={cn('h-6 rounded px-2 text-[12px]', innerTab === 'settings' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')} onClick={() => setInnerTab('settings')}>Settings</button>
           <button className={cn('h-6 rounded px-2 text-[12px]', innerTab === 'stats' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')} onClick={() => setInnerTab('stats')}>Stats</button>
           <div className="mx-1 h-5 w-px bg-border" />
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<Bot size={12} />}
+            onClick={() => void askAiAboutTabContext(tab, '请解释当前 Elasticsearch 索引的 Mapping、当前搜索条件以及结果/聚合的含义，并指出查询或建模方面的风险与优化建议。')}
+            title="把 Mapping、搜索条件、结果与当前文档加入上下文并让 AI 解释"
+          >
+            AI 解释
+          </Button>
           <IconButton size="sm" title="刷新索引信息与统计" onClick={() => { void loadDetail(); if (innerTab === 'search') void runSearch(page, pageSize, q) }}>
             <RefreshCw size={13} className={cn((detailLoading || searching) && 'animate-spin-slow')} />
           </IconButton>

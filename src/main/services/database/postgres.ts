@@ -1,6 +1,7 @@
 import pg from 'pg'
 import type {
   ConnectionConfig,
+  DbObjectType,
   DbObjects,
   ExplainResponse,
   RowMutationRequest,
@@ -265,6 +266,37 @@ export class PostgresAdapter implements DbAdapter {
     try {
       const s = await this.getTableStructure(database, table)
       return s.ddl
+    } catch {
+      return null
+    }
+  }
+
+  async getObjectDefinition(_database: string | undefined, type: DbObjectType, name: string): Promise<string | null> {
+    const schema = SCHEMA
+    const pool = this.ensure()
+    try {
+      if (type === 'view') {
+        const r = await pool.query(
+          "SELECT pg_get_viewdef(c.oid, true) AS ddl FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('v','m') LIMIT 1",
+          [schema, name]
+        )
+        const def = r.rows[0]?.ddl
+        return def ? `CREATE OR REPLACE VIEW ${quoteIdent('postgres', schema)}.${quoteIdent('postgres', name)} AS\n${String(def)}` : null
+      }
+      if (type === 'trigger') {
+        const r = await pool.query(
+          'SELECT pg_get_triggerdef(t.oid) AS ddl FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND t.tgname = $2 AND NOT t.tgisinternal LIMIT 1',
+          [schema, name]
+        )
+        const def = r.rows[0]?.ddl
+        return def ? String(def) : null
+      }
+      const r = await pool.query(
+        'SELECT pg_get_functiondef(p.oid) AS ddl FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1 AND p.proname = $2 ORDER BY p.oid',
+        [schema, name]
+      )
+      const defs = r.rows.map((row) => row.ddl).filter(Boolean).map((x) => String(x))
+      return defs.length ? defs.join('\n\n-- ----\n\n') : null
     } catch {
       return null
     }
