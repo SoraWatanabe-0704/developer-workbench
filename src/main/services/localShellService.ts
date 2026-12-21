@@ -46,11 +46,13 @@ export class LocalShellService extends EventEmitter {
     const cwd = req.cwd || process.env.HOME || process.env.USERPROFILE || process.cwd()
     const env = this.buildEnv()
     let ptyModule: typeof import('node-pty') | null = null
+    let ptyError: unknown = null
     try {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       ptyModule = require('node-pty')
-    } catch {
+    } catch (err) {
       ptyModule = null
+      ptyError = err
     }
     if (ptyModule) {
       try {
@@ -68,15 +70,21 @@ export class LocalShellService extends EventEmitter {
         })
         this.terms.set(req.termId, { pty: p })
         return
-      } catch {
+      } catch (err) {
+        ptyError = err
         /* 回退到 child_process */
       }
     }
-    const child = spawn(shell, shellArgs, {
+    const fallbackArgs = process.platform === 'win32' || shellArgs.includes('-i') ? shellArgs : [...shellArgs, '-i']
+    const child = spawn(shell, fallbackArgs, {
       cwd,
       env,
       stdio: 'pipe'
     })
+    if (ptyError) {
+      const reason = ptyError instanceof Error ? ptyError.message : String(ptyError)
+      this.emit('data', { termId: req.termId, data: `\r\n\x1b[33m[本地终端] PTY 初始化失败，已回退到基础交互模式：${reason}\x1b[0m\r\n` })
+    }
     child.stdout.on('data', (d: Buffer) => this.emit('data', { termId: req.termId, data: d.toString('utf8') }))
     child.stderr.on('data', (d: Buffer) => this.emit('data', { termId: req.termId, data: d.toString('utf8') }))
     child.on('exit', (code) => {

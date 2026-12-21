@@ -4,6 +4,7 @@ copyright: Copyright © 2026 Developer Workbench
 directories:
   buildResources: build
   output: release
+afterPack: scripts/afterPack.js
 files:
   - out/**
   - resources/**
