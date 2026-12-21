@@ -47,12 +47,14 @@ export function SimpleMarkdown({ text }: { text: string }): React.JSX.Element {
 
 const QUICK_PROMPTS = ['解释一下当前界面的用法', '帮我写一条 SQL 查询最近 7 天的数据', '如何优化慢查询？']
 const SSH_QUICK_PROMPTS = ['查看远程当前目录内容', '查看服务器磁盘和内存使用情况', '帮我把授权的文件上传到远程目录并运行']
+const LOCAL_QUICK_PROMPTS = ['查看当前目录内容', '在当前目录创建一个 projects 目录', '查看当前目录占用的磁盘空间']
 
 const TOOL_LABELS: Record<string, string> = {
   sftp_list: '列出远程目录',
   sftp_mkdir: '创建远程目录',
   sftp_upload: '上传本地文件',
-  ssh_exec: '执行 SSH 命令'
+  ssh_exec: '执行 SSH 命令',
+  local_exec: '执行本地命令'
 }
 const TOOL_STATUS_LABEL: Record<string, string> = {
   pending: '等待确认',
@@ -66,7 +68,7 @@ function ToolCallCard({ msgId, tc }: { msgId: string; tc: import('../store/aiSto
   const approve = useAiStore((s) => s.approveToolCall)
   const reject = useAiStore((s) => s.rejectToolCall)
   const argSummary =
-    tc.name === 'ssh_exec'
+    tc.name === 'ssh_exec' || tc.name === 'local_exec'
       ? String(tc.args.command ?? '')
       : tc.name === 'sftp_upload'
         ? `${String(tc.args.localPath ?? '')}\n→ ${String(tc.args.remotePath ?? '')}`
@@ -161,10 +163,17 @@ export function AiPanel(): React.JSX.Element {
       : null
   const sshConn = sshConnId ? (connections.find((c) => c.id === sshConnId) ?? null) : null
   const sshHostLabel = sshConn ? `${sshConn.name}（${sshConn.config.host}:${sshConn.config.port}）` : ''
+  const localTermId =
+    activeTab?.type === 'terminal' && activeTab.params.termKind !== 'ssh'
+      ? String(activeTab.params.path || activeTab.params.title || activeTab.id)
+      : null
+  const localShell = localTermId ? String(activeTab?.params.shell || 'bash') : ''
+  const localTermLabel = localTermId ? `本地终端 · ${localShell}` : ''
 
   useEffect(() => {
-    if (sshConnId && sshHostLabel) useAiStore.getState().bindAgent(sshConnId, sshHostLabel)
-  }, [sshConnId, sshHostLabel])
+    if (sshConnId && sshHostLabel) useAiStore.getState().bindAgent('ssh', sshConnId, sshHostLabel)
+    else if (localTermId) useAiStore.getState().bindAgent('local', localTermId, localTermLabel)
+  }, [sshConnId, sshHostLabel, localTermId, localTermLabel])
 
   useEffect(() => {
     if (layout.aiPanelOpen) void refreshProviders()
@@ -186,7 +195,12 @@ export function AiPanel(): React.JSX.Element {
         return
       }
       setInput('')
-      await sendAgent(t, { connectionId: sshConnId, hostLabel: sshHostLabel })
+      await sendAgent(t, { targetKind: 'ssh', targetId: sshConnId, hostLabel: sshHostLabel })
+      return
+    }
+    if (localTermId) {
+      setInput('')
+      await sendAgent(t, { targetKind: 'local', targetId: localTermId, hostLabel: localTermLabel })
       return
     }
     setInput('')
@@ -339,6 +353,15 @@ export function AiPanel(): React.JSX.Element {
         </div>
       )}
 
+      {localTermId && (
+        <div className="flex shrink-0 items-center gap-1.5 border-b border-border bg-primary/5 px-3 py-2">
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-primary">
+            <SquareTerminal size={12} /> 本地终端 Agent
+          </span>
+          <span className="truncate text-[11px] text-muted-foreground">已绑定 {localShell} · 命令执行前需确认，最多 5 步</span>
+        </div>
+      )}
+
       {context.length > 0 && (
         <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-border bg-panel px-3 py-2">
           {context.map((c, i) => {
@@ -396,7 +419,7 @@ export function AiPanel(): React.JSX.Element {
               AI 只会看到你在对话中发送的内容，以及你点击「授权当前上下文」后加入的数据。
             </div>
             <div className="mt-1 flex flex-col gap-1.5">
-              {(sshConn ? SSH_QUICK_PROMPTS : QUICK_PROMPTS).map((q) => (
+              {(sshConn ? SSH_QUICK_PROMPTS : localTermId ? LOCAL_QUICK_PROMPTS : QUICK_PROMPTS).map((q) => (
                 <button key={q} className="rounded-lg border border-border bg-panel px-3 py-1.5 text-left text-[12px] text-foreground/80 hover:border-primary/40 hover:bg-accent" onClick={() => void sendText(q)}>
                   {q}
                 </button>
@@ -439,7 +462,7 @@ export function AiPanel(): React.JSX.Element {
         <div className="rounded-lg border border-input bg-card focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/20">
           <textarea
             className="block max-h-[160px] min-h-[64px] w-full resize-none bg-transparent px-3 py-2 text-[13px] leading-relaxed outline-none placeholder:text-muted-foreground/60"
-            placeholder={sshConn ? '告诉 SSH Agent 要做什么…（Enter 发送，Shift+Enter 换行）' : '向 AI 提问…（Enter 发送，Shift+Enter 换行）'}
+            placeholder={sshConn ? '告诉 SSH Agent 要做什么…（Enter 发送，Shift+Enter 换行）' : localTermId ? '告诉本地终端 Agent 要做什么…（Enter 发送，Shift+Enter 换行）' : '向 AI 提问…（Enter 发送，Shift+Enter 换行）'}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {

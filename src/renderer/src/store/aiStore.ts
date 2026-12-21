@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AiAgentRequestMessage, AiContextSection, AiMessage, AiProvider } from '@shared/types'
+import type { AiAgentRequestMessage, AiAgentTargetKind, AiContextSection, AiMessage, AiProvider } from '@shared/types'
 import { api, errMsg, uid } from '../lib/utils'
 
 export interface AiToolCallView {
@@ -34,8 +34,9 @@ interface AiState {
   context: AiContextSection[]
   streaming: boolean
   requestId: string | null
-  /** SSH 运维 Agent 会话状态 */
-  agentConnectionId: string | null
+  /** 受限 Agent 会话状态（SSH 运维 / 本地终端） */
+  agentTargetKind: AiAgentTargetKind
+  agentTargetId: string | null
   agentHostLabel: string
   agentHistory: AiAgentRequestMessage[]
   agentSteps: number
@@ -49,10 +50,10 @@ interface AiState {
   removeContext: (i: number) => void
   clearContext: () => void
   pushLocal: (role: 'user' | 'assistant', content: string, error?: string) => void
-  bindAgent: (connectionId: string | null, hostLabel: string) => void
+  bindAgent: (targetKind: AiAgentTargetKind, targetId: string | null, hostLabel: string) => void
   addAgentFile: (path: string) => void
   removeAgentFile: (path: string) => void
-  sendAgent: (text: string, opts: { connectionId: string; hostLabel: string }) => Promise<boolean>
+  sendAgent: (text: string, opts: { targetKind: AiAgentTargetKind; targetId: string; hostLabel: string }) => Promise<boolean>
   approveToolCall: (msgId: string, callId: string) => Promise<void>
   rejectToolCall: (msgId: string, callId: string) => void
 }
@@ -105,14 +106,18 @@ export const useAiStore = create<AiState>((set, get) => {
     })
   }
 
-  const runAgentStep = async (assistantId: string, connectionId: string, hostLabel: string): Promise<void> => {
+  const runAgentStep = async (assistantId: string, targetKind: AiAgentTargetKind, targetId: string, hostLabel: string): Promise<void> => {
     const started = Date.now()
     try {
       const st = get()
       const res = await api.ai.agentStep({
         providerId: st.providerId ?? undefined,
+        targetKind,
+        connectionId: targetKind === 'ssh' ? targetId : undefined,
+        termId: targetKind === 'local' ? targetId : undefined,
         targetLabel: hostLabel,
-        allowedLocalPaths: st.agentFiles,
+        allowedLocalPaths: targetKind === 'ssh' ? st.agentFiles : [],
+        context: st.context,
         messages: st.agentHistory
       })
       // 受限 MVP：每步只处理一个工具调用，避免多个待确认调用导致协议错位
@@ -131,7 +136,7 @@ export const useAiStore = create<AiState>((set, get) => {
           content: res.content || '',
           tool_calls: calls.map((tc) => ({ id: tc.id, type: 'function', function: { name: tc.name, arguments: JSON.stringify(tc.arguments) } }))
         }
-        set({ agentHistory: [...get().agentHistory, assistantHistory], agentConnectionId: connectionId, agentHostLabel: hostLabel })
+        set({ agentHistory: [...get().agentHistory, assistantHistory], agentTargetKind: targetKind, agentTargetId: targetId, agentHostLabel: hostLabel })
         patchMsg(assistantId, {
           content: res.content || '',
           streaming: false,
@@ -162,7 +167,8 @@ export const useAiStore = create<AiState>((set, get) => {
     context: [],
     streaming: false,
     requestId: null,
-    agentConnectionId: null,
+    agentTargetKind: 'ssh',
+    agentTargetId: null,
     agentHostLabel: '',
     agentHistory: [],
     agentSteps: 0,
@@ -217,7 +223,7 @@ export const useAiStore = create<AiState>((set, get) => {
     },
 
     clear() {
-      set({ messages: [], streaming: false, requestId: null, agentHistory: [], agentSteps: 0, agentConnectionId: null, agentHostLabel: '', agentFiles: [] })
+      set({ messages: [], streaming: false, requestId: null, agentHistory: [], agentSteps: 0, agentTargetKind: 'ssh', agentTargetId: null, agentHostLabel: '', agentFiles: [] })
     },
 
     addContext(sec) {
@@ -252,11 +258,11 @@ export const useAiStore = create<AiState>((set, get) => {
       set({ messages: [...get().messages, { id: uid('m_'), role, content, error, ts: Date.now() }] })
     },
 
-    bindAgent(connectionId, hostLabel) {
-      if (!connectionId) return
-      const cur = get().agentConnectionId
-      if (cur !== connectionId) {
-        set({ agentConnectionId: connectionId, agentHostLabel: hostLabel, agentHistory: [], agentSteps: 0, agentFiles: [] })
+    bindAgent(targetKind, targetId, hostLabel) {
+      if (!targetId) return
+      const same = get().agentTargetKind === targetKind && get().agentTargetId === targetId
+      if (!same) {
+        set({ agentTargetKind: targetKind, agentTargetId: targetId, agentHostLabel: hostLabel, agentHistory: [], agentSteps: 0, agentFiles: [] })
       } else if (hostLabel && hostLabel !== get().agentHostLabel) {
         set({ agentHostLabel: hostLabel })
       }
@@ -284,8 +290,8 @@ export const useAiStore = create<AiState>((set, get) => {
         return false
       }
       ensureSubscribed()
-      if (get().agentConnectionId !== opts.connectionId) {
-        set({ agentConnectionId: opts.connectionId, agentHostLabel: opts.hostLabel, agentHistory: [], agentSteps: 0, agentFiles: [] })
+      if (get().agentTargetKind !== opts.targetKind || get().agentTargetId !== opts.targetId) {
+        set({ agentTargetKind: opts.targetKind, agentTargetId: opts.targetId, agentHostLabel: opts.hostLabel, agentHistory: [], agentSteps: 0, agentFiles: [] })
       }
       const userMsg: AiMsg = { id: uid('m_'), role: 'user', content: trimmed, ts: Date.now() }
       const assistantId = uid('m_')
@@ -295,7 +301,7 @@ export const useAiStore = create<AiState>((set, get) => {
         streaming: true,
         agentHistory: history
       })
-      await runAgentStep(assistantId, opts.connectionId, opts.hostLabel)
+      await runAgentStep(assistantId, opts.targetKind, opts.targetId, opts.hostLabel)
       return true
     },
 
@@ -304,8 +310,9 @@ export const useAiStore = create<AiState>((set, get) => {
       const msg = st.messages.find((m) => m.id === msgId)
       const call = msg?.toolCalls?.find((c) => c.id === callId)
       if (!call || call.status !== 'pending' || st.streaming) return
-      const connectionId = st.agentConnectionId
-      if (!connectionId) return
+      const targetKind = st.agentTargetKind
+      const targetId = st.agentTargetId
+      if (!targetId) return
       if (st.agentSteps >= MAX_AGENT_STEPS) {
         patchToolCall(msgId, callId, { status: 'rejected', error: '已达到最多 5 步工具调用上限' })
         return
@@ -313,7 +320,7 @@ export const useAiStore = create<AiState>((set, get) => {
       patchToolCall(msgId, callId, { status: 'running' })
       let res
       try {
-        res = await api.ai.agentExec({ connectionId, tool: call.name, args: call.args, allowedLocalPaths: get().agentFiles })
+        res = await api.ai.agentExec({ targetKind, connectionId: targetKind === 'ssh' ? targetId : undefined, termId: targetKind === 'local' ? targetId : undefined, tool: call.name, args: call.args, allowedLocalPaths: targetKind === 'ssh' ? get().agentFiles : [] })
       } catch (e) {
         res = { ok: false, error: errMsg(e) }
       }
@@ -345,7 +352,7 @@ export const useAiStore = create<AiState>((set, get) => {
         messages: [...get().messages, { id: nextId, role: 'assistant', content: '', streaming: true, ts: Date.now() }],
         streaming: true
       })
-      await runAgentStep(nextId, connectionId, get().agentHostLabel)
+      await runAgentStep(nextId, targetKind, targetId, get().agentHostLabel)
     },
 
     rejectToolCall(msgId, callId) {

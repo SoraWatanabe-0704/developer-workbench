@@ -785,10 +785,18 @@ export interface AiAgentRequestMessage {
   tool_calls?: AiAgentToolCallWire[]
 }
 
+export type AiAgentTargetKind = 'ssh' | 'local'
+
 export interface AiAgentStepRequest {
   providerId?: string
+  /** 目标类型：ssh=SSH 运维 Agent，local=本地终端 Agent；缺省为 ssh 兼容旧调用 */
+  targetKind?: AiAgentTargetKind
+  connectionId?: string
+  termId?: string
   targetLabel: string
   allowedLocalPaths: string[]
+  /** 用户显式授权的上下文（仅本地终端 Agent 透传，避免越权） */
+  context?: AiContextSection[]
   messages: AiAgentRequestMessage[]
 }
 
@@ -803,7 +811,9 @@ export interface AiAgentStepResult {
 }
 
 export interface AiAgentExecRequest {
-  connectionId: string
+  targetKind?: AiAgentTargetKind
+  connectionId?: string
+  termId?: string
   tool: string
   args: Record<string, unknown>
   allowedLocalPaths: string[]
