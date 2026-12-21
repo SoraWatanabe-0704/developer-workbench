@@ -111,7 +111,12 @@ select,
 
 /* 通用输入框样式 */
 .field {
-  @apply h-8 w-full rounded-md border border-input bg-card px-2.5 text-[13px] text-foreground placeholder:text-muted-foreground/70 outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-60;
+  @apply w-full rounded-md border border-input bg-card px-2.5 text-[13px] text-foreground placeholder:text-muted-foreground/70 outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-60;
+}
+/* 仅单行输入与下拉使用固定高度，textarea 交给 rows / h-* 控制，避免多行文本被压成 32px */
+input.field,
+select.field {
+  @apply h-8;
 }
 .field-sm {
   @apply h-7 rounded border border-input bg-card px-2 text-[12px] text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-primary focus:ring-2 focus:ring-ring/20 disabled:opacity-60;
