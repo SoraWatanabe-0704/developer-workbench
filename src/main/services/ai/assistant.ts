@@ -1,13 +1,18 @@
-import type { AiChatRequest, AiContextSection, AiMessage, AiSkillName, AiSkillResult, Connection, DbDialect } from '../../../shared/types'
+import type { AiChatRequest, AiContextSection, AiMessage, AiProvider, AiSkillName, AiSkillResult, Connection, DbDialect } from '../../../shared/types'
 import type { AiProviderService } from '../aiProviderService'
 import type { DatabaseService } from '../databaseService'
 import type { ConnectionManager } from '../coreStores'
+import type { SettingsService } from '../settingsService'
+import { redactText } from '../../../shared/redaction'
+import { normalizeUsage, type AiUsageService } from './aiMetaService'
 import { chatCompletion, type ChatOptions } from './gateway'
 
 export interface AiAssistantDeps {
   dbService: DatabaseService
   conns: ConnectionManager
   providers: AiProviderService
+  settings: SettingsService
+  usage: AiUsageService
 }
 
 function extractCodeBlock(text: string, langs: string[]): string | null {
@@ -40,6 +45,36 @@ export class AiAssistant {
     return { temperature: provider.temperature, maxTokens: provider.maxTokens, timeoutMs: provider.timeoutMs }
   }
 
+  /** 月度 Token 预算检查（0 = 不限制） */
+  assertBudget(): void {
+    const budget = Number(this.deps.settings.get().aiMonthlyTokenBudget) || 0
+    if (budget > 0 && this.deps.usage.monthTokens() >= budget) {
+      throw new Error(`已达到本月 AI Token 预算上限（${budget.toLocaleString()} tokens）。可在「设置 → AI 模型」中调整预算或清空用量统计。`)
+    }
+  }
+
+  /** 记录一次 AI 调用的 Token 用量与估算费用 */
+  recordUsage(provider: Pick<AiProvider, 'id' | 'name' | 'model' | 'inputPricePer1M' | 'outputPricePer1M'>, kind: string, rawUsage: unknown): void {
+    const { promptTokens, completionTokens } = normalizeUsage(rawUsage)
+    if (promptTokens === 0 && completionTokens === 0) return
+    this.deps.usage.record({
+      providerId: provider.id,
+      providerName: provider.name,
+      model: provider.model,
+      kind,
+      promptTokens,
+      completionTokens,
+      inputPricePer1M: provider.inputPricePer1M ?? 0,
+      outputPricePer1M: provider.outputPricePer1M ?? 0
+    })
+  }
+
+  private redact(text: string): string {
+    const settings = this.deps.settings.get().aiRedaction
+    if (!settings?.enabled) return text
+    return redactText(text, settings).text
+  }
+
   /** 通过用户显式授权的上下文构造 system / user 消息 */
   buildMessages(req: AiChatRequest): { provider: NonNullable<ReturnType<AiProviderService['getWithKey']>>; messages: AiMessage[] } {
     const resolved = this.resolveProvider(req.providerId)
@@ -50,18 +85,18 @@ export class AiAssistant {
     sysParts.push(
       '你是 Developer Workbench 内置的 AI 助手，服务于程序员 / 运维工程师。回答要准确、简洁、可操作，使用 Markdown 格式，代码使用带语言标识的代码块。不要编造未提供的信息；不确定时明确说明。'
     )
-    if (req.systemPrompt) sysParts.push(req.systemPrompt)
+    if (req.systemPrompt) sysParts.push(this.redact(req.systemPrompt))
     const ctx: AiContextSection[] = req.context ?? []
     if (ctx.length) {
       sysParts.push(
         '以下是用户在当前会话中显式授权提供的上下文（仅可使用这些内容，不要臆测其他数据）：\n' +
-          ctx.map((c, i) => `【上下文 ${i + 1}：${c.title}${c.module ? ` · 模块 ${c.module}` : ''}】\n${c.content}`).join('\n\n')
+          ctx.map((c, i) => `【上下文 ${i + 1}：${c.title}${c.module ? ` · 模块 ${c.module}` : ''}】\n${this.redact(c.content)}`).join('\n\n')
       )
     }
     messages.push({ role: 'system', content: sysParts.join('\n\n') })
     for (const m of req.messages) {
       if (m.role === 'system') continue
-      messages.push({ role: m.role, content: m.content })
+      messages.push({ role: m.role, content: this.redact(m.content) })
     }
     return { provider: resolved.provider, messages }
   }
@@ -71,8 +106,11 @@ export class AiAssistant {
     const start = performance.now()
     try {
       const { provider, apiKey } = this.resolveProvider(req.providerId).provider!
+      this.assertBudget()
       const built = await this.buildSkillPrompt(req.skill || 'sql-explain', req.skillParams ?? {}, req.context ?? [])
-      const res = await chatCompletion(provider, apiKey, built.messages, this.chatOpts(provider))
+      const redactedMessages = built.messages.map((m) => ({ ...m, content: this.redact(m.content) }))
+      const res = await chatCompletion(provider, apiKey, redactedMessages, this.chatOpts(provider))
+      this.recordUsage(provider, `skill:${req.skill || 'unknown'}`, res.usage)
       return {
         ok: true,
         text: res.content,

@@ -1,5 +1,19 @@
 import { Redis, Cluster } from 'ioredis'
-import type { Connection, ConnectionTestResult, RedisCommandResult, RedisKeyDetail, RedisKeyInfo, RedisScanResult, RedisValuePayload } from '../../shared/types'
+import type {
+  Connection,
+  ConnectionTestResult,
+  RedisBigKeyInfo,
+  RedisBigKeyResult,
+  RedisClusterNodeInfo,
+  RedisCommandResult,
+  RedisInfoResult,
+  RedisKeyDetail,
+  RedisKeyInfo,
+  RedisPubSubEvent,
+  RedisScanResult,
+  RedisSlowlogEntry,
+  RedisValuePayload
+} from '../../shared/types'
 import type { ConnectionManager, OperationLogger } from './coreStores'
 import type { HistoryStore } from './aiProviderService'
 import type { TunnelManager } from './tunnelManager'
@@ -17,6 +31,22 @@ const MAX_STREAM = 100
 
 export class RedisService {
   private clients = new Map<string, RedisClient>()
+  private pubsubClients = new Map<string, { sub: Redis; channels: Set<string> }>()
+  private pubsubListeners: ((ev: RedisPubSubEvent) => void)[] = []
+
+  onPubSub(cb: (ev: RedisPubSubEvent) => void): void {
+    this.pubsubListeners.push(cb)
+  }
+
+  private emitPubSub(ev: RedisPubSubEvent): void {
+    for (const l of this.pubsubListeners) {
+      try {
+        l(ev)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
 
   constructor(
     private conns: ConnectionManager,
@@ -100,6 +130,7 @@ export class RedisService {
   }
 
   async invalidate(connectionId: string): Promise<void> {
+    if (this.pubsubClients.has(connectionId)) await this.unsubscribe(connectionId)
     const c = this.clients.get(connectionId)
     if (!c) return
     this.clients.delete(connectionId)
@@ -473,6 +504,224 @@ export class RedisService {
       })
       return { id, command: preview, ok: false, value: null, formatted: '', type: 'error', durationMs, error: msg }
     }
+  }
+
+
+  // ------------------------- Redis 运维分析 -------------------------
+
+  async info(connectionId: string, section?: string): Promise<RedisInfoResult> {
+    const client = await this.getClient(connectionId)
+    const text = section ? await client.info(section) : await client.info()
+    const sections: RedisInfoResult['sections'] = []
+    let cur: { section: string; entries: { key: string; value: string }[] } | null = null
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim()) continue
+      const m = line.match(/^#\s+(.+)$/)
+      if (m) {
+        cur = { section: m[1].trim(), entries: [] }
+        sections.push(cur)
+        continue
+      }
+      const idx = line.indexOf(':')
+      if (idx > 0) {
+        if (!cur) {
+          cur = { section: 'General', entries: [] }
+          sections.push(cur)
+        }
+        cur.entries.push({ key: line.slice(0, idx), value: line.slice(idx + 1) })
+      }
+    }
+    return { sections }
+  }
+
+  async slowlog(connectionId: string, count = 50): Promise<RedisSlowlogEntry[]> {
+    const client = await this.getClient(connectionId)
+    const n = Math.min(Math.max(1, count), 500)
+    const raw = await (client.call as (...a: unknown[]) => Promise<unknown>)('SLOWLOG', 'GET', String(n))
+    if (!Array.isArray(raw)) return []
+    return raw.map((e) => {
+      const arr = e as unknown[]
+      const cmdArr = (arr[3] as unknown[]) ?? []
+      return {
+        id: Number(arr[0] ?? 0),
+        timestamp: Number(arr[1] ?? 0),
+        durationUs: Number(arr[2] ?? 0),
+        command: Array.isArray(cmdArr) ? cmdArr.map((x) => String(x)).join(' ') : String(cmdArr),
+        clientAddr: String(arr[4] ?? ''),
+        clientName: String(arr[5] ?? '')
+      }
+    })
+  }
+
+  /** 采样扫描大 Key（SCAN + MEMORY USAGE / 各类型元素数量），不阻塞实例 */
+  async analyzeBigKeys(connectionId: string, opts?: { pattern?: string; sampleSize?: number; typeFilter?: string }): Promise<RedisBigKeyResult> {
+    const start = performance.now()
+    const client = await this.getClient(connectionId)
+    const pattern = opts?.pattern?.trim() || '*'
+    const sampleSize = Math.min(Math.max(opts?.sampleSize ?? 1000, 10), 5000)
+    const keys: RedisKeyInfo[] = []
+    const seen = new Set<string>()
+    let cursor = '0'
+    let scanned = 0
+    let rounds = 0
+    let sampled = false
+    do {
+      const res = await this.scan(connectionId, { pattern, cursor, count: 500, type: opts?.typeFilter || undefined })
+      cursor = res.cursor
+      for (const k of res.keys) {
+        if (!seen.has(k.key)) {
+          seen.add(k.key)
+          keys.push(k)
+        }
+      }
+      rounds++
+      if (keys.length >= sampleSize) {
+        sampled = true
+        break
+      }
+      if (res.done) break
+    } while (rounds < 200)
+    scanned = keys.length
+    const lengthCmd = (type: string): string | null => {
+      switch (type) {
+        case 'string': return 'STRLEN'
+        case 'hash': return 'HLEN'
+        case 'list': return 'LLEN'
+        case 'set': return 'SCARD'
+        case 'zset': return 'ZCARD'
+        case 'stream': return 'XLEN'
+        default: return null
+      }
+    }
+    const out: RedisBigKeyInfo[] = []
+    const batchSize = 50
+    for (let i = 0; i < keys.length; i += batchSize) {
+      const batch = keys.slice(i, i + batchSize)
+      try {
+        const pipeline = client.pipeline()
+        const call = (pipeline as unknown as { call: (...a: unknown[]) => void }).call.bind(pipeline)
+        for (const k of batch) {
+          call('MEMORY', 'USAGE', k.key)
+          const lc = lengthCmd(k.type)
+          if (lc) call(lc, k.key)
+        }
+        const res = await pipeline.exec()
+        let idx = 0
+        for (const k of batch) {
+          const mem = res?.[idx++]
+          const memBytes = mem && !mem[0] ? Number(mem[1] ?? 0) : 0
+          let elements: number | null = null
+          if (lengthCmd(k.type)) {
+            const lenRes = res?.[idx++]
+            elements = lenRes && !lenRes[0] ? Number(lenRes[1] ?? 0) : null
+          }
+          if (memBytes > 0 || (elements ?? 0) > 0) {
+            out.push({ key: k.key, type: k.type, sizeBytes: memBytes, elements, ttl: k.ttl })
+          }
+        }
+      } catch {
+        // 集群或旧版本 pipeline 失败时退化为逐 Key 查询
+        for (const k of batch) {
+          let memBytes = 0
+          let elements: number | null = null
+          try {
+            const mem = await (client.call as (...a: unknown[]) => Promise<unknown>)('MEMORY', 'USAGE', k.key)
+            memBytes = Number(mem ?? 0) || 0
+          } catch {
+            /* ignore */
+          }
+          const lc = lengthCmd(k.type)
+          if (lc) {
+            try {
+              const len = await (client.call as (...a: unknown[]) => Promise<unknown>)(lc, k.key)
+              elements = Number(len ?? 0) || 0
+            } catch {
+              /* ignore */
+            }
+          }
+          if (memBytes > 0 || (elements ?? 0) > 0) out.push({ key: k.key, type: k.type, sizeBytes: memBytes, elements, ttl: k.ttl })
+        }
+      }
+    }
+    out.sort((a, b) => b.sizeBytes - a.sizeBytes || (b.elements ?? 0) - (a.elements ?? 0))
+    return { scanned, sampled, keys: out.slice(0, 50), durationMs: Math.round(performance.now() - start) }
+  }
+
+  async clusterNodes(connectionId: string): Promise<RedisClusterNodeInfo[]> {
+    const client = await this.getClient(connectionId)
+    const cws = this.conns.getWithSecrets(connectionId)
+    if (cws?.connection.config.redisMode !== 'cluster') throw new Error('当前连接不是 Redis 集群模式（Cluster）')
+    const text = await (client.call as (...a: unknown[]) => Promise<unknown>)('CLUSTER', 'NODES')
+    const out: RedisClusterNodeInfo[] = []
+    for (const line of String(text ?? '').split(/\r?\n/)) {
+      const t = line.trim()
+      if (!t) continue
+      const parts = t.split(/\s+/)
+      if (parts.length < 8) continue
+      out.push({
+        id: parts[0],
+        address: parts[1].replace(/@.*$/, ''),
+        flags: parts[2].split(',').filter((f) => f && f !== 'noflags'),
+        masterId: parts[3] === '-' ? null : parts[3],
+        slots: parts.slice(8).join(' ').trim(),
+        linkState: parts[7]
+      })
+    }
+    return out
+  }
+
+  async publish(connectionId: string, channel: string, message: string): Promise<number> {
+    const client = await this.getClient(connectionId)
+    const n = await (client.call as (...a: unknown[]) => Promise<unknown>)('PUBLISH', channel, message)
+    return Number(n ?? 0)
+  }
+
+  async subscribe(connectionId: string, channels: string[]): Promise<string[]> {
+    const clean = channels.map((c) => c.trim()).filter(Boolean)
+    if (clean.length === 0) throw new Error('请输入要订阅的频道')
+    const cws = this.conns.getWithSecrets(connectionId)
+    if (!cws) throw new Error('连接不存在')
+    if (cws.connection.config.redisMode === 'cluster') throw new Error('Cluster 模式暂不支持订阅（PSUBSCRIBE / SUBSCRIBE）')
+    let entry = this.pubsubClients.get(connectionId)
+    if (!entry) {
+      let host = cws.connection.config.host
+      let port = cws.connection.config.port
+      if (cws.connection.config.sshTunnel?.enabled && host && port) {
+        const ep = await this.tunnels.ensure(`redis-sub:${connectionId}`, cws.connection, cws.secrets, host, port)
+        host = ep.host
+        port = ep.port
+      }
+      const sub = this.buildClient(cws.connection, cws.secrets, host, port) as Redis
+      sub.on('error', () => undefined)
+      await sub.connect()
+      sub.on('message', (channel: string, message: string) => {
+        this.emitPubSub({ connectionId, channel, message, ts: Date.now() })
+      })
+      entry = { sub, channels: new Set() }
+      this.pubsubClients.set(connectionId, entry)
+    }
+    for (const ch of clean) {
+      await entry.sub.subscribe(ch)
+      entry.channels.add(ch)
+    }
+    return [...entry.channels]
+  }
+
+  async unsubscribe(connectionId: string): Promise<boolean> {
+    const entry = this.pubsubClients.get(connectionId)
+    if (!entry) return false
+    this.pubsubClients.delete(connectionId)
+    try {
+      await entry.sub.quit()
+    } catch {
+      try {
+        entry.sub.disconnect()
+      } catch {
+        /* ignore */
+      }
+    }
+    this.tunnels.close(`redis-sub:${connectionId}`)
+    return true
   }
 
   async executeCommand(connectionId: string, commandLine: string, confirmed: boolean, aiGenerated = false): Promise<RedisCommandResult> {

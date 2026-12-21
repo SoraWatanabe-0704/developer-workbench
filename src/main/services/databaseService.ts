@@ -46,6 +46,7 @@ export function createAdapterInstance(connectionId: string, dialect: DbDialect, 
 
 export class DatabaseService {
   private adapters = new Map<string, DbAdapter>()
+  private cancelFlags = new Map<string, boolean>()
 
   constructor(
     private conns: ConnectionManager,
@@ -192,6 +193,7 @@ export class DatabaseService {
 
     const results: QueryResult[] = []
     const totalStart = performance.now()
+    this.cancelFlags.set(req.connectionId, false)
     for (const item of analysis) {
       const r = await adapter.query(item.statement, { maxRows: req.maxRows ?? 5000, database: selectedDatabase })
       const qr: QueryResult = {
@@ -217,8 +219,10 @@ export class DatabaseService {
         error: r.error?.message ?? null,
         aiGenerated: !!req.aiGenerated
       })
-      if (r.error) break
+      if (r.error || this.cancelFlags.get(req.connectionId)) break
     }
+    const wasCancelled = !!this.cancelFlags.get(req.connectionId)
+    this.cancelFlags.delete(req.connectionId)
 
     const last = results[results.length - 1]
     this.opLog.log({
@@ -241,8 +245,19 @@ export class DatabaseService {
       totalDurationMs: Math.round(performance.now() - totalStart),
       connectionId: connection.id,
       environmentId: connection.environmentId,
-      environmentType: env?.type ?? null
+      environmentType: env?.type ?? null,
+      cancelled: wasCancelled || undefined
     }
+  }
+
+  /** 取消正在执行的查询（MySQL / PostgreSQL / SQL Server / Oracle 支持；SQLite 同步执行无法取消） */
+  async cancelQuery(connectionId: string): Promise<boolean> {
+    const adapter = this.adapters.get(connectionId)
+    if (!adapter) return false
+    if (!adapter.cancelQuery) throw new Error(`${adapter.dialect} 不支持取消正在执行的查询（SQLite 为同步执行）`)
+    this.cancelFlags.set(connectionId, true)
+    await adapter.cancelQuery()
+    return true
   }
 
   async explain(connectionId: string, sql: string): Promise<ExplainResponse> {
@@ -348,24 +363,54 @@ export class DatabaseService {
     const enabledTables = semantic.tables.filter((t) => t.enabled !== false && objs.tables.includes(t.name)).map((t) => t.name)
     const allNames = [...new Set([...enabledTables, ...objs.tables])]
 
-    // 按问题相关度排序：语义表描述/别名/列描述命中优先，再保留语义表和其余表
+    // 语义层检索（RAG 风格）：按问题与语义字典（表/列描述、同义词、业务术语表）的相关度排序，
+    // 命中的业务术语会被优先送入上下文，并可带动与其相关的表/列得分。
     const q = (question || '').toLowerCase()
+    const tokenize = (text: string): string[] => {
+      const out = new Set<string>()
+      const cleaned = text.toLowerCase()
+      for (const part of cleaned.split(/[\s,，。？?、；;：:（）()\[\]{}"'“”‘’/\\|!！.]+/).filter(Boolean)) {
+        if (part.length >= 2) out.add(part)
+        if (/[\u4e00-\u9fff]/.test(part)) {
+          for (let i = 0; i + 1 < part.length; i++) out.add(part.slice(i, i + 2))
+        }
+      }
+      return [...out]
+    }
+    const qTokens = tokenize(q)
+    const glItems = (semantic.glossary ?? []).filter((g) => g.enabled !== false && g.term.trim())
+    const matchedGlossary = q
+      ? glItems.filter((g) => {
+          const hay = `${g.term} ${g.definition}`.toLowerCase()
+          return q.includes(g.term.toLowerCase()) || qTokens.some((t) => hay.includes(t))
+        })
+      : []
+    const glossaryTokens = new Set<string>()
+    for (const g of matchedGlossary) for (const tok of tokenize(`${g.term} ${g.definition}`)) glossaryTokens.add(tok)
     const scoreTable = (name: string): number => {
       const st = semTableMap.get(name)
       let score = 0
       if (st && st.enabled !== false) score += 2
       if (!q || !st) return score
       const hay = [name, st.businessName, st.description, ...(st.synonyms ?? [])].filter(Boolean).join(' ').toLowerCase()
-      for (const word of q.split(/[\s,，。？?、；;]+/).filter((w) => w.length >= 2)) {
-        if (hay.includes(word)) score += 6
+      for (const tok of qTokens) {
+        if (hay.includes(tok)) score += tok.length >= 2 ? 6 : 2
       }
       for (const c of st.columns ?? []) {
         const chay = [c.name, c.businessName, c.description, ...(c.synonyms ?? [])].filter(Boolean).join(' ').toLowerCase()
-        if (chay && q && chay.split(/\s+/).some((w) => w.length >= 2 && q.includes(w))) score += 2
+        if (!chay) continue
+        if (qTokens.some((t) => chay.includes(t))) score += 2
+      }
+      // 命中业务术语的表/列：术语解释中包含的字段/表描述词强化相关度
+      if (glossaryTokens.size > 0) {
+        const allText = [hay, ...(st.columns ?? []).map((c) => [c.name, c.businessName, c.description, ...(c.synonyms ?? [])].filter(Boolean).join(' '))].join(' ').toLowerCase()
+        let hits = 0
+        for (const gtok of glossaryTokens) if (gtok.length >= 2 && allText.includes(gtok)) hits++
+        score += Math.min(hits, 8) * 3
       }
       return score
     }
-    let ordered = q ? [...allNames].sort((a, b) => scoreTable(b) - scoreTable(a)) : allNames
+    let ordered = q || matchedGlossary.length > 0 ? [...allNames].sort((a, b) => scoreTable(b) - scoreTable(a)) : [...new Set([...enabledTables, ...allNames])]
     ordered = [...new Set(ordered)]
     // 关系闭包：与已选表有显式关系的表尽量带入
     const selected: string[] = []
@@ -378,8 +423,7 @@ export class DatabaseService {
         if (r.rightTable === name && allNames.includes(r.leftTable)) addWithRelations(r.leftTable)
       }
     }
-    // 语义表优先
-    for (const n of enabledTables) addWithRelations(n)
+    // 有明确问题（或命中术语）时完全按相关度选取；否则语义表优先
     for (const n of ordered) addWithRelations(n)
     const tables = selected.slice(0, maxTables)
     const included = new Set(tables)
@@ -410,8 +454,13 @@ export class DatabaseService {
     if (relLines.length) {
       parts.push(`【表间关系（用户显式指定，生成 JOIN 时优先按这些条件关联）】\n${relLines.join('\n')}`)
     }
-    const gl = (semantic.glossary ?? []).filter((g) => g.enabled !== false && g.term.trim())
-    if (gl.length) parts.push(`【业务术语】\n${gl.map((g) => `- ${g.term}：${g.definition}`).join('\n')}`)
+    const gl = matchedGlossary.length > 0 ? [...matchedGlossary, ...glItems.filter((g) => !matchedGlossary.includes(g))].slice(0, 30) : glItems.slice(0, 30)
+    if (gl.length) {
+      parts.push(
+        `【业务术语${matchedGlossary.length ? '（★ 标记为与本次问题匹配，请优先采用其定义）' : ''}】\n` +
+          gl.map((g) => `- ${matchedGlossary.includes(g) ? '★ ' : ''}${g.term}：${g.definition}`).join('\n')
+      )
+    }
 
     let used = parts.join('\n').length
     for (const t of tables) {
@@ -480,12 +529,12 @@ export class DatabaseService {
   }
 
   /** AI 工具 db.query：只读执行（独立安全检查，仅允许非跨库的纯只读语句） */
-  async queryReadOnly(connectionId: string, sql: string): Promise<QueryResult> {
+  async queryReadOnly(connectionId: string, sql: string, database?: string): Promise<QueryResult> {
     const adapter = await this.getAdapter(connectionId)
     const analysis = analyzeSql(sql, adapter.dialect, {
       mode: 'mixed',
       aiGenerated: false,
-      currentDatabase: adapter.currentDatabase()
+      currentDatabase: database || adapter.currentDatabase()
     })
     const allowed = new Set(['SELECT', 'SHOW', 'DESCRIBE', 'EXPLAIN'])
     if (
@@ -494,7 +543,7 @@ export class DatabaseService {
     ) {
       throw new Error('AI 只读查询包含非只读/跨库/高危语句，已阻止执行')
     }
-    const res = await this.execute({ connectionId, sql, mode: 'mixed', confirmed: false, aiGenerated: true }, { readOnlyTool: true })
+    const res = await this.execute({ connectionId, sql, mode: 'mixed', confirmed: false, aiGenerated: true, database }, { readOnlyTool: true })
     if (res.status !== 'ok' || !res.results || !res.results[0]) {
       throw new Error(res.error || '执行失败')
     }

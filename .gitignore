@@ -6,6 +6,4 @@ dist/
 .DS_Store
 .vite/
 coverage/
-tests/
 smoke/
-vitest.config.ts

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Bot, ChevronDown, ChevronRight, Database as DbIcon, FolderTree, Pencil, Plus, RefreshCw, Server, SquareTerminal, Terminal, Trash2, Layers, Search, Braces, Table2 } from 'lucide-react'
+import { ArrowRightLeft, Bot, ChevronDown, ChevronRight, Columns3, Database as DbIcon, Download, FolderTree, GitCompare, Pencil, Plus, RefreshCw, Server, SquareTerminal, Terminal, Trash2, Layers, Search, Braces, Table2, Upload, Wrench } from 'lucide-react'
 import type { Connection, DbObjectType, DbObjects } from '@shared/types'
 import { DB_KINDS } from '@shared/types'
 import { useApp } from '../../store/appStore'
@@ -8,6 +8,9 @@ import { openSshTerminal } from '../../lib/terminal'
 import { ConnectionModal } from '../ConnectionModal'
 import { Badge, Empty, IconButton, Spinner } from '../ui'
 import { askAiAboutDbObject } from '../../lib/aiActions'
+import { CreateTableModal, DumpRestoreModal, SchemaCompareModal } from '../DbDialogs'
+import { PortForwardModal } from '../SshExtras'
+import { EsAdminModal } from '../EsExtras'
 
 // ------------------------------ 通用小组件 ------------------------------
 
@@ -173,6 +176,8 @@ function DbObjectsList({ connId, database, schema }: { connId: string; database?
   const [error, setError] = useState<string | null>(null)
   const [showMore, setShowMore] = useState(false)
   const [explainingKey, setExplainingKey] = useState<string | null>(null)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
 
   const explainObj = async (type: DbObjectType, name: string): Promise<void> => {
     const key = `${type}:${name}`
@@ -192,13 +197,23 @@ function DbObjectsList({ connId, database, schema }: { connId: string; database?
     return () => {
       alive = false
     }
-  }, [connId, database])
-  if (loading) return <div className="flex items-center gap-1.5 py-1 pl-12 text-[12px] text-muted-foreground"><Spinner size={11} /> 加载对象…</div>
+  }, [connId, database, reloadKey])
+  if (loading && !objs) return <div className="flex items-center gap-1.5 py-1 pl-12 text-[12px] text-muted-foreground"><Spinner size={11} /> 加载对象…</div>
   if (error) return <div className="py-1 pl-12 pr-2 text-[11.5px] text-destructive break-all">{error}</div>
   if (!objs) return <></>
   const empty = objs.tables.length + objs.views.length + objs.procedures.length + objs.functions.length + objs.triggers.length === 0
   return (
     <div>
+      <div className="flex h-[26px] items-center pl-8">
+        <button
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] text-primary hover:bg-muted/70"
+          onClick={() => setCreateOpen(true)}
+          title="在当前库中新建表"
+        >
+          <Plus size={12} /> 新建表
+        </button>
+      </div>
+      <CreateTableModal open={createOpen} connectionId={connId} database={database} schema={schema} onClose={() => setCreateOpen(false)} onDone={() => setReloadKey((k) => k + 1)} />
       {empty && <div className="py-1 pl-12 text-[12px] text-muted-foreground">（空库：没有表）</div>}
       {objs.tables.map((t) => (
         <SqlTableNode key={t} connId={connId} database={database} schema={schema} table={t} kind="table" />
@@ -391,10 +406,21 @@ function DbConnItem({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
 export function DatabaseSidebar(): React.JSX.Element {
   const connections = useApp((s) => s.connections)
   const [modal, setModal] = useState<{ open: boolean; kind?: Connection['kind']; editId?: string | null }>({ open: false })
+  const [compareOpen, setCompareOpen] = useState(false)
+  const [dumpMode, setDumpMode] = useState<'dump' | 'restore' | null>(null)
   const list = connections.filter((c) => (DB_KINDS as readonly string[]).includes(c.kind)).sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
   return (
     <div className="flex h-full flex-col">
       <SidebarHeader title="数据库连接">
+        <IconButton size="sm" title="Schema 对比" onClick={() => setCompareOpen(true)}>
+          <GitCompare size={14} />
+        </IconButton>
+        <IconButton size="sm" title="导出 SQL Dump" onClick={() => setDumpMode('dump')}>
+          <Download size={14} />
+        </IconButton>
+        <IconButton size="sm" title="执行 SQL 文件恢复" onClick={() => setDumpMode('restore')}>
+          <Upload size={14} />
+        </IconButton>
         <IconButton size="sm" title="新建数据库连接" onClick={() => setModal({ open: true, kind: 'mysql', editId: null })}>
           <Plus size={15} />
         </IconButton>
@@ -419,6 +445,8 @@ export function DatabaseSidebar(): React.JSX.Element {
         onClose={() => setModal({ open: false })}
         onDeleted={() => setModal({ open: false })}
       />
+      <SchemaCompareModal open={compareOpen} defaultConnectionId={list[0]?.id} onClose={() => setCompareOpen(false)} />
+      <DumpRestoreModal open={!!dumpMode} mode={dumpMode ?? 'dump'} defaultConnectionId={list[0]?.id} onClose={() => setDumpMode(null)} />
     </div>
   )
 }
@@ -465,10 +493,14 @@ function SshConnRow({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
 export function ServersSidebar(): React.JSX.Element {
   const connections = useApp((s) => s.connections)
   const [modal, setModal] = useState<{ open: boolean; editId?: string | null }>({ open: false })
+  const [forwardOpen, setForwardOpen] = useState(false)
   const list = connections.filter((c) => c.kind === 'ssh').sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
   return (
     <div className="flex h-full flex-col">
       <SidebarHeader title="服务器（SSH）">
+        <IconButton size="sm" title="端口转发管理" onClick={() => setForwardOpen(true)}>
+          <ArrowRightLeft size={14} />
+        </IconButton>
         <IconButton size="sm" title="新建 SSH 连接" onClick={() => setModal({ open: true, editId: null })}>
           <Plus size={15} />
         </IconButton>
@@ -486,6 +518,7 @@ export function ServersSidebar(): React.JSX.Element {
         )}
       </div>
       <ConnectionModal open={modal.open} initialKind="ssh" kinds={['ssh']} editId={modal.editId} onClose={() => setModal({ open: false })} />
+      <PortForwardModal open={forwardOpen} defaultConnectionId={list[0]?.id} onClose={() => setForwardOpen(false)} />
     </div>
   )
 }
@@ -616,10 +649,14 @@ function EsConnItem({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
 export function EsSidebar(): React.JSX.Element {
   const connections = useApp((s) => s.connections)
   const [modal, setModal] = useState<{ open: boolean; editId?: string | null }>({ open: false })
+  const [adminOpen, setAdminOpen] = useState(false)
   const list = connections.filter((c) => c.kind === 'elasticsearch').sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
   return (
     <div className="flex h-full flex-col">
       <SidebarHeader title="Elasticsearch">
+        <IconButton size="sm" title="索引管理（模板 / 别名 / 快照 / Reindex）" onClick={() => setAdminOpen(true)}>
+          <Wrench size={13} />
+        </IconButton>
         <IconButton size="sm" title="新建 ES 连接" onClick={() => setModal({ open: true, editId: null })}>
           <Plus size={15} />
         </IconButton>
@@ -632,6 +669,7 @@ export function EsSidebar(): React.JSX.Element {
         )}
       </div>
       <ConnectionModal open={modal.open} initialKind="elasticsearch" kinds={['elasticsearch']} editId={modal.editId} onClose={() => setModal({ open: false })} />
+      <EsAdminModal open={adminOpen} onClose={() => setAdminOpen(false)} />
     </div>
   )
 }

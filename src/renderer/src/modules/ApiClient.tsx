@@ -7,9 +7,12 @@ import {
   FileUp,
   Globe,
   Loader2,
+  Play,
   Plus,
+  Radio,
   Save,
   Send,
+  Terminal,
   Trash2,
   X
 } from 'lucide-react'
@@ -32,6 +35,7 @@ import { api, cn, errMsg, fmtBytes, fmtDuration, fmtTime, uid } from '../lib/uti
 import { Badge, Button, Empty, Field, IconButton, Input, Modal, Select, Spinner } from '../components/ui'
 import { CodeEditor } from '../components/CodeEditor'
 import { SimpleMarkdown } from '../components/AiPanel'
+import { ApiRunnerModal, ApiStreamPanel, CurlImportModal } from '../components/ApiExtras'
 
 const METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 
@@ -186,6 +190,14 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const [aiModal, setAiModal] = useState<AiModalState | null>(null)
   const [genOpen, setGenOpen] = useState<{ desc: string; loading: boolean } | null>(null)
   const [bodyView, setBodyView] = useState<'pretty' | 'raw'>('pretty')
+  const [apiMode, setApiMode] = useState<'http' | 'ws' | 'sse'>(tab.params.apiMode ?? 'http')
+  const [runnerOpen, setRunnerOpen] = useState(false)
+  const [curlOpen, setCurlOpen] = useState(false)
+
+  const changeApiMode = (mode: 'http' | 'ws' | 'sse'): void => {
+    setApiMode(mode)
+    updateTab(tab.id, { params: { ...tab.params, apiMode: mode } })
+  }
 
   const cfgRef = useRef(cfg)
   cfgRef.current = cfg
@@ -626,6 +638,12 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           <Button variant="ghost" size="sm" icon={<Bot size={13} />} onClick={() => setGenOpen({ desc: '', loading: false })}>
             AI 生成请求
           </Button>
+          <Button variant="ghost" size="sm" icon={<Terminal size={13} />} onClick={() => setCurlOpen(true)} title="从浏览器 Copy as cURL 粘贴导入">
+            cURL 导入
+          </Button>
+          <Button variant="ghost" size="sm" icon={<Play size={13} />} disabled={!collectionId} onClick={() => setRunnerOpen(true)} title={collectionId ? '批量运行集合内全部请求并汇总断言结果' : '打开集合内的请求后可运行集合'}>
+            运行集合
+          </Button>
           <Button variant="outline" size="sm" icon={<Save size={13} />} loading={saving} onClick={() => void save()} title="Ctrl/⌘ + S">
             保存
           </Button>
@@ -640,27 +658,38 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
 
       {/* URL 栏 */}
       <div className="flex shrink-0 items-center gap-1.5 border-b border-border bg-panel px-3 py-2">
-        <select className="h-8 w-[100px] shrink-0 rounded-md border border-border bg-card px-2 font-mono text-[12.5px] font-bold outline-none focus:border-primary" style={{ color: methodColor(cfg.method) }} value={cfg.method} onChange={(e) => patch({ method: e.target.value as HttpMethod })}>
-          {METHODS.map((m) => (
-            <option key={m} value={m} style={{ color: methodColor(m) }}>{m}</option>
-          ))}
-        </select>
+        <Select className="h-8 w-[116px] shrink-0 text-[12px]" value={apiMode} onChange={(e) => changeApiMode(e.target.value as 'http' | 'ws' | 'sse')} title="调试模式：HTTP / WebSocket / SSE">
+          <option value="http">HTTP</option>
+          <option value="ws">WebSocket</option>
+          <option value="sse">SSE 流</option>
+        </Select>
+        {apiMode === 'http' && (
+          <select className="h-8 w-[100px] shrink-0 rounded-md border border-border bg-card px-2 font-mono text-[12.5px] font-bold outline-none focus:border-primary" style={{ color: methodColor(cfg.method) }} value={cfg.method} onChange={(e) => patch({ method: e.target.value as HttpMethod })}>
+            {METHODS.map((m) => (
+              <option key={m} value={m} style={{ color: methodColor(m) }}>{m}</option>
+            ))}
+          </select>
+        )}
         <input
           className="field field-mono min-w-0 flex-1 text-[12.5px]"
-          placeholder="https://api.example.com/users/{{userId}}?page=1"
+          placeholder={apiMode === 'ws' ? 'ws://localhost:8080/ws' : apiMode === 'sse' ? 'http://localhost:8080/events' : 'https://api.example.com/users/{{userId}}?page=1'}
           value={cfg.url}
           spellCheck={false}
           onChange={(e) => patch({ url: e.target.value })}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
               e.preventDefault()
-              void send()
+              if (apiMode === 'http') void send()
             }
           }}
         />
-        <Button variant="primary" size="md" icon={sending ? undefined : <Send size={13} />} loading={sending} onClick={() => void send()} title="Ctrl/⌘ + Enter 发送">
-          {sending ? '发送中' : '发送'}
-        </Button>
+        {apiMode === 'http' ? (
+          <Button variant="primary" size="md" icon={sending ? undefined : <Send size={13} />} loading={sending} onClick={() => void send()} title="Ctrl/⌘ + Enter 发送">
+            {sending ? '发送中' : '发送'}
+          </Button>
+        ) : (
+          <Badge color={apiMode === 'ws' ? 'blue' : 'purple'} className="shrink-0 gap-1"><Radio size={10} /> {apiMode === 'ws' ? 'WebSocket 模式' : 'SSE 模式'}</Badge>
+        )}
       </div>
 
       {/* 请求区 */}
@@ -913,6 +942,11 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       </div>
 
       {/* 响应区 */}
+      {apiMode !== 'http' ? (
+        <div className="flex min-h-0 flex-1 flex-col border-b-2 border-border">
+          <ApiStreamPanel tabId={tab.id} mode={apiMode} cfg={cfg} activeEnv={activeEnv} collectionId={collectionId} />
+        </div>
+      ) : (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border bg-panel/60 px-2">
           <span className="text-[12px] font-semibold">Response</span>
@@ -1043,6 +1077,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           )}
         </div>
       </div>
+      )}
 
       {/* API 环境变量管理弹窗 */}
       <Modal
@@ -1173,6 +1208,19 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           <textarea autoFocus className="field h-[110px] resize-none py-2" placeholder="例如：POST 到 https://api.example.com/v1/orders，JSON body 传 userId 和 items 数组，使用 Bearer token 认证" value={genOpen?.desc ?? ''} onChange={(e) => setGenOpen((g) => (g ? { ...g, desc: e.target.value } : g))} />
         </div>
       </Modal>
+
+      <ApiRunnerModal open={runnerOpen} collectionId={collectionId} collectionName={undefined} onClose={() => setRunnerOpen(false)} />
+      <CurlImportModal
+        open={curlOpen}
+        onClose={() => setCurlOpen(false)}
+        onImported={(parsed) => {
+          const next = normalizeConfig(parsed)
+          if (!next.params.some((p) => p.key || p.value)) next.params = [newKV()]
+          if (!next.headers.some((h) => h.key || h.value)) next.headers = [newKV()]
+          setCfg(next)
+          setDirty(true)
+        }}
+      />
 
       {/* AI 结果弹窗 */}
       <Modal

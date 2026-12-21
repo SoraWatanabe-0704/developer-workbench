@@ -26,6 +26,7 @@ import type { DbAdapter, QueryOptions, RawQueryResult } from './types'
 export class MysqlAdapter implements DbAdapter {
   readonly dialect = 'mysql' as const
   private pool: mysql.Pool | null = null
+  private activeConn: mysql.PoolConnection | null = null
 
   constructor(
     readonly connectionId: string,
@@ -93,15 +94,15 @@ export class MysqlAdapter implements DbAdapter {
     try {
       const pool = this.ensure()
       const timeout = opts?.timeoutMs ?? this.config.timeoutMs ?? 30000
-      let queryer: mysql.Pool | mysql.PoolConnection = pool
       const selectedDb = opts?.database?.trim()
+      // 独占连接：便于记录 threadId 以支持取消正在执行的查询
+      conn = await pool.getConnection()
+      this.activeConn = conn
       if (selectedDb) {
         // 在同一个连接上先 USE 选中的库，保证后续语句默认落在这个库
-        conn = await pool.getConnection()
         await conn.query(`USE ${quoteIdent('mysql', selectedDb)}`)
-        queryer = conn
       }
-      const [rows, fields] = await queryer.query({ sql, timeout, rowsAsArray: false }, params)
+      const [rows, fields] = await conn.query({ sql, timeout, rowsAsArray: false }, params)
       const maxRows = opts?.maxRows ?? 50000
       if (Array.isArray(rows)) {
         // 结果集（SELECT / SHOW / EXPLAIN）
@@ -135,8 +136,16 @@ export class MysqlAdapter implements DbAdapter {
     } catch (e) {
       return { columns: [], rows: [], rowCount: 0, affectedRows: null, durationMs: performance.now() - start, error: errorToFields(e) }
     } finally {
+      if (this.activeConn === conn) this.activeConn = null
       conn?.release()
     }
+  }
+
+  async cancelQuery(): Promise<void> {
+    const conn = this.activeConn as unknown as { threadId?: number } | null
+    const threadId = Number(conn?.threadId ?? 0)
+    if (!threadId) return
+    await this.ensure().query(`KILL QUERY ${threadId}`)
   }
 
   async query(sql: string, opts?: QueryOptions): Promise<RawQueryResult & { error?: ReturnType<typeof errorToFields> }> {

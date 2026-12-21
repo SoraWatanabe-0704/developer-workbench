@@ -14,11 +14,17 @@ import { RedisService } from './services/redisService'
 import { EsService } from './services/esService'
 import { ApiStore } from './services/api/apiStore'
 import { HttpClientService } from './services/api/httpClient'
+import { ApiRunnerService, ApiStreamService } from './services/api/apiStreamService'
 import { AiAssistant } from './services/ai/assistant'
 import { LocalShellService } from './services/localShellService'
 import { BackupService } from './services/backupService'
 import { PermissionManager } from './services/permissionManager'
 import { SemanticLayerService } from './services/semanticService'
+import { FavoritesService } from './services/favoritesService'
+import { DatabaseExtrasService } from './services/databaseExtras'
+import { SshPortForwardManager } from './services/sshPortForward'
+import { McpClientManager, McpHttpServer } from './services/mcp/mcpService'
+import { AiUsageService, ConversationStore, PromptTemplateStore, CustomSkillStore, McpServerStore } from './services/ai/aiMetaService'
 
 export const SSH_HOST_KEY_PREFIX = 'SHA256:'
 
@@ -36,14 +42,26 @@ export interface AppContext {
   tunnels: TunnelManager
   dbService: DatabaseService
   ssh: SshService
+  portForward: SshPortForwardManager
   sftp: SftpService
   redis: RedisService
   es: EsService
   http: HttpClientService
+  apiRunner: ApiRunnerService
+  apiStream: ApiStreamService
   ai: AiAssistant
   localShell: LocalShellService
   backups: BackupService
   permissions: PermissionManager
+  favorites: FavoritesService
+  dbExtras: DatabaseExtrasService
+  aiUsage: AiUsageService
+  conversations: ConversationStore
+  promptTemplates: PromptTemplateStore
+  customSkills: CustomSkillStore
+  mcpServers: McpServerStore
+  mcpClient: McpClientManager
+  mcpServer: McpHttpServer
   terminalRouter: {
     write(termId: string, data: string): void
     resize(termId: string, cols: number, rows: number): void
@@ -79,10 +97,22 @@ export function createAppContext(userDataDir: string): AppContext {
   const dbService = new DatabaseService(conns, envs, tunnels, settings, history, opLog, semantic)
   const ssh = new SshService(settings)
   const sftp = new SftpService(ssh)
+  const portForward = new SshPortForwardManager(ssh, conns, opLog)
   const redis = new RedisService(conns, tunnels, settings, history, opLog, fileLog)
   const es = new EsService(conns, tunnels, history, opLog, fileLog)
   const http = new HttpClientService(apiStore, settings, history, opLog)
-  const ai = new AiAssistant({ dbService, conns, providers })
+  const apiRunner = new ApiRunnerService(apiStore, http)
+  const apiStream = new ApiStreamService(apiStore, http)
+  const favorites = new FavoritesService(db)
+  const dbExtras = new DatabaseExtrasService(dbService, conns, opLog)
+  const aiUsage = new AiUsageService(db)
+  const conversations = new ConversationStore(db)
+  const promptTemplates = new PromptTemplateStore(db)
+  const customSkills = new CustomSkillStore(db)
+  const mcpServers = new McpServerStore(db)
+  const ai = new AiAssistant({ dbService, conns, providers, settings, usage: aiUsage })
+  const mcpClient = new McpClientManager(mcpServers, fileLog)
+  const mcpServer = new McpHttpServer({ conns, envs, dbService, redis, es, opLog, settings, logger: fileLog })
   // AI 助手解析 ES Mapping 时使用（避免构造期循环依赖）
   ;(ai as unknown as { deps: Record<string, unknown> }).deps.esService = es
   const localShell = new LocalShellService()
@@ -109,6 +139,8 @@ export function createAppContext(userDataDir: string): AppContext {
   localShell.on('data', (p) => send('terminal:data', p))
   localShell.on('exit', (p) => send('terminal:exit', p))
   sftp.on('progress', (p) => send('sftp:progress', p))
+  portForward.on('status', (p) => send('ssh:forward', p))
+  redis.onPubSub((ev) => send('redis:pubsub', ev))
 
   const terminalRouter = {
     write(termId: string, data: string): void {
@@ -139,14 +171,26 @@ export function createAppContext(userDataDir: string): AppContext {
     tunnels,
     dbService,
     ssh,
+    portForward,
     sftp,
     redis,
     es,
     http,
+    apiRunner,
+    apiStream,
     ai,
     localShell,
     backups,
     permissions,
+    favorites,
+    dbExtras,
+    aiUsage,
+    conversations,
+    promptTemplates,
+    customSkills,
+    mcpServers,
+    mcpClient,
+    mcpServer,
     terminalRouter,
     requireSsh(connectionId: string) {
       const cws = conns.getWithSecrets(connectionId)
@@ -168,6 +212,10 @@ export function createAppContext(userDataDir: string): AppContext {
     windowCount: () => aliveWins().length,
     broadcast: send,
     async dispose(): Promise<void> {
+      apiStream.closeAll()
+      mcpClient.closeAll()
+      await mcpServer.stop()
+      portForward.stopAll()
       ssh.disconnectAll()
       localShell.closeAll()
       await dbService.closeAll()
@@ -181,5 +229,6 @@ export function createAppContext(userDataDir: string): AppContext {
       }
     }
   }
+  void mcpServer.apply()
   return ctx
 }

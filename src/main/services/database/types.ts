@@ -65,6 +65,8 @@ export interface DbAdapter {
   explain(sql: string): Promise<ExplainResponse>
   /** 当前默认数据库/模式名，用于跨库判断 */
   currentDatabase(): string | undefined
+  /** 取消当前正在执行的查询（不支持的数据库可不实现） */
+  cancelQuery?(): Promise<void>
 }
 
 export type { DbDialect, DbObjects, ExplainResponse, QueryResult, RowMutationRequest, RowMutationResponse, TableDataRequest, TableDataResult, TableStructure }

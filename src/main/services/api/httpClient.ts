@@ -21,12 +21,68 @@ function varsToScope(items: KeyValueItem[] | undefined, scope: Record<string, st
 }
 
 export class HttpClientService {
+  /** 简易 Cookie Jar：按 host 保存 name=value（会话级，可清空） */
+  private cookies = new Map<string, Map<string, string>>()
+
   constructor(
     private apiStore: ApiStore,
     private settings: SettingsService,
     private history: HistoryStore,
     private opLog: OperationLogger
   ) {}
+
+  private hostOf(url: string): string {
+    try {
+      return new URL(url).hostname.toLowerCase()
+    } catch {
+      return ''
+    }
+  }
+
+  private cookieHeaderFor(url: string): string {
+    const host = this.hostOf(url)
+    const jar = this.cookies.get(host)
+    if (!jar || jar.size === 0) return ''
+    return [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ')
+  }
+
+  private storeSetCookies(url: string, setCookies: string[]): void {
+    const host = this.hostOf(url)
+    if (!host || setCookies.length === 0) return
+    const jar = this.cookies.get(host) ?? new Map<string, string>()
+    for (const raw of setCookies) {
+      const pair = raw.split(';')[0] ?? ''
+      const eq = pair.indexOf('=')
+      if (eq <= 0) continue
+      const name = pair.slice(0, eq).trim()
+      const value = pair.slice(eq + 1).trim()
+      if (!name) continue
+      // 过期/删除 Cookie
+      if (/max-age=0/i.test(raw)) jar.delete(name)
+      else jar.set(name, value)
+    }
+    this.cookies.set(host, jar)
+  }
+
+  listCookies(): { domain: string; name: string; value: string }[] {
+    const out: { domain: string; name: string; value: string }[] = []
+    for (const [domain, jar] of this.cookies) {
+      for (const [name, value] of jar) out.push({ domain, name, value })
+    }
+    return out.sort((a, b) => a.domain.localeCompare(b.domain) || a.name.localeCompare(b.name))
+  }
+
+  clearCookies(): void {
+    this.cookies.clear()
+  }
+
+  /** 配置了代理时通过 Electron net.fetch 发送（走 session 代理设置） */
+  private async doFetch(url: string, init?: RequestInit): Promise<Response> {
+    const proxy = this.settings.get().apiProxyUrl?.trim()
+    if (!proxy) return fetch(url, init)
+    const { net } = await import('electron')
+    return (await net.fetch(url, init as never)) as unknown as Response
+  }
 
   buildVariableScope(opts: ApiSendOptions): Record<string, string> {
     const scope: Record<string, string> = {}
@@ -108,7 +164,7 @@ export class HttpClientService {
           form.set('client_id', interp(auth.oauth2.clientId))
           if (auth.oauth2.clientSecret) form.set('client_secret', interp(auth.oauth2.clientSecret))
           if (auth.oauth2.scope) form.set('scope', interp(auth.oauth2.scope))
-          const tokenRes = await fetch(interp(auth.oauth2.tokenUrl), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() })
+          const tokenRes = await this.doFetch(interp(auth.oauth2.tokenUrl), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() })
           const tokenJson = (await tokenRes.json()) as { access_token?: string; error_description?: string; error?: string }
           if (!tokenRes.ok || !tokenJson.access_token) {
             return emptyResult(`OAuth2 获取 Token 失败：${tokenJson.error_description || tokenJson.error || tokenRes.status}`)
@@ -195,7 +251,7 @@ export class HttpClientService {
         const ctrl = new AbortController()
         const t = setTimeout(() => ctrl.abort(), timeoutMs)
         try {
-          const r = await fetch(targetUrl, { method, headers: hdrs, redirect: 'follow', signal: ctrl.signal })
+          const r = await this.doFetch(targetUrl, { method, headers: hdrs, redirect: 'follow', signal: ctrl.signal })
           const text = (await r.text()).slice(0, MAX_PREVIEW)
           const h: Record<string, string> = {}
           r.headers.forEach((v, k) => (h[k] = v))
@@ -242,6 +298,12 @@ export class HttpClientService {
         }
       }
 
+      // Cookie Jar：未显式设置 Cookie 时自动附带该 host 已保存的 Cookie
+      if (this.settings.get().apiUseCookies !== false && !headers.some((h) => h.key.toLowerCase() === 'cookie')) {
+        const cookie = this.cookieHeaderFor(finalUrl)
+        if (cookie) headers.push({ key: 'Cookie', value: cookie })
+      }
+
       // 发送请求
       const timeoutMs = req.timeoutMs && req.timeoutMs > 0 ? req.timeoutMs : 30000
       const ctrl = new AbortController()
@@ -250,7 +312,7 @@ export class HttpClientService {
       for (const h of headers) reqHeaders[h.key] = h.value
       let res: Response
       try {
-        res = await fetch(finalUrl, {
+        res = await this.doFetch(finalUrl, {
           method: req.method,
           headers: reqHeaders,
           body: req.method === 'GET' || req.method === 'HEAD' ? undefined : bodyInit,
@@ -264,6 +326,13 @@ export class HttpClientService {
         return emptyResult(msg)
       }
       clearTimeout(timer)
+
+      // 保存响应的 Set-Cookie
+      if (this.settings.get().apiUseCookies !== false) {
+        const getSetCookie = (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie
+        const setCookies = typeof getSetCookie === 'function' ? getSetCookie.call(res.headers) : (res.headers.get('set-cookie') ? [res.headers.get('set-cookie') as string] : [])
+        this.storeSetCookies(finalUrl, setCookies)
+      }
 
       const ab = await res.arrayBuffer()
       const buf = Buffer.from(ab)

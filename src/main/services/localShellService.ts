@@ -1,8 +1,11 @@
 import { EventEmitter } from 'events'
-import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
+import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'child_process'
+import { readlinkSync } from 'fs'
 import type { TerminalCreateRequest } from '../../shared/types'
 
 interface LocalTermEntry {
+  initialCwd: string
+  shellFile: string
   pty?: { write(data: string): void; resize(cols: number, rows: number): void; kill(): void; onData(cb: (d: string) => void): void; onExit(cb: (e: { exitCode: number }) => void): void; pid: number }
   child?: ChildProcessWithoutNullStreams
 }
@@ -10,6 +13,110 @@ interface LocalTermEntry {
 /** 本地 Shell / PowerShell 终端（优先使用 node-pty 提供完整 PTY 体验，不可用时回退到 child_process） */
 export class LocalShellService extends EventEmitter {
   private terms = new Map<string, LocalTermEntry>()
+
+  has(termId: string): boolean {
+    return this.terms.has(termId)
+  }
+
+  private async resolveLiveCwd(entry: LocalTermEntry): Promise<string | null> {
+    const pid = entry.pty?.pid ?? entry.child?.pid
+    if (!pid) return null
+    if (process.platform === 'linux') {
+      try {
+        return readlinkSync(`/proc/${pid}/cwd`)
+      } catch {
+        return null
+      }
+    }
+    if (process.platform === 'darwin') {
+      return await new Promise((resolve) => {
+        execFile('/usr/sbin/lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'], { timeout: 2000 }, (err, stdout) => {
+          if (err) return resolve(null)
+          const line = stdout.split(/\r?\n/).find((l) => l.startsWith('n'))
+          resolve(line ? line.slice(1) : null)
+        })
+      })
+    }
+    return null
+  }
+
+  /** 获取本地终端当前工作目录（尽量读取 shell 进程实时 cwd，失败回退初始目录） */
+  async getCwd(termId: string): Promise<string | null> {
+    const entry = this.terms.get(termId)
+    if (!entry) return null
+    const live = await this.resolveLiveCwd(entry)
+    return live || entry.initialCwd
+  }
+
+  /** 供本地终端 Agent 执行单条受控命令，在终端当前目录运行并返回 stdout/stderr/退出码 */
+  exec(termId: string, command: string, timeoutMs = 60000): Promise<{ cwd: string; stdout: string; stderr: string; code: number; durationMs: number; timedOut: boolean }> {
+    return new Promise(async (resolve) => {
+      const entry = this.terms.get(termId)
+      if (!entry) {
+        resolve({ cwd: '', stdout: '', stderr: '本地终端未连接或已关闭', code: -1, durationMs: 0, timedOut: false })
+        return
+      }
+      const cwd = (await this.getCwd(termId)) || entry.initialCwd
+      const started = Date.now()
+      let stdout = ''
+      let stderr = ''
+      let timedOut = false
+      let settled = false
+      let timer: NodeJS.Timeout | null = null
+      const finish = (code: number, extraErr?: string): void => {
+        if (settled) return
+        settled = true
+        if (timer) clearTimeout(timer)
+        resolve({
+          cwd,
+          stdout: stdout.slice(-20000),
+          stderr: (stderr + (extraErr ? `\n${extraErr}` : '')).slice(-20000),
+          code,
+          durationMs: Date.now() - started,
+          timedOut
+        })
+      }
+      const shellFile = entry.shellFile
+      const isWin = process.platform === 'win32'
+      const lower = shellFile.toLowerCase()
+      const args = isWin
+        ? lower.includes('powershell') || lower.includes('pwsh')
+          ? ['-NoProfile', '-Command', command]
+          : ['/d', '/s', '/c', command]
+        : ['-lc', command]
+      let child: ChildProcessWithoutNullStreams
+      try {
+        child = spawn(shellFile, args, { cwd, env: this.buildEnv(), windowsHide: true })
+      } catch (e) {
+        finish(-1, (e as Error).message)
+        return
+      }
+      timer = setTimeout(() => {
+        timedOut = true
+        try {
+          child.kill('SIGTERM')
+        } catch {
+          /* ignore */
+        }
+        setTimeout(() => {
+          try {
+            child.kill('SIGKILL')
+          } catch {
+            /* ignore */
+          }
+        }, 800)
+        finish(-1, `命令执行超时（${Math.round(timeoutMs / 1000)} 秒）`)
+      }, timeoutMs)
+      child.stdout.on('data', (d: Buffer) => {
+        if (stdout.length < 40000) stdout += d.toString('utf8')
+      })
+      child.stderr.on('data', (d: Buffer) => {
+        if (stderr.length < 40000) stderr += d.toString('utf8')
+      })
+      child.on('error', (err) => finish(-1, err.message))
+      child.on('close', (code) => finish(code ?? -1))
+    })
+  }
 
   private defaultShell(kind?: string): { file: string; args: string[] } {
     if (process.platform === 'win32') {
@@ -68,7 +175,7 @@ export class LocalShellService extends EventEmitter {
           this.terms.delete(req.termId)
           this.emit('exit', { termId: req.termId, exitCode: e.exitCode })
         })
-        this.terms.set(req.termId, { pty: p })
+        this.terms.set(req.termId, { initialCwd: cwd, shellFile: shell, pty: p })
         return
       } catch (err) {
         ptyError = err
@@ -94,7 +201,7 @@ export class LocalShellService extends EventEmitter {
     child.on('error', (err) => {
       this.emit('data', { termId: req.termId, data: `\r\n[本地终端错误] ${err.message}\r\n` })
     })
-    this.terms.set(req.termId, { child })
+    this.terms.set(req.termId, { initialCwd: cwd, shellFile: shell, child })
   }
 
   write(termId: string, data: string): void {

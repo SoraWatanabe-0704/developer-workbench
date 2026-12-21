@@ -6,6 +6,7 @@ import { api, cn, errMsg } from '../lib/utils'
 import { Badge, Button, Empty, IconButton, Modal, Select, Spinner, Textarea } from '../components/ui'
 import { useWorkspaceContext } from '../store/contextStore'
 import { askAiAboutTabContext } from '../lib/aiActions'
+import { EsAdminModal } from '../components/EsExtras'
 
 const HEALTH_COLOR: Record<string, 'green' | 'amber' | 'red' | 'gray'> = { green: 'green', yellow: 'amber', red: 'red' }
 
@@ -32,6 +33,7 @@ export function EsIndex({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const [searchErr, setSearchErr] = useState<string | null>(null)
 
   const [docModal, setDocModal] = useState<{ mode: 'view' | 'edit' | 'create'; id?: string; text: string; original?: string; saving?: boolean } | null>(null)
+  const [adminOpen, setAdminOpen] = useState(false)
 
   // 发布 ES 索引页快照：Mapping + 当前搜索/结果/错误 + 当前查看的文档
   useEffect(() => {
@@ -190,6 +192,9 @@ export function EsIndex({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           >
             AI 解释
           </Button>
+          <Button variant="ghost" size="sm" icon={<Database size={12} />} onClick={() => setAdminOpen(true)} title="索引模板 / 别名 / 快照 / Reindex">
+            索引管理
+          </Button>
           <IconButton size="sm" title="刷新索引信息与统计" onClick={() => { void loadDetail(); if (innerTab === 'search') void runSearch(page, pageSize, q) }}>
             <RefreshCw size={13} className={cn((detailLoading || searching) && 'animate-spin-slow')} />
           </IconButton>
@@ -312,6 +317,8 @@ export function EsIndex({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       )}
 
       {/* 文档弹窗 */}
+      <EsAdminModal open={adminOpen} connectionId={connectionId} defaultIndex={index} onClose={() => setAdminOpen(false)} onDone={() => { void loadDetail(); void runSearch(page, pageSize, q) }} />
+
       <Modal
         open={!!docModal}
         onClose={() => setDocModal(null)}

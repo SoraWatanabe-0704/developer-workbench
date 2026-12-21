@@ -1,4 +1,4 @@
-import { ipcMain, dialog, BrowserWindow, app } from 'electron'
+import { ipcMain, dialog, BrowserWindow, app, session } from 'electron'
 import { randomUUID } from 'crypto'
 import { readFileSync, writeFileSync } from 'fs'
 import { basename } from 'path'
@@ -28,11 +28,21 @@ import { importPostmanCollection } from './services/api/postman'
 import { importOpenApi, generateOpenApi } from './services/api/openapi'
 import { exportPostmanCollection } from './services/api/postman'
 import { SSH_HOST_KEY_PREFIX } from './appContext'
+import { parseEnvConnections } from './services/connectionImporter'
+import { ensureDemoDatabase } from './services/demoService'
 import { createAppWindow } from './windowManager'
 
 type Handler = (event: Electron.IpcMainInvokeEvent, ...args: never[]) => unknown
 
 export function registerIpc(ctx: AppContext): void {
+  const applyProxy = (proxyUrl?: string): void => {
+    try {
+      void session.defaultSession.setProxy({ proxyRules: proxyUrl?.trim() ? proxyUrl.trim() : 'system' })
+    } catch {
+      /* ignore */
+    }
+  }
+  applyProxy(ctx.settings.get().apiProxyUrl)
   const h = (channel: string, fn: Handler): void => {
     ipcMain.handle(channel, async (event, ...args) => {
       try {
@@ -58,12 +68,37 @@ export function registerIpc(ctx: AppContext): void {
     void p
     return true
   })
+  h('app:createDemoDb', () => {
+    const filePath = ensureDemoDatabase(app.getPath('userData'))
+    const existing = ctx.conns.list().find((c) => c.kind === 'sqlite' && c.config.filePath === filePath)
+    if (existing) {
+      ctx.broadcast('connections:changed', null)
+      return existing
+    }
+    const devEnv = ctx.envs.list().find((e) => e.type === 'development') ?? null
+    const conn = ctx.conns.create({
+      kind: 'sqlite',
+      name: '示例数据库（Demo）',
+      group: '示例',
+      environmentId: devEnv?.id ?? null,
+      favorite: true,
+      remark: '内置示例 SQLite 数据库（users / products / orders）',
+      config: { filePath }
+    })
+    ctx.opLog.log({ module: 'connections', connectionId: conn.id, connectionName: conn.name, action: '创建示例数据库', target: filePath, result: 'success', userConfirmed: true })
+    ctx.broadcast('connections:changed', null)
+    return conn
+  })
 
   // ------------------------------- Settings --------------------------------
 
   h('settings:get', () => ctx.settings.get())
   h('settings:update', (_e, patch: Partial<AppSettings>) => {
     const saved = ctx.settings.update(patch)
+    if ('apiProxyUrl' in patch) applyProxy(saved.apiProxyUrl)
+    if ('mcpServerEnabled' in patch || 'mcpServerPort' in patch || 'mcpServerToken' in patch) {
+      void ctx.mcpServer.apply().then(() => ctx.broadcast('mcp:status', ctx.mcpServer.status()))
+    }
     // 多窗口：同步设置到其它窗口（主题、缩放、快捷键、SQL 模式等）
     ctx.broadcast('settings:changed', saved)
     return saved
@@ -234,6 +269,28 @@ export function registerIpc(ctx: AppContext): void {
   h('db:updateRow', async (_e, req: RowMutationRequest) => (await ctx.dbService.getAdapter(req.connectionId)).updateRow(req))
   h('db:deleteRow', async (_e, req: RowMutationRequest) => (await ctx.dbService.getAdapter(req.connectionId)).deleteRow(req))
   h('db:execute', async (_e, req: SqlExecuteRequest) => ctx.dbService.execute(req))
+  h('db:cancelQuery', async (_e, connectionId: string) => ctx.dbService.cancelQuery(connectionId))
+  h('db:importRows', async (_e, req: import('../shared/types').ImportRowsRequest) => ctx.dbExtras.importRows(req))
+  h('db:compareSchema', async (_e, req: import('../shared/types').SchemaCompareRequest) => ctx.dbExtras.compareSchema(req))
+  h('db:transferData', async (_e, req: import('../shared/types').DataTransferRequest) => ctx.dbExtras.transferData(req))
+  h('db:dumpToFile', async (_e, req: import('../shared/types').DumpRequest) => {
+    const win = BrowserWindow.getFocusedWindow() ?? ctx.getWindow()
+    const conn = ctx.conns.get(req.connectionId)
+    const safeName = (req.database || conn?.name || 'database').replace(/[^\w.-]+/g, '_')
+    const res = await dialog.showSaveDialog(win!, { defaultPath: `${safeName}-dump.sql`, filters: [{ name: 'SQL', extensions: ['sql'] }] })
+    if (res.canceled || !res.filePath) return null
+    return ctx.dbExtras.dumpToFile(req, res.filePath)
+  })
+  h('db:restoreFromFile', async (_e, req: import('../shared/types').RestoreFileRequest) => {
+    let filePath = req.filePath
+    if (!filePath) {
+      const win = BrowserWindow.getFocusedWindow() ?? ctx.getWindow()
+      const res = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'SQL', extensions: ['sql', 'txt'] }] })
+      if (res.canceled || !res.filePaths[0]) return null
+      filePath = res.filePaths[0]
+    }
+    return ctx.dbExtras.restoreFromFile({ ...req, filePath })
+  })
   h('db:explain', async (_e, connectionId: string, sql: string) => ctx.dbService.explain(connectionId, sql))
   h('db:disconnect', async (_e, connectionId: string) => {
     await ctx.dbService.invalidate(connectionId)
@@ -270,9 +327,13 @@ export function registerIpc(ctx: AppContext): void {
     return { connectionId, host: session.host, port: session.port, username: session.username, connectedAt: session.connectedAt }
   })
   h('ssh:disconnect', (_e, connectionId: string) => {
+    ctx.portForward.stopByConnection(connectionId)
     ctx.ssh.disconnect(connectionId)
     return true
   })
+  h('ssh:forwardStart', async (_e, rule: import('../shared/types').PortForwardRule) => ctx.portForward.start(rule))
+  h('ssh:forwardStop', (_e, id: string) => ctx.portForward.stop(id))
+  h('ssh:forwardList', () => ctx.portForward.list())
   h('ssh:status', (_e, connectionId: string) => ({ connected: ctx.ssh.isConnected(connectionId) }))
   h('ssh:exec', async (_e, connectionId: string, command: string, confirmed: boolean, aiGenerated: boolean) => {
     const cws = ctx.conns.getWithSecrets(connectionId)
@@ -474,6 +535,13 @@ export function registerIpc(ctx: AppContext): void {
     await ctx.redis.invalidate(connectionId)
     return true
   })
+  h('redis:info', async (_e, connectionId: string, section?: string) => ctx.redis.info(connectionId, section))
+  h('redis:slowlog', async (_e, connectionId: string, count?: number) => ctx.redis.slowlog(connectionId, count ?? 50))
+  h('redis:analyzeBigKeys', async (_e, connectionId: string, opts?: { pattern?: string; sampleSize?: number; typeFilter?: string }) => ctx.redis.analyzeBigKeys(connectionId, opts))
+  h('redis:clusterNodes', async (_e, connectionId: string) => ctx.redis.clusterNodes(connectionId))
+  h('redis:publish', async (_e, connectionId: string, channel: string, message: string) => ctx.redis.publish(connectionId, channel, message))
+  h('redis:subscribe', async (_e, connectionId: string, channels: string[]) => ctx.redis.subscribe(connectionId, channels))
+  h('redis:unsubscribe', async (_e, connectionId: string) => ctx.redis.unsubscribe(connectionId))
 
   // ----------------------------- Elasticsearch -----------------------------
 
@@ -500,6 +568,19 @@ export function registerIpc(ctx: AppContext): void {
     await ctx.es.invalidate(connectionId)
     return true
   })
+  h('es:listTemplates', async (_e, connectionId: string) => ctx.es.listTemplates(connectionId))
+  h('es:putTemplate', async (_e, connectionId: string, name: string, bodyText: string) => ctx.es.putTemplate(connectionId, name, bodyText))
+  h('es:deleteTemplate', async (_e, connectionId: string, name: string) => ctx.es.deleteTemplate(connectionId, name))
+  h('es:listAliases', async (_e, connectionId: string, index?: string) => ctx.es.listAliases(connectionId, index))
+  h('es:updateAlias', async (_e, connectionId: string, action: 'add' | 'remove', index: string, alias: string) => ctx.es.updateAlias(connectionId, action, index, alias))
+  h('es:listSnapshotRepos', async (_e, connectionId: string) => ctx.es.listSnapshotRepos(connectionId))
+  h('es:createSnapshotRepo', async (_e, connectionId: string, name: string, bodyText: string) => ctx.es.createSnapshotRepo(connectionId, name, bodyText))
+  h('es:deleteSnapshotRepo', async (_e, connectionId: string, name: string) => ctx.es.deleteSnapshotRepo(connectionId, name))
+  h('es:listSnapshots', async (_e, connectionId: string, repo: string) => ctx.es.listSnapshots(connectionId, repo))
+  h('es:createSnapshot', async (_e, connectionId: string, repo: string, snapshot: string, opts?: { indices?: string; includeGlobalState?: boolean }) => ctx.es.createSnapshot(connectionId, repo, snapshot, opts))
+  h('es:restoreSnapshot', async (_e, connectionId: string, repo: string, snapshot: string, opts?: { indices?: string; renamePattern?: string; renameReplacement?: string }) => ctx.es.restoreSnapshot(connectionId, repo, snapshot, opts))
+  h('es:reindex', async (_e, connectionId: string, source: string, dest: string, queryText?: string) => ctx.es.reindex(connectionId, source, dest, queryText))
+  h('es:getFields', async (_e, connectionId: string, index: string) => ctx.es.getFields(connectionId, index))
 
   // ------------------------------- API Client ------------------------------
 
@@ -533,6 +614,56 @@ export function registerIpc(ctx: AppContext): void {
     return id
   })
   h('api:send', async (_e, opts: ApiSendOptions) => ctx.http.send(opts))
+  h('api:listCookies', () => ctx.http.listCookies())
+  h('api:clearCookies', () => {
+    ctx.http.clearCookies()
+    return true
+  })
+  h('api:runCollection', async (_e, opts: import('../shared/types').CollectionRunOptions) => ctx.apiRunner.run(opts))
+  h('api:streamStart', (_e, req: import('../shared/types').ApiStreamRequest) => {
+    ctx.apiStream.startSse(req, (ev) => ctx.broadcast('api:streamEvent', ev))
+    return true
+  })
+  h('api:streamCancel', (_e, streamId: string) => {
+    ctx.apiStream.cancelSse(streamId)
+    return true
+  })
+  h('api:wsConnect', (_e, req: import('../shared/types').ApiWsRequest) => {
+    ctx.apiStream.wsConnect(req, (ev) => ctx.broadcast('api:streamEvent', ev))
+    return true
+  })
+  h('api:wsSend', (_e, wsId: string, data: string) => ctx.apiStream.wsSend(wsId, data))
+  h('api:wsClose', (_e, wsId: string) => {
+    ctx.apiStream.wsClose(wsId)
+    return true
+  })
+  h('api:curlImport', async (_e, text: string) => {
+    const { parseCurlCommand } = await import('../shared/curl')
+    return parseCurlCommand(text)
+  })
+  h('connections:importEnv', (_e, text: string) => {
+    const parsed = parseEnvConnections(text)
+    const existing = ctx.conns.list()
+    let created = 0
+    let skipped = 0
+    const names: string[] = []
+    for (const input of parsed.connections) {
+      const dup = existing.find((c) => c.kind === input.kind && c.config.host === input.config.host && (c.config.port ?? '') === (input.config.port ?? '') && (c.config.database ?? '') === (input.config.database ?? ''))
+      if (dup) {
+        skipped++
+        continue
+      }
+      const conn = ctx.conns.create(input)
+      existing.push(conn)
+      created++
+      names.push(conn.name)
+    }
+    if (created > 0) {
+      ctx.broadcast('connections:changed', null)
+      ctx.opLog.log({ module: 'connections', action: '从 .env 导入连接', target: `${created} 个连接`, result: 'success', userConfirmed: true })
+    }
+    return { created, skipped, connections: names, warnings: parsed.warnings }
+  })
   h('api:importPostman', (_e, text: string, targetCollectionId?: string) => {
     const imported = importPostmanCollection(text)
     const collection = targetCollectionId ? ctx.apiStore.getCollection(targetCollectionId) : ctx.apiStore.createCollection({ name: imported.name, description: imported.description, variables: imported.variables, auth: imported.auth })
@@ -605,7 +736,7 @@ export function registerIpc(ctx: AppContext): void {
     const { testProvider } = await import('./services/ai/gateway')
     let apiKey = input.apiKey ?? ''
     if (!apiKey && input.id) apiKey = ctx.providers.getWithKey(input.id)?.apiKey ?? ''
-    return testProvider({ id: input.id || 'test', name: input.name, type: input.type, baseUrl: input.baseUrl, model: input.model, temperature: input.temperature ?? 0.2, maxTokens: input.maxTokens ?? 4096, timeoutMs: input.timeoutMs ?? 30000, secretKeys: [], createdAt: 0, updatedAt: 0 }, apiKey)
+    return testProvider({ id: input.id || 'test', name: input.name, type: input.type, baseUrl: input.baseUrl, model: input.model, temperature: input.temperature ?? 0.2, maxTokens: input.maxTokens ?? 4096, timeoutMs: input.timeoutMs ?? 30000, inputPricePer1M: 0, outputPricePer1M: 0, secretKeys: [], createdAt: 0, updatedAt: 0 }, apiKey)
   })
   h('ai:chat', async (event, req: AiChatRequest) => {
     const requestId = req.requestId || randomUUID()
@@ -615,8 +746,9 @@ export function registerIpc(ctx: AppContext): void {
         const { provider: resolved, messages } = ctx.ai.buildMessages(req)
         const provider = resolved.provider
         const apiKey = resolved.apiKey
+        ctx.ai.assertBudget()
         const start = performance.now()
-        await chatCompletionStream(
+        const streamRes = await chatCompletionStream(
           provider,
           apiKey,
           messages,
@@ -625,6 +757,7 @@ export function registerIpc(ctx: AppContext): void {
             if (!sender.isDestroyed()) sender.send('ai:stream', { requestId, type: 'delta', delta })
           }
         )
+        ctx.ai.recordUsage(provider, 'chat', streamRes.usage)
         if (!sender.isDestroyed()) sender.send('ai:stream', { requestId, type: 'done', durationMs: Math.round(performance.now() - start) })
       } catch (e) {
         if (!sender.isDestroyed()) sender.send('ai:stream', { requestId, type: 'error', error: (e as Error).message || String(e) })
@@ -652,6 +785,11 @@ export function registerIpc(ctx: AppContext): void {
       case 'shell.execute': {
         const cws = ctx.conns.getWithSecrets(String(a.connectionId))
         if (!cws) throw new Error('连接不存在')
+        const { classifyShellCommand } = await import('./services/permissionManager')
+        const shellSettings = ctx.settings.get()
+        const connEnv = ctx.envs.get(cws.connection.environmentId)
+        const risk = classifyShellCommand(String(a.command), { rules: shellSettings.shellDangerRules, isProduction: !!connEnv?.isProduction, denyHighRiskInProduction: shellSettings.shellDenyHighRiskInProduction })
+        if (risk.blocked) throw new Error(`生产环境已禁止执行高风险命令（${risk.reasons.join('；') || '命中高危规则'}）`)
         result = await ctx.ssh.exec(cws.connection, cws.secrets, String(a.command))
         break
       }
@@ -679,6 +817,70 @@ export function registerIpc(ctx: AppContext): void {
         throw new Error(`未实现的工具：${payload.tool}`)
     }
     return { allowed: true, result }
+  })
+
+  // ---------------------- Session / Favorites / AI metadata ----------------------
+
+  h('session:save', (_e, state: import('../shared/types').SessionState) => {
+    ctx.settings.setSettingRaw('window.session', state)
+    return true
+  })
+  h('session:load', () => ctx.settings.getSettingRaw<import('../shared/types').SessionState | null>('window.session', null))
+
+  h('favorites:list', (_e, module: import('../shared/types').FavoriteModule, connectionId?: string | null) => ctx.favorites.list(module, connectionId))
+  h('favorites:save', (_e, input: import('../shared/types').QueryFavoriteInput) => ctx.favorites.save(input))
+  h('favorites:remove', (_e, id: string) => ctx.favorites.remove(id))
+
+  h('ai:usage', () => ctx.aiUsage.stats(ctx.settings.get().aiMonthlyTokenBudget))
+  h('ai:usageClear', () => {
+    ctx.aiUsage.clear()
+    return true
+  })
+  h('ai:listConversations', () => ctx.conversations.list())
+  h('ai:getConversation', (_e, id: string) => ctx.conversations.get(id))
+  h('ai:saveConversation', (_e, input: import('../shared/types').AiConversationInput) => ctx.conversations.save(input))
+  h('ai:deleteConversation', (_e, id: string) => {
+    ctx.conversations.remove(id)
+    return true
+  })
+  h('ai:listTemplates', () => ctx.promptTemplates.list())
+  h('ai:saveTemplate', (_e, input: import('../shared/types').PromptTemplateInput) => ctx.promptTemplates.save(input))
+  h('ai:deleteTemplate', (_e, id: string) => {
+    ctx.promptTemplates.remove(id)
+    return true
+  })
+  h('ai:listCustomSkills', () => ctx.customSkills.list())
+  h('ai:saveCustomSkill', (_e, input: import('../shared/types').CustomSkillInput) => ctx.customSkills.save(input))
+  h('ai:deleteCustomSkill', (_e, id: string) => {
+    ctx.customSkills.remove(id)
+    return true
+  })
+  h('ai:listMcpServers', () => ctx.mcpServers.list())
+  h('ai:saveMcpServer', (_e, input: import('../shared/types').McpServerInput) => {
+    const saved = ctx.mcpServers.save(input)
+    ctx.mcpClient.reset(saved.id)
+    return saved
+  })
+  h('ai:deleteMcpServer', (_e, id: string) => {
+    ctx.mcpServers.remove(id)
+    ctx.mcpClient.reset(id)
+    return true
+  })
+  h('ai:mcpServerStatus', () => ctx.mcpServer.status())
+  h('ai:applyMcpServer', async () => {
+    await ctx.mcpServer.apply()
+    return ctx.mcpServer.status()
+  })
+  h('ai:mcpTools', async () => ctx.mcpClient.getAgentTools())
+  h('ai:mcpCall', async (_e, serverId: string, name: string, args: Record<string, unknown>) => ctx.mcpClient.callTool(serverId, name, args))
+  h('ai:testMcpServer', async (_e, id: string) => {
+    const start = performance.now()
+    try {
+      const tools = await ctx.mcpClient.listTools(id)
+      return { ok: true, message: `连接成功，发现 ${tools.length} 个工具：${tools.slice(0, 5).map((t) => t.name).join(', ')}${tools.length > 5 ? ' …' : ''}`, tools: tools.map((t) => ({ name: t.name, description: t.description })), durationMs: Math.round(performance.now() - start) }
+    } catch (e) {
+      return { ok: false, message: (e as Error).message || String(e), durationMs: Math.round(performance.now() - start) }
+    }
   })
 
   // --------------------------------- Logs ----------------------------------

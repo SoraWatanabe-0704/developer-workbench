@@ -31,6 +31,7 @@ export class PostgresAdapter implements DbAdapter {
   private pool: pg.Pool | null = null
   /** 按数据库名懒加载的额外连接池（SQL 编辑器选中非默认数据库时使用） */
   private dbPools = new Map<string, pg.Pool>()
+  private activeClient: pg.PoolClient | null = null
 
   constructor(
     readonly connectionId: string,
@@ -122,9 +123,12 @@ export class PostgresAdapter implements DbAdapter {
 
   private async exec(sql: string, params: unknown[] = [], opts?: QueryOptions): Promise<RawQueryResult & { error?: ReturnType<typeof errorToFields> }> {
     const start = performance.now()
+    let client: pg.PoolClient | null = null
     try {
+      client = await this.poolFor(opts?.database).connect()
+      this.activeClient = client
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const res: any = await (this.poolFor(opts?.database).query as any)({ text: sql, values: params, rowMode: 'object' })
+      const res: any = await (client.query as any)({ text: sql, values: params, rowMode: 'object' })
       const maxRows = opts?.maxRows ?? 50000
       const fields: { name: string; dataTypeID?: number }[] = res.fields ?? []
       if (fields.length > 0) {
@@ -150,7 +154,20 @@ export class PostgresAdapter implements DbAdapter {
       }
     } catch (e) {
       return { columns: [], rows: [], rowCount: 0, affectedRows: null, durationMs: performance.now() - start, error: errorToFields(e) }
+    } finally {
+      if (this.activeClient === client) this.activeClient = null
+      try {
+        client?.release()
+      } catch {
+        /* ignore */
+      }
     }
+  }
+
+  async cancelQuery(): Promise<void> {
+    const pid = Number((this.activeClient as unknown as { processID?: number } | null)?.processID ?? 0)
+    if (!pid) return
+    await this.ensure().query('SELECT pg_cancel_backend($1)', [pid])
   }
 
   async query(sql: string, opts?: QueryOptions): Promise<RawQueryResult & { error?: ReturnType<typeof errorToFields> }> {

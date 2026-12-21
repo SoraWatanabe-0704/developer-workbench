@@ -4,6 +4,7 @@ import { useApp } from '../store/appStore'
 import appIcon from '../assets/icon.png'
 import { api, shortcutLabel } from '../lib/utils'
 import { IconButton } from './ui'
+import { useT } from '../lib/i18n'
 
 export function TitleBar(): React.JSX.Element {
   const setPalette = useApp((s) => s.setPalette)
@@ -13,6 +14,7 @@ export function TitleBar(): React.JSX.Element {
   const updateLayout = useApp((s) => s.updateLayout)
   const newWindow = useApp((s) => s.newWindow)
   const [maximized, setMaximized] = useState(false)
+  const t = useT()
 
   useEffect(() => {
     let alive = true
@@ -36,33 +38,33 @@ export function TitleBar(): React.JSX.Element {
         title={`全局搜索 ${shortcutLabel(shortcuts.globalSearch)} · 命令面板 ${shortcutLabel(shortcuts.commandPalette)}`}
       >
         <Search size={13} />
-        <span className="flex-1 truncate text-left">搜索连接、表、接口或跳转…</span>
+        <span className="flex-1 truncate text-left">{t('titlebar.searchPlaceholder')}</span>
         <Command size={12} className="opacity-60" />
         <span className="kbd">{shortcutLabel(shortcuts.commandPalette)}</span>
       </button>
 
       <div className="no-drag flex items-center gap-1">
-        <IconButton title={`新建窗口 (${shortcutLabel(shortcuts.newWindow || 'Mod+Shift+N')})`} onClick={() => void newWindow()}>
+        <IconButton title={`${t('titlebar.newWindow')} (${shortcutLabel(shortcuts.newWindow || 'Mod+Shift+N')})`} onClick={() => void newWindow()}>
           <AppWindow size={15} />
         </IconButton>
-        <IconButton title={`AI 助手 (${shortcutLabel(shortcuts.toggleAi)})`} active={layout.aiPanelOpen} onClick={() => updateLayout({ aiPanelOpen: !layout.aiPanelOpen })}>
+        <IconButton title={`${t('titlebar.aiAssistant')} (${shortcutLabel(shortcuts.toggleAi)})`} active={layout.aiPanelOpen} onClick={() => updateLayout({ aiPanelOpen: !layout.aiPanelOpen })}>
           <Bot size={16} />
         </IconButton>
-        <IconButton title="设置" onClick={() => setActiveModule('settings')}>
+        <IconButton title={t('titlebar.settings')} onClick={() => setActiveModule('settings')}>
           <Settings size={16} />
         </IconButton>
         <div className="mx-1.5 h-5 w-px bg-border" />
-        <button className="flex h-10 w-11 items-center justify-center text-foreground/70 hover:bg-muted hover:text-foreground" title="最小化" onClick={() => void api.win.minimize()}>
+        <button className="flex h-10 w-11 items-center justify-center text-foreground/70 hover:bg-muted hover:text-foreground" title={t('titlebar.minimize')} onClick={() => void api.win.minimize()}>
           <Minus size={15} />
         </button>
         <button
           className="flex h-10 w-11 items-center justify-center text-foreground/70 hover:bg-muted hover:text-foreground"
-          title={maximized ? '还原' : '最大化'}
+          title={maximized ? t('titlebar.restore') : t('titlebar.maximize')}
           onClick={() => void api.win.toggleMaximize().then(setMaximized)}
         >
           <Square size={12} />
         </button>
-        <button className="flex h-10 w-11 items-center justify-center text-foreground/70 hover:bg-red-500 hover:text-white" title="关闭" onClick={() => void api.win.close()}>
+        <button className="flex h-10 w-11 items-center justify-center text-foreground/70 hover:bg-red-500 hover:text-white" title={t('titlebar.close')} onClick={() => void api.win.close()}>
           <X size={16} />
         </button>
       </div>

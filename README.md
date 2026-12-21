@@ -29,10 +29,10 @@ npm run dev          # 开发模式运行（热更新）
 npm run typecheck    # 主进程 + 渲染进程类型检查
 npm run build        # 产物输出到 out/（main / preload / renderer）
 npm start            # 以生产构建启动
-npm run dist         # 打包当前平台安装包（输出到 dist/）
+npm run dist         # 打包当前平台安装包（输出到 release/）
 npm run dist:win     # 在 Windows 上打包 Windows 安装包
 npm run dist:mac     # 在 macOS 上打包 macOS 安装包（dmg / zip）
-npm run dist:linux   # 在 Linux 上打包 AppImage / deb
+npm run dist:linux   # 在 Linux 上打包 AppImage
 ```
 
 说明：
@@ -48,8 +48,8 @@ npm run dist:linux   # 在 Linux 上打包 AppImage / deb
 | Dashboard | 最近连接、最近操作、环境概览、快捷入口 |
 | 数据库 | 支持 SQLite / MySQL / PostgreSQL / SQL Server / Oracle；SQL 编辑器（Monaco，方言高亮、自动补全）、多语句分号拆分、结果表格（分页/排序/筛选/编辑/导出 CSV·JSON·Excel）、表结构查看与 DDL、表数据增删改、执行计划（原生 EXPLAIN，与 AI 分析严格区分） |
 | SQL 安全策略 | 三种执行模式：手动确认 / 自动执行只读 / AI 辅助；按风险分级（安全 / 需确认 / 高危双确认）；生产环境额外保护、AI 自动执行默认关闭；危险 DDL/DML 需二次确认；被拦截操作有明确提示 |
-| AI 助手 | 多模型 Provider 管理（OpenAI 兼容接口，API Key 加密保存）、流式对话、**显式授权上下文**（SQL 编辑器/选区 + 结果区报错或结果集/执行计划/选中行单元格、表结构 + 筛选/排序/分页/当前页数据、Redis 当前 Key/命令结果/Lua 脚本、ES 索引 Mapping/DSL/结果、终端输出与连接信息）、上下文快照「内容已更新」提示与一键刷新；模块级 AI 能力（Text2SQL、SQL 解释/优化/修复/错误一键修复、SQL 方言转换与等价重写、执行计划解读、结果集解释与对比、数据库对象解释、Redis 命令生成/解释、ES DSL 生成/解释/修复、API 请求/测试/类型生成等）；AI 生成结果先回填或展示，**执行前必须经用户确认** |
-| SSH 终端 | 多标签终端（xterm + node-pty）、密钥/密码认证、TOFU 首次主机指纹确认（展示 SHA256 指纹并写入 known_hosts）、Shell 危险命令识别、快捷命令历史 |
+| AI 助手 | 多模型 Provider 管理（OpenAI 兼容接口，API Key 加密保存）、流式对话、**显式授权上下文**（SQL 编辑器/选区 + 结果区报错或结果集/执行计划/选中行单元格、表结构 + 筛选/排序/分页/当前页数据、Redis 当前 Key/命令结果/Lua 脚本、ES 索引 Mapping/DSL/结果、终端输出与连接信息）、上下文快照「内容已更新」提示与一键刷新；模块级 AI 能力（Text2SQL、SQL 解释/优化/修复/错误一键修复、SQL 方言转换与等价重写、执行计划解读、结果集解释与对比、数据库对象解释、Redis 命令生成/解释、ES DSL 生成/解释/修复、API 请求/测试/类型生成等）；受限 Agent 支持 SSH 运维（SFTP + 远程命令）与**本地终端**（`local_exec` 在当前工作目录执行命令，最多 5 步、每次执行前弹「允许执行 / 拒绝」确认）；AI 生成结果先回填或展示，**执行前必须经用户确认** |
+| 本地 / SSH 终端 | 多标签终端（xterm + node-pty）：本地 Shell 与 SSH 终端；SSH 支持密钥/密码认证、TOFU 首次主机指纹确认（展示 SHA256 指纹并写入 known_hosts）；Shell 危险命令识别、快捷命令历史；本地终端支持 AI Agent 受控执行命令（当前工作目录跟随终端实时 cwd） |
 | SFTP | 双栏本地/远程文件管理、上传下载（进度、取消、大小与耗时）、编辑远程文件（乐观锁 mtime 冲突检测）、搜索、新建文件夹、重命名、删除（递归需确认） |
 | Redis | SCAN 分页浏览（pattern / type 过滤）、String / Hash / List / Set / ZSet / Stream 六种类型可视化编辑、TTL 设置与倒计时、重命名、新建 Key；命令控制台（历史、危险命令确认机制、AI 生成/解释，可结合最近执行结果与报错）、Lua 脚本弹窗（AI 生成/解释/修复、KEYS/ARGV、执行确认）；当前 Key / 命令结果+Lua 脚本可显式授权给 AI 助手，禁止默认 KEYS * |
 | Elasticsearch | 连接与集群信息、索引列表；索引管理（文档查询/新增/编辑/删除、mappings / settings / stats）；DSL 查询编辑器（Monaco JSON、模板、历史、聚合结果可视化、原始响应）；索引页（Mapping + 当前搜索/结果/当前查看文档）与 DSL 控制台（DSL + 结果/聚合/报错）均可显式授权给 AI 助手，并支持 AI 解释 DSL；兼容 ES 7.14+（已针对 7.17 验证） |
@@ -91,7 +91,7 @@ AI 助手**不会自动读取任何页面或数据库内容**，只有你点击�
 | 数据库对象 | 左侧对象树中存储过程 / 函数 / 视图 / 触发器的定义正文（通过各数据库方言接口读取：MySQL `SHOW CREATE`、PostgreSQL `pg_get_*def`、SQL Server `sys.sql_modules`、Oracle `DBMS_METADATA.GET_DDL`、SQLite `sqlite_master`） | 权限不足或方言不支持时提示读取失败；不会在后台自动上传 |
 | Redis | 当前筛选与 Key 摘要，或选中 Key 的类型 / TTL / 内存占用 / 值；命令输入 + 最近 5 条执行结果（含报错/拦截/确认）；Lua 脚本 + KEYS/ARGV + 最近执行报错 | Redis 值/结果单块上限 12000 字符；大 Key 页面已截断时会显式标记 |
 | Elasticsearch | 索引 Mapping / Settings / Stats、当前搜索条件与命中样本（前 20 条）、聚合结果、报错；或 DSL 控制台中的 DSL + 结果摘要/聚合/报错；当前查看的文档 | Mapping 上限 14000 字符、命中 `_source` 单条上限 1500 字符；`raw` 原始响应不会整体发送 |
-| 终端 | 本地 / SSH 终端最近 6000 字符输出（只读快照） | SSH 终端还会显示独立的「SSH 运维 Agent」入口，其上传/执行走单独工具与逐步确认机制 |
+| 终端 | 本地 / SSH 终端最近 6000 字符输出（只读快照） | 处于 SSH 终端标签页时显示「SSH 运维 Agent」，处于本地终端标签页时显示「本地终端 Agent」；两者均走独立白名单工具（本地为 `local_exec`）与逐步确认机制，最多 5 步；本地命令在终端当前工作目录执行 |
 
 - **快照刷新**：每个上下文分区记录授权时的快照 revision；当对应标签页的 SQL、结果或页面数据变化后，上下文卡片会显示「内容已更新」，点击刷新按钮即可用最新内容替换旧快照，避免 AI 拿到过期结果。
 - **总长度保护**：单条上下文超过 36000 字符时会截断并标注原长度；普通结果单元格上限 800 字符、DDL 正文上限 24000 字符。
@@ -116,26 +116,36 @@ AI 助手**不会自动读取任何页面或数据库内容**，只有你点击�
 - **Elasticsearch**：兼容 ES 7.14+（已针对 7.17 验证，关闭安全认证或使用 Basic 认证）。
 - **SSH / SFTP**：基于 `ssh2`，密码或私钥认证，支持跳板场景的 SSH 隧道。
 
-## 八、测试
+## 八、测试与持续集成
 
 ```bash
-# 1）类型检查
+# 1）类型检查（主进程 + 渲染进程）
 npm run typecheck
 
-# 2）单元测试（纯逻辑：SQL 分类器、权限模型、脚本沙箱、Postman/OpenAPI 转换、变量插值、AI 上下文格式化/截断/过期判定）
-npx vitest run tests/unit.test.ts
+# 2）单元测试（Vitest，无需任何外部服务）
+npm test
 
-# 3）真实服务联调（需先准备并启动下列服务）
+# 3）真实服务联调（可选，需本地已启动 MySQL / PostgreSQL / Redis / SSH / Elasticsearch）
 #    - 原生模块须先切到 Node ABI： npm rebuild better-sqlite3 node-pty
 #    - 联调完成后切回 Electron ABI： npm run rebuild
 WB_INTEGRATION=1 npx vitest run tests/integration.test.ts
 ```
 
-联调测试覆盖：SQLite、MySQL/MariaDB、PostgreSQL、Redis（全类型 + 命令确认）、SSH/SFTP（首次指纹信任、exec、SFTP 全套操作）、Elasticsearch 7.17（索引/文档/搜索/聚合 DSL）、API Client（真实 HTTP 服务、脚本沙箱、认证、导入导出）、AI（本地 OpenAI 兼容 Mock：技能调用与结果解析、Key 加密）、操作日志、备份恢复。
+单元测试覆盖（`tests/unit.test.ts`）：
+- SQL 语句拆分、分类与风险分析（无 WHERE 写操作、DDL、EXPLAIN ANALYZE、跨库、AI 生成强制确认、生产环境策略）
+- Redis / Shell 命令风险分级、可配置危险规则、生产环境高危拦截、AI 工具权限层
+- API 脚本沙箱（pm.test / pm.expect / 环境变量 / 无 require 权限）
+- Postman Collection 与 OpenAPI 3 导入导出、cURL 命令解析
+- AI 上下文格式化 / 截断 / 过期判定、敏感信息脱敏、Token 用量归一化
+- `.env` 连接导入解析
 
-联调环境默认连接参数（在 `tests/integration.test.ts` 顶部可改）：
+`tests/integration.test.ts` 为联调测试脚手架：未设置 `WB_INTEGRATION=1` 时自动全部跳过；目前内置 SQLite 内存库冒烟用例，其余真实服务（MySQL / PostgreSQL / Redis / SSH / Elasticsearch）用例请在具备对应服务的环境中按需扩展。
 
-| 服务 | 地址 | 凭据 |
+CI（`.github/workflows/ci.yml`）在 Ubuntu / macOS / Windows 三端执行 `npm ci`、`npm run typecheck`、`npm test` 与 `npm run build`。
+
+联调参考环境（可按需在集成测试中配置）：
+
+| 服务 | 参考地址 | 参考凭据 |
 | --- | --- | --- |
 | MySQL/MariaDB | 127.0.0.1:3306，库 `wb_test` | `wb` / `wbpass` |
 | PostgreSQL | 127.0.0.1:5432，库 `wb_test` | `wb` / `wbpass` |
@@ -161,17 +171,20 @@ developer-workbench/
 │  │  ├─ lib/               # 工具库（AI 上下文构建 / 动作、终端缓冲等）
 │  │  └─ store/             # 应用状态（标签页、连接、AI、工作区快照 contextStore 等）
 │  └─ shared/               # 主进程与渲染进程共享类型
-├─ tests/                   # unit.test.ts / integration.test.ts
-├─ smoke/                   # 无头冒烟测试产物（smoke.json / smoke.png）
+├─ tests/                   # 单元测试（unit.test.ts）与联调测试脚手架（integration.test.ts）
+├─ .github/workflows/       # CI（三端类型检查 / 单元测试 / 构建）
+├─ LICENSE                  # MIT License
+├─ CHANGELOG.md             # 变更记录
 ├─ electron-builder.yml
-└─ electron.vite.config.ts
+├─ electron.vite.config.ts
+└─ vitest.config.ts
 ```
 
 ## 十、已知限制
 
 - SQL Server / Oracle 仅完成适配器代码与类型检查，未在真实实例上联调。
 - 团队协作 / 云同步不在 V1.0 范围内（多窗口已支持）。
-- 多窗口会话不跨重启恢复：次窗口及其标签页仅在本次运行期间存在，重启后只恢复主窗口。
+- 多窗口会话恢复：主窗口会恢复上次打开的标签页、当前模块与 SQL 草稿；次窗口及其标签页仅在本次运行期间存在，重启后只恢复主窗口。
 - 含凭据的备份文件依赖本机加密密钥，换机恢复后需重新填写凭据。
 ## 十一、常见问题（macOS / Windows 本机构建）
 
@@ -225,3 +238,18 @@ open "/Applications/Developer Workbench.app"
 **5. `npm run dev` 启动后白屏？**
 
 查看终端里的主进程日志；常见原因是第 2 步 `npm run rebuild` 未成功（better-sqlite3 ABI 不匹配）。重新执行 `npm run rebuild` 即可。也可 `npm run build && npm start` 用生产构建验证。
+
+## 十二、2026-12 迭代更新（详见 CHANGELOG.md）
+
+- **会话恢复**：主窗口标签页、当前模块与 SQL 草稿自动保存，重启后恢复。
+- **SQL 编辑器**：打开 / 保存 `.sql` 文件（`Ctrl/⌘+S` 保存、`Ctrl/⌘+Shift+S` 另存为）；取消正在执行的查询（MySQL / PostgreSQL / SQL Server / Oracle）；SQL 收藏 / 片段库。
+- **AI 安全与用量**：AI 发送前自动脱敏（手机号 / 邮箱 / 身份证 / 密钥等，支持自定义正则规则，上下文卡片显示「脱敏 N 处」并可预览原文与遮盖效果）；Token 用量 / 请求数 / 估算费用统计与月度预算上限（超限阻止 AI 调用）；模型可按「美元 / 百万 Token」配置输入、输出单价。
+- **AI 能力**：AI 会话历史持久化；Prompt 模板库与自定义技能（System Prompt）；语义层检索增强（按问题匹配业务术语 / 同义词并排序相关表）；**全局多步 Agent**（数据库只读/写操作、Redis、Elasticsearch、HTTP、SSH、MCP 工具，每次工具调用均需确认，最多 8 步）。
+- **MCP 集成**：作为 Client 连接外部 MCP Server（stdio / Streamable HTTP）并把工具提供给全局 Agent；作为内置 MCP Server（设置 → AI → MCP 集成）在 `127.0.0.1` 暴露只读工具（连接列表 / Schema / 只读 SQL / Redis 安全命令 / ES 搜索 / 操作日志 / HTTP GET），使用 Bearer Token 鉴权，可复制 MCP 配置 JSON 给 Claude Code / Cursor 等工具使用。
+- **数据库管理**：新建表、表结构编辑（加/改/删列与索引，按方言生成 ALTER）、CSV / JSON / SQL 数据导入、Schema 对比、跨连接数据传输（可自动按目标方言建表）、SQL Dump 导出与 SQL 文件恢复、ER 关系图、SQL Server / Oracle 类型标注 Beta。
+- **API Client**：Collection Runner（串行运行集合、汇总断言 / 状态 / 耗时）、WebSocket 与 SSE 流调试、Cookie Jar 自动保存与发送、HTTP/HTTPS 代理设置、从 cURL 导入。
+- **SSH / SFTP**：SSH 端口转发管理（本地转发 -L）；终端左右分屏、输出搜索、命令片段（收藏发送到终端）；SFTP 批量传输失败重试；可配置 Shell 危险命令规则与「生产环境拒绝执行高危命令」。
+- **Redis / Elasticsearch**：Redis 运维分析（Info 仪表盘、Slowlog、BigKey 采样分析、集群节点、Pub/Sub 订阅与发布）；Elasticsearch 索引管理（创建 / 删除索引、索引模板、别名、快照仓库 / 快照创建与恢复、Reindex）、DSL 字段补全与查询收藏。
+- **首次体验**：首次启动 3 步引导、内置示例 SQLite 数据库（users / products / orders）、从 `.env` 导入连接；首页改版为「继续工作」（已打开标签页、最近使用 / 收藏连接、快速开始）。
+- **国际化**：轻量 i18n 框架（`src/renderer/src/lib/i18n.ts`），设置 → 通用与外观可切换简体中文 / English（核心导航、标题栏与首页已翻译，其余模块将逐步迁移）。
+

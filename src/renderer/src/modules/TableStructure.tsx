@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Braces, Copy, Database, KeyRound, Link2, RefreshCw, Table2 } from 'lucide-react'
+import { ArrowRightLeft, Braces, Columns3, Copy, Database, KeyRound, Link2, Pencil, RefreshCw, Table2, Upload } from 'lucide-react'
 import type { TableStructure as TableStructureType, WorkspaceTab } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, copyText, errMsg, fmtDuration } from '../lib/utils'
 import { Badge, Button, Empty, IconButton, Spinner, cn } from '../components/ui'
+import { AlterTableModal, ErDiagramModal, ImportDataModal, TransferDataModal } from '../components/DbDialogs'
 
 export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const { connectionId = '', database, table = '' } = tab.params
@@ -13,6 +14,10 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [took, setTook] = useState(0)
+  const [alterOpen, setAlterOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  const [erOpen, setErOpen] = useState(false)
+  const [transferOpen, setTransferOpen] = useState(false)
 
   const load = useCallback(async () => {
     if (!connectionId || !table) return
@@ -64,6 +69,18 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
         <IconButton size="sm" title="刷新" onClick={() => void load()}>
           <RefreshCw size={14} />
         </IconButton>
+        <Button variant="outline" size="sm" icon={<Pencil size={13} />} onClick={() => setAlterOpen(true)} title="新增 / 修改 / 删除列与索引">
+          编辑结构
+        </Button>
+        <Button variant="ghost" size="sm" icon={<Upload size={13} />} onClick={() => setImportOpen(true)} title="从 CSV / JSON / SQL 文件导入数据">
+          导入数据
+        </Button>
+        <Button variant="ghost" size="sm" icon={<Columns3 size={13} />} onClick={() => setErOpen(true)} title="查看当前数据库的 ER 关系图">
+          ER 图
+        </Button>
+        <Button variant="ghost" size="sm" icon={<ArrowRightLeft size={13} />} onClick={() => setTransferOpen(true)} title="把该表数据复制到另一个连接 / 数据库">
+          传输
+        </Button>
         <Button variant="ghost" size="sm" icon={<Table2 size={13} />} onClick={() => openTab({ type: 'table-data', title: table, params: { connectionId, database, schema: tab.params.schema, table }, dedupeKey: `table-data:${connectionId}:${database ?? ''}:${table}` })}>
           查看数据
         </Button>
@@ -192,6 +209,11 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
           )}
         </section>
       </div>
+
+      <AlterTableModal open={alterOpen} connectionId={connectionId} database={database} schema={tab.params.schema} table={table} structure={st} onClose={() => setAlterOpen(false)} onDone={() => void load()} />
+      <ImportDataModal open={importOpen} connectionId={connectionId} database={database} schema={tab.params.schema} table={table} structure={st} onClose={() => setImportOpen(false)} onDone={() => void load()} />
+      <ErDiagramModal open={erOpen} connectionId={connectionId} database={database} schema={tab.params.schema} onClose={() => setErOpen(false)} />
+      <TransferDataModal open={transferOpen} source={{ connectionId, database, schema: tab.params.schema, table }} onClose={() => setTransferOpen(false)} />
     </div>
   )
 }
