@@ -1,0 +1,125 @@
+import { EventEmitter } from 'events'
+import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
+import type { TerminalCreateRequest } from '../../shared/types'
+
+interface LocalTermEntry {
+  pty?: { write(data: string): void; resize(cols: number, rows: number): void; kill(): void; onData(cb: (d: string) => void): void; onExit(cb: (e: { exitCode: number }) => void): void; pid: number }
+  child?: ChildProcessWithoutNullStreams
+}
+
+/** 本地 Shell / PowerShell 终端（优先使用 node-pty 提供完整 PTY 体验，不可用时回退到 child_process） */
+export class LocalShellService extends EventEmitter {
+  private terms = new Map<string, LocalTermEntry>()
+
+  private defaultShell(kind?: string): { file: string; args: string[] } {
+    if (process.platform === 'win32') {
+      if (kind === 'powershell') return { file: 'powershell.exe', args: ['-NoLogo'] }
+      if (kind === 'cmd') return { file: process.env.COMSPEC || 'cmd.exe', args: [] }
+      return { file: 'powershell.exe', args: ['-NoLogo'] }
+    }
+    if (kind === 'bash') return { file: '/bin/bash', args: ['-l'] }
+    if (kind === 'zsh') return { file: '/bin/zsh', args: ['-l'] }
+    return { file: process.env.SHELL || '/bin/bash', args: ['-l'] }
+  }
+
+  /** 构造终端子进程环境：强制 UTF-8 locale，避免 macOS GUI 启动时继承 C/POSIX locale 导致中文文件名/输出乱码 */
+  private buildEnv(): Record<string, string> {
+    const env: Record<string, string> = {}
+    for (const [k, v] of Object.entries(process.env)) if (typeof v === 'string') env[k] = v
+    env.TERM = 'xterm-256color'
+    env.COLORTERM = 'truecolor'
+    if (process.platform !== 'win32') {
+      const cur = env.LC_ALL || env.LC_CTYPE || env.LANG || ''
+      if (!/utf-?8/i.test(cur)) {
+        const loc = process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8'
+        env.LANG = loc
+        env.LC_CTYPE = loc
+        if (env.LC_ALL && !/utf-?8/i.test(env.LC_ALL)) env.LC_ALL = loc
+        else if (!env.LC_ALL) env.LC_ALL = loc
+      }
+    }
+    return env
+  }
+
+  create(req: TerminalCreateRequest): void {
+    const { file: shell, args: shellArgs } = this.defaultShell(req.shell)
+    const cwd = req.cwd || process.env.HOME || process.env.USERPROFILE || process.cwd()
+    const env = this.buildEnv()
+    let ptyModule: typeof import('node-pty') | null = null
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      ptyModule = require('node-pty')
+    } catch {
+      ptyModule = null
+    }
+    if (ptyModule) {
+      try {
+        const p = ptyModule.spawn(shell, shellArgs, {
+          name: 'xterm-256color',
+          cols: req.cols || 120,
+          rows: req.rows || 30,
+          cwd,
+          env
+        })
+        p.onData((data: string) => this.emit('data', { termId: req.termId, data }))
+        p.onExit((e: { exitCode: number }) => {
+          this.terms.delete(req.termId)
+          this.emit('exit', { termId: req.termId, exitCode: e.exitCode })
+        })
+        this.terms.set(req.termId, { pty: p })
+        return
+      } catch {
+        /* 回退到 child_process */
+      }
+    }
+    const child = spawn(shell, shellArgs, {
+      cwd,
+      env,
+      stdio: 'pipe'
+    })
+    child.stdout.on('data', (d: Buffer) => this.emit('data', { termId: req.termId, data: d.toString('utf8') }))
+    child.stderr.on('data', (d: Buffer) => this.emit('data', { termId: req.termId, data: d.toString('utf8') }))
+    child.on('exit', (code) => {
+      this.terms.delete(req.termId)
+      this.emit('exit', { termId: req.termId, exitCode: code })
+    })
+    child.on('error', (err) => {
+      this.emit('data', { termId: req.termId, data: `\r\n[本地终端错误] ${err.message}\r\n` })
+    })
+    this.terms.set(req.termId, { child })
+  }
+
+  write(termId: string, data: string): void {
+    const t = this.terms.get(termId)
+    if (!t) return
+    if (t.pty) t.pty.write(data)
+    else t.child?.stdin.write(data)
+  }
+
+  resize(termId: string, cols: number, rows: number): void {
+    const t = this.terms.get(termId)
+    if (t?.pty) {
+      try {
+        t.pty.resize(cols, rows)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  close(termId: string): void {
+    const t = this.terms.get(termId)
+    if (!t) return
+    this.terms.delete(termId)
+    try {
+      if (t.pty) t.pty.kill()
+      else t.child?.kill()
+    } catch {
+      /* ignore */
+    }
+  }
+
+  closeAll(): void {
+    for (const id of [...this.terms.keys()]) this.close(id)
+  }
+}

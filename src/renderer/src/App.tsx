@@ -1,0 +1,316 @@
+import React, { useEffect } from 'react'
+import { AlertTriangle, RotateCcw } from 'lucide-react'
+import { useApp, isWorkspaceModule } from './store/appStore'
+import { useAiStore } from './store/aiStore'
+import { api, matchShortcut } from './lib/utils'
+import { TitleBar } from './components/TitleBar'
+import { ActivityBar } from './components/ActivityBar'
+import { Sidebar } from './components/Sidebar'
+import { TabBar } from './components/TabBar'
+import { BottomPanel } from './components/BottomPanel'
+import { StatusBar } from './components/StatusBar'
+import { AiPanel } from './components/AiPanel'
+import { CommandPalette } from './components/CommandPalette'
+import { ConfirmHost, ToastHost } from './components/ui'
+import { Dashboard } from './modules/Dashboard'
+import { SqlEditor } from './modules/SqlEditor'
+import { TableData } from './modules/TableData'
+import { TableStructure } from './modules/TableStructure'
+import { Text2Sql } from './modules/Text2Sql'
+import { TerminalView } from './modules/Terminal'
+import { SftpBrowser } from './modules/SftpBrowser'
+import { FileEditor } from './modules/FileEditor'
+import { RedisBrowser } from './modules/RedisBrowser'
+import { RedisCommand } from './modules/RedisCommand'
+import { EsIndex } from './modules/EsIndex'
+import { EsDsl } from './modules/EsDsl'
+import { ApiClient } from './modules/ApiClient'
+import { Connections } from './modules/Connections'
+import { Environments } from './modules/Environments'
+import { Logs } from './modules/Logs'
+import { Settings } from './modules/Settings'
+import type { WorkspaceTab } from '@shared/types'
+
+// ------------------------------ 错误边界 ------------------------------
+
+interface BoundaryState {
+  error: Error | null
+}
+class ModuleErrorBoundary extends React.Component<{ tabKey: string; children: React.ReactNode }, BoundaryState> {
+  state: BoundaryState = { error: null }
+
+  static getDerivedStateFromError(error: Error): BoundaryState {
+    return { error }
+  }
+
+  componentDidUpdate(prevProps: { tabKey: string }): void {
+    if (prevProps.tabKey !== this.props.tabKey && this.state.error) this.setState({ error: null })
+  }
+
+  render(): React.ReactNode {
+    if (this.state.error) {
+      return (
+        <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+          <AlertTriangle size={28} className="text-amber-500" />
+          <div className="text-[14px] font-semibold">该模块渲染出错了</div>
+          <div className="max-w-[560px] break-all rounded-lg border border-destructive/30 bg-destructive/8 p-3 font-mono text-[11.5px] text-destructive">{this.state.error.message || String(this.state.error)}</div>
+          <button className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-[12.5px] hover:border-primary/50" onClick={() => this.setState({ error: null })}>
+            <RotateCcw size={13} /> 重试渲染
+          </button>
+          <div className="text-[11.5px] text-muted-foreground">可以关闭该标签页重新打开；若问题持续存在，请查看操作日志或主进程日志。</div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
+// ------------------------------ 标签页内容路由 ------------------------------
+
+function renderTab(tab: WorkspaceTab): React.JSX.Element {
+  switch (tab.type) {
+    case 'dashboard':
+      return <Dashboard />
+    case 'sql':
+      return <SqlEditor tab={tab} />
+    case 'table-data':
+      return <TableData tab={tab} />
+    case 'table-structure':
+      return <TableStructure tab={tab} />
+    case 'text2sql':
+      return <Text2Sql tab={tab} />
+    case 'terminal':
+      // 终端由下方常驻终端层渲染（切换标签/模块时不卸载，保留 PTY 会话）
+      return <div className="h-full" />
+    case 'sftp':
+      return <SftpBrowser tab={tab} />
+    case 'file-editor':
+      return <FileEditor tab={tab} />
+    case 'redis-browser':
+      return <RedisBrowser tab={tab} />
+    case 'redis-command':
+      return <RedisCommand tab={tab} />
+    case 'es-index':
+      return <EsIndex tab={tab} />
+    case 'es-dsl':
+      return <EsDsl tab={tab} />
+    case 'api':
+      return <ApiClient tab={tab} />
+    case 'connections':
+      return <Connections />
+    case 'environments':
+      return <Environments />
+    case 'logs':
+      return <Logs />
+    case 'settings':
+      return <Settings />
+    default:
+      return (
+        <div className="flex h-full items-center justify-center text-[12.5px] text-muted-foreground">
+          不支持的标签页类型：{String((tab as WorkspaceTab).type)}
+        </div>
+      )
+  }
+}
+
+// ------------------------------ App ------------------------------
+
+export function App(): React.JSX.Element {
+  const ready = useApp((s) => s.ready)
+  const tabs = useApp((s) => s.tabs)
+  const activeTabId = useApp((s) => s.activeTabId)
+  const activeModule = useApp((s) => s.activeModule)
+  const themeResolved = useApp((s) => s.themeResolved)
+  const settings = useApp((s) => s.settings)
+  const paletteOpen = useApp((s) => s.paletteOpen)
+  const pushLog = useApp((s) => s.pushLog)
+
+  // 启动初始化
+  useEffect(() => {
+    void useApp.getState().init()
+    void useAiStore.getState().refreshProviders()
+  }, [])
+
+  // 主题
+  useEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle('dark', themeResolved === 'dark')
+    root.style.colorScheme = themeResolved
+  }, [themeResolved])
+
+  // 界面缩放 / 动画开关 / 编辑器字体
+  useEffect(() => {
+    const root = document.documentElement
+    const scale = Math.max(0.8, Math.min(1.3, Number(settings.uiScale) || 1))
+    root.style.zoom = scale === 1 ? '' : String(scale)
+    root.classList.toggle('no-animations', !settings.animations)
+    root.style.setProperty('--editor-font-family', settings.editorFontFamily)
+    root.style.setProperty('--editor-font-size', `${settings.editorFontSize}px`)
+  }, [settings.uiScale, settings.animations, settings.editorFontFamily, settings.editorFontSize])
+
+  // 操作日志实时进入 store（最近操作列表）
+  useEffect(() => {
+    const off = api.events.onOperationLog((entry) => pushLog(entry))
+    return off
+  }, [pushLog])
+
+  // 多窗口数据同步：其它窗口修改设置 / 连接 / 环境后，当前窗口立即刷新
+  useEffect(() => {
+    const offSettings = api.events.onSettingsChanged((s) => useApp.getState().applyExternalSettings(s))
+    const offConns = api.events.onConnectionsChanged(() => void useApp.getState().refreshConnections())
+    const offEnvs = api.events.onEnvironmentsChanged(() => void useApp.getState().refreshEnvironments())
+    return () => {
+      offSettings()
+      offConns()
+      offEnvs()
+    }
+  }, [])
+
+  // 全局快捷键
+  useEffect(() => {
+    const handler = (e: KeyboardEvent): void => {
+      const st = useApp.getState()
+      if (!st.ready) return
+      const sc = st.settings.shortcuts
+      const mod = e.ctrlKey || e.metaKey
+      // Esc 关闭命令面板
+      if (e.key === 'Escape' && st.paletteOpen) {
+        st.setPalette(false)
+        return
+      }
+      if (matchShortcut(e, sc.globalSearch || 'Mod+P')) {
+        e.preventDefault()
+        st.setPalette(!st.paletteOpen || st.paletteMode !== 'search' ? true : false, 'search')
+        return
+      }
+      if (matchShortcut(e, sc.commandPalette || 'Mod+Shift+P')) {
+        e.preventDefault()
+        st.setPalette(!st.paletteOpen || st.paletteMode !== 'commands' ? true : false, 'commands')
+        return
+      }
+      if (matchShortcut(e, sc.openSettings || 'Mod+,')) {
+        e.preventDefault()
+        st.setActiveModule('settings')
+        return
+      }
+      if (matchShortcut(e, sc.toggleAi || 'Mod+Shift+A')) {
+        e.preventDefault()
+        st.updateLayout({ aiPanelOpen: !st.settings.layout.aiPanelOpen })
+        return
+      }
+      if (matchShortcut(e, sc.newWindow || 'Mod+Shift+N')) {
+        e.preventDefault()
+        void st.newWindow()
+        return
+      }
+      if (matchShortcut(e, sc.newTab || 'Mod+T')) {
+        e.preventDefault()
+        // 新建 SQL 编辑器标签页（未选择连接时可在编辑器内选择）
+        st.openTab({ type: 'sql', title: 'SQL 编辑器', params: {} })
+        return
+      }
+      if (mod && e.key.toLowerCase() === 'w' && !e.shiftKey && !e.altKey) {
+        // 关闭当前标签页（固定标签不随快捷键关闭）；首页模式下不关闭后台标签
+        if (!isWorkspaceModule(st.activeModule)) return
+        const cur = st.tabs.find((t) => t.id === st.activeTabId)
+        if (cur) {
+          e.preventDefault()
+          if (cur.pinned) st.toast('info', '固定标签页不可通过快捷键关闭')
+          else st.closeTab(cur.id)
+        }
+        return
+      }
+      // 防止某些输入法/浏览器默认行为干扰：面板打开时不响应其他快捷键
+      if (st.paletteOpen) return
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [])
+
+  const isWorkspace = isWorkspaceModule(activeModule)
+  // 首页 / 连接管理 / 环境管理不显示左侧栏；操作日志 / 设置 保留各自的分区导航侧栏
+  const showSidebar = activeModule !== 'dashboard' && activeModule !== 'connections' && activeModule !== 'environments' && activeModule !== 'terminal'
+  const activeTab = isWorkspace ? (tabs.find((t) => t.id === activeTabId) ?? null) : null
+
+  if (!ready) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-background text-foreground">
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-[18px] font-bold text-primary-foreground shadow-sm">DW</div>
+        <div className="text-[13px] font-medium">Developer Workbench</div>
+        <div className="text-[11.5px] text-muted-foreground">正在加载工作台…</div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-[13px] text-foreground">
+      <TitleBar />
+      <div className="flex min-h-0 flex-1">
+        <ActivityBar />
+        {showSidebar && (
+          <ModuleErrorBoundary key="sidebar" tabKey="sidebar">
+            <Sidebar />
+          </ModuleErrorBoundary>
+        )}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {isWorkspace && <TabBar />}
+          <div className="flex min-h-0 flex-1">
+            <div className="flex min-w-0 flex-1 flex-col">
+              <div className="relative min-h-0 flex-1 overflow-hidden">
+                {activeModule === 'dashboard' ? (
+                  <ModuleErrorBoundary key="home" tabKey="home">
+                    <Dashboard />
+                  </ModuleErrorBoundary>
+                ) : activeModule === 'connections' ? (
+                  <ModuleErrorBoundary key="connections" tabKey="connections">
+                    <Connections />
+                  </ModuleErrorBoundary>
+                ) : activeModule === 'environments' ? (
+                  <ModuleErrorBoundary key="environments" tabKey="environments">
+                    <Environments />
+                  </ModuleErrorBoundary>
+                ) : activeModule === 'logs' ? (
+                  <ModuleErrorBoundary key="logs" tabKey="logs">
+                    <Logs />
+                  </ModuleErrorBoundary>
+                ) : activeModule === 'settings' ? (
+                  <ModuleErrorBoundary key="settings" tabKey="settings">
+                    <Settings />
+                  </ModuleErrorBoundary>
+                ) : activeTab ? (
+                  <ModuleErrorBoundary key={activeTab.id} tabKey={activeTab.id + ':' + activeTab.type}>
+                    {renderTab(activeTab)}
+                  </ModuleErrorBoundary>
+                ) : (
+                  <div className="flex h-full flex-col items-center justify-center gap-2 text-muted-foreground">
+                    <div className="text-[13.5px] font-medium text-foreground">没有打开的标签页</div>
+                    <div className="text-[12px]">从左侧选择一个连接开始，或按 <span className="kbd">Ctrl</span> + <span className="kbd">P</span> 搜索连接 / 表 / API 请求</div>
+                  </div>
+                )}
+                {/* 所有终端标签常驻挂载：切换标签或切换模块只隐藏，不清空会话；关闭标签卸载时才销毁 PTY */}
+                {tabs
+                  .filter((t) => t.type === 'terminal')
+                  .map((t) => {
+                    const visible = activeTab?.type === 'terminal' && activeTab.id === t.id
+                    return (
+                      <div key={t.id} className={visible ? 'absolute inset-0 z-10' : 'hidden'}>
+                        <ModuleErrorBoundary tabKey={t.id + ':' + t.type}>
+                          <TerminalView tab={t} active={visible} />
+                        </ModuleErrorBoundary>
+                      </div>
+                    )
+                  })}
+              </div>
+              <BottomPanel />
+            </div>
+            <AiPanel />
+          </div>
+        </div>
+      </div>
+      <StatusBar />
+      <ConfirmHost />
+      <ToastHost />
+      {paletteOpen && <CommandPalette />}
+    </div>
+  )
+}

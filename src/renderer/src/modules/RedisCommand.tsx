@@ -1,0 +1,442 @@
+import { useEffect, useRef, useState } from 'react'
+import { AlertTriangle, Bot, Clock, Eraser, FileCode2, Play, ShieldAlert, Sparkles, Terminal } from 'lucide-react'
+import type { RedisCommandResult, WorkspaceTab } from '@shared/types'
+import { useApp } from '../store/appStore'
+import { api, cn, errMsg, fmtDuration, fmtTime } from '../lib/utils'
+import { Badge, Button, Empty, IconButton, Modal, Spinner } from '../components/ui'
+import { SimpleMarkdown } from '../components/AiPanel'
+import { CodeEditor } from '../components/CodeEditor'
+
+const QUICK = ['PING', 'INFO server', 'DBSIZE', 'SCAN 0 COUNT 20', 'KEYS *', 'GET ', 'HSET ', 'TTL ']
+
+export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
+  const connectionId = tab.params.connectionId ?? ''
+  const connections = useApp((s) => s.connections)
+  const toast = useApp((s) => s.toast)
+  const confirm = useApp((s) => s.confirm)
+  const conn = connections.find((c) => c.id === connectionId)
+  const [input, setInput] = useState('')
+  const [results, setResults] = useState<RedisCommandResult[]>([])
+  const [running, setRunning] = useState(false)
+  const [history, setHistory] = useState<string[]>([])
+  const [histIdx, setHistIdx] = useState(-1)
+  const [aiModal, setAiModal] = useState<{ mode: 'generate' | 'explain'; loading: boolean; text?: string; command?: string; error?: string } | null>(null)
+  const [aiQuestion, setAiQuestion] = useState('')
+  const [scriptOpen, setScriptOpen] = useState(false)
+  const [scriptState, setScriptState] = useState({
+    goal: '',
+    keysHint: '',
+    argvHint: '',
+    script: '',
+    keys: '',
+    argv: '',
+    explanation: '',
+    loading: false,
+    executing: false,
+    fixing: false,
+    error: '',
+    execError: ''
+  })
+  const patchScript = (p: Partial<typeof scriptState>): void => setScriptState((s) => ({ ...s, ...p }))
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    void api.db
+      .commandHistory('redis', connectionId || null, 100)
+      .then((list) => setHistory([...new Set(list.map((l) => l.command))].reverse()))
+      .catch(() => undefined)
+  }, [connectionId])
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })
+  }, [results])
+
+  const execute = async (raw?: string, confirmed = false): Promise<void> => {
+    const cmd = (raw ?? input).trim()
+    if (!cmd || !connectionId) return
+    setRunning(true)
+    try {
+      const res = await api.redis.executeCommand(connectionId, cmd, confirmed, false)
+      if (res.needsConfirm && !confirmed) {
+        setRunning(false)
+        const ok = await confirm({
+          title: '危险 Redis 命令确认',
+          message: `命令：${cmd}\n风险说明：${res.confirmReason || '该命令可能影响大量数据或服务可用性'}`,
+          tone: 'danger',
+          confirmLabel: '我已知晓风险，执行',
+          requireCheck: '我确认该命令的影响范围，并理解可能无法恢复'
+        })
+        if (!ok) {
+          setResults((r) => [...r, { ...res, ok: false, value: null, formatted: '已取消执行', needsConfirm: false }])
+          return
+        }
+        const res2 = await api.redis.executeCommand(connectionId, cmd, true, false)
+        setResults((r) => [...r, res2])
+        setInput('')
+        setHistory((h) => [cmd, ...h.filter((x) => x !== cmd)].slice(0, 200))
+        setHistIdx(-1)
+        return
+      }
+      setResults((r) => [...r, res])
+      if (!res.needsConfirm) {
+        setInput('')
+        setHistory((h) => [cmd, ...h.filter((x) => x !== cmd)].slice(0, 200))
+        setHistIdx(-1)
+      }
+    } catch (e) {
+      toast('error', errMsg(e))
+    } finally {
+      setRunning(false)
+    }
+  }
+
+  const runAi = async (mode: 'generate' | 'explain'): Promise<void> => {
+    if (mode === 'generate' && !aiQuestion.trim()) return
+    if (mode === 'explain' && !input.trim()) return toast('warning', '请先在命令输入框输入要解释的命令')
+    setAiModal({ mode, loading: true })
+    try {
+      const res =
+        mode === 'generate'
+          ? await api.ai.skill({ skill: 'redis-generate', messages: [], skillParams: { goal: aiQuestion.trim() } })
+          : await api.ai.skill({ skill: 'redis-explain', messages: [], skillParams: { command: input.trim() } })
+      if (!res.ok) {
+        setAiModal({ mode, loading: false, error: res.error || 'AI 调用失败' })
+        return
+      }
+      setAiModal({ mode, loading: false, text: res.text, command: typeof res.data?.command === 'string' ? res.data.command : undefined })
+    } catch (e) {
+      setAiModal({ mode, loading: false, error: errMsg(e) })
+    }
+  }
+
+  const generateScript = async (): Promise<void> => {
+    const goal = scriptState.goal.trim()
+    if (!goal) return toast('warning', '请先描述脚本要完成的业务目标')
+    patchScript({ loading: true, error: '', execError: '' })
+    try {
+      const res = await api.ai.skill({
+        skill: 'redis-script-generate',
+        messages: [],
+        skillParams: { goal, keysHint: scriptState.keysHint.trim(), argvHint: scriptState.argvHint.trim() }
+      })
+      if (!res.ok) {
+        patchScript({ loading: false, error: res.error || 'AI 调用失败' })
+        return
+      }
+      const d = res.data ?? {}
+      const script = typeof d.script === 'string' ? d.script : ''
+      const keys = Array.isArray(d.keys) ? (d.keys as string[]).join(', ') : ''
+      const argv = Array.isArray(d.argv) ? (d.argv as string[]).join(', ') : ''
+      patchScript({ loading: false, script, keys: keys || scriptState.keys, argv: argv || scriptState.argv, explanation: typeof d.explanation === 'string' ? d.explanation : res.text || '' })
+    } catch (e) {
+      patchScript({ loading: false, error: errMsg(e) })
+    }
+  }
+
+  const splitArgs = (raw: string): string[] => raw.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean)
+
+  const executeScript = async (): Promise<void> => {
+    const script = scriptState.script.trim()
+    if (!script) return toast('warning', '脚本为空')
+    const keys = splitArgs(scriptState.keys)
+    const args = splitArgs(scriptState.argv)
+    patchScript({ executing: true, execError: '' })
+    try {
+      const first = await api.redis.executeScript(connectionId, script, keys, args, false, true)
+      if (first.needsConfirm) {
+        const ok = await confirm({
+          title: '执行 Redis Lua 脚本确认',
+          message: `脚本长度：${script.length} 字符\nKEYS：${keys.join(', ') || '（无）'}\nARGV：${args.join(', ') || '（无）'}\n风险说明：${first.confirmReason || 'Lua 脚本会在 Redis 中原子执行，可能修改数据或阻塞实例'}`,
+          tone: 'danger',
+          confirmLabel: '我已知晓风险，执行脚本',
+          requireCheck: '我确认脚本逻辑与参数，并理解可能修改数据或阻塞 Redis'
+        })
+        if (!ok) {
+          patchScript({ executing: false })
+          return
+        }
+        const second = await api.redis.executeScript(connectionId, script, keys, args, true, true)
+        setResults((r) => [...r, second])
+        if (second.ok) {
+          setScriptOpen(false)
+          patchScript({ executing: false, execError: '' })
+        } else {
+          patchScript({ executing: false, execError: second.error || '执行失败' })
+        }
+        return
+      }
+      setResults((r) => [...r, first])
+      patchScript({ executing: false, execError: first.ok ? '' : first.error || '执行失败' })
+      if (first.ok) setScriptOpen(false)
+    } catch (e) {
+      patchScript({ executing: false, execError: errMsg(e) })
+    }
+  }
+
+  const fixScript = async (): Promise<void> => {
+    if (!scriptState.script.trim()) return
+    patchScript({ fixing: true, error: '' })
+    try {
+      const res = await api.ai.skill({
+        skill: 'redis-script-fix',
+        messages: [],
+        skillParams: { script: scriptState.script, error: scriptState.execError || scriptState.error }
+      })
+      if (!res.ok) {
+        patchScript({ fixing: false, error: res.error || 'AI 修复失败' })
+        return
+      }
+      const d = res.data ?? {}
+      const script = typeof d.script === 'string' && d.script ? d.script : scriptState.script
+      const keys = Array.isArray(d.keys) && (d.keys as string[]).length ? (d.keys as string[]).join(', ') : scriptState.keys
+      const argv = Array.isArray(d.argv) && (d.argv as string[]).length ? (d.argv as string[]).join(', ') : scriptState.argv
+      patchScript({ fixing: false, script, keys, argv, explanation: typeof d.explanation === 'string' ? d.explanation : res.text || scriptState.explanation, execError: '' })
+      toast('success', '已根据报错修复脚本，请检查后重新执行')
+    } catch (e) {
+      patchScript({ fixing: false, error: errMsg(e) })
+    }
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
+        <Terminal size={14} className="text-red-500" />
+        <span className="text-[13px] font-semibold">Redis 命令控制台</span>
+        <Badge color="gray">{conn?.name ?? '未选择连接'} · {conn?.config.host}:{conn?.config.port}</Badge>
+        <div className="ml-auto flex items-center gap-1">
+          <Button variant="ghost" size="sm" icon={<Bot size={13} />} onClick={() => runAi('explain')} title="解释输入框中的命令">
+            AI 解释
+          </Button>
+          <Button variant="ghost" size="sm" icon={<Bot size={13} />} onClick={() => setAiModal({ mode: 'generate', loading: false })}>
+            AI 生成命令
+          </Button>
+          <Button variant="ghost" size="sm" icon={<FileCode2 size={13} />} onClick={() => setScriptOpen(true)} title="用自然语言描述目标，AI 生成 Redis Lua 脚本">
+            AI 写 Lua 脚本
+          </Button>
+          <IconButton size="sm" title="清空输出" onClick={() => setResults([])}>
+            <Eraser size={14} />
+          </IconButton>
+        </div>
+      </div>
+
+      <div className="shrink-0 border-b border-border px-3 py-2">
+        <div className="mb-1.5 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+          <Clock size={11} /> 历史：
+          <select
+            className="field-sm h-6 w-[220px] text-[11.5px]"
+            value=""
+            onChange={(e) => {
+              if (e.target.value) {
+                setInput(e.target.value)
+                inputRef.current?.focus()
+              }
+            }}
+          >
+            <option value="">选择历史命令…</option>
+            {history.map((h) => (
+              <option key={h} value={h}>{h}</option>
+            ))}
+          </select>
+          <span className="ml-2">快捷：</span>
+          {QUICK.slice(0, 5).map((q) => (
+            <button key={q} className="rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10.5px] hover:border-primary/50" onClick={() => setInput(q)}>
+              {q.trim()}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="shrink-0 font-mono text-[13px] font-bold text-red-500">redis&gt;</span>
+          <input
+            ref={inputRef}
+            className="field field-mono flex-1"
+            placeholder="输入 Redis 命令（如 GET mykey · HSET user:1 name tom · 危险命令会要求二次确认）"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                void execute()
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault()
+                const next = Math.min(history.length - 1, histIdx + 1)
+                if (history[next]) {
+                  setHistIdx(next)
+                  setInput(history[next])
+                }
+              } else if (e.key === 'ArrowDown') {
+                e.preventDefault()
+                const next = Math.max(-1, histIdx - 1)
+                setHistIdx(next)
+                setInput(next >= 0 ? history[next] ?? '' : '')
+              }
+            }}
+          />
+          <Button variant="primary" size="sm" loading={running} icon={<Play size={12} />} disabled={!input.trim()} onClick={() => void execute()}>
+            执行
+          </Button>
+        </div>
+      </div>
+
+      <div ref={scrollRef} className="selectable min-h-0 flex-1 overflow-y-auto p-3">
+        {results.length === 0 ? (
+          <Empty icon={<Terminal size={26} />} title="输入命令并回车执行" desc="支持 PING / INFO / GET / SET / HGETALL / SCAN 等任意 Redis 命令；FLUSHALL、FLUSHDB、DEL、EVAL、CONFIG SET、SHUTDOWN 等危险命令将要求二次确认，KEYS 等阻塞命令需要普通确认。" />
+        ) : (
+          <div className="space-y-2">
+            {results.map((r) => (
+              <div key={r.id} className={cn('rounded-lg border bg-card', r.ok ? 'border-border' : r.needsConfirm ? 'border-amber-500/40' : 'border-destructive/30')}>
+                <div className="flex items-center gap-2 border-b border-border px-2.5 py-1.5 text-[12px]">
+                  <span className="text-red-500">›</span>
+                  <span className="min-w-0 flex-1 truncate font-mono font-semibold">{r.command}</span>
+                  {r.blocked && <Badge color="red">已拦截</Badge>}
+                  {r.needsConfirm && <Badge color="amber">需确认</Badge>}
+                  {r.ok ? <Badge color="green">成功</Badge> : <Badge color="red">失败</Badge>}
+                  {r.type && <Badge color="gray">{r.type}</Badge>}
+                  <span className="text-[11px] text-muted-foreground">{fmtDuration(r.durationMs)}</span>
+                  <span className="text-[10.5px] text-muted-foreground">{fmtTime(r.id.includes('_') ? Date.now() : Date.now()).slice(11, 19)}</span>
+                </div>
+                <pre className={cn('max-h-[260px] overflow-auto whitespace-pre-wrap break-words p-2.5 font-mono text-[12px] leading-relaxed', r.ok ? 'text-foreground/90' : 'text-destructive')}>
+                  {r.blocked ? `已拦截：${r.blockReason || r.error || ''}` : r.needsConfirm ? `需要确认：${r.confirmReason || ''}` : r.ok ? r.formatted || '(empty)' : `${r.error || r.formatted || '执行失败'}`}
+                </pre>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="flex h-7 shrink-0 items-center gap-3 border-t border-border bg-panel px-3 text-[11px] text-muted-foreground">
+        <ShieldAlert size={12} /> 危险命令：FLUSHALL / FLUSHDB / SHUTDOWN / DEBUG / EVAL / DEL / RENAME / EXPIRE / CONFIG SET 等；KEYS 等阻塞命令需确认
+      </div>
+
+      {/* AI Lua 脚本弹窗 */}
+      <Modal
+        open={scriptOpen}
+        onClose={() => setScriptOpen(false)}
+        title={<span className="flex items-center gap-2"><FileCode2 size={15} className="text-primary" /> AI 写 Redis Lua 脚本</span>}
+        width={760}
+        footer={<Button variant="ghost" size="md" onClick={() => setScriptOpen(false)}>关闭</Button>}
+      >
+        <div className="space-y-3">
+          <div className="rounded-lg border border-border bg-panel p-2.5">
+            <div className="mb-1.5 text-[12px] font-medium">业务目标</div>
+            <textarea
+              className="field h-[72px] resize-none py-2"
+              placeholder="例如：把 scan:user:* 的所有 hash 的 last_login 字段更新为当前时间，并保留 7 天过期"
+              value={scriptState.goal}
+              onChange={(e) => patchScript({ goal: e.target.value })}
+            />
+            {!scriptState.script && (
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <input className="field-sm font-mono text-[11.5px]" placeholder="已知 KEYS（可选，逗号分隔）" value={scriptState.keysHint} onChange={(e) => patchScript({ keysHint: e.target.value })} />
+                <input className="field-sm font-mono text-[11.5px]" placeholder="已知 ARGV（可选，逗号分隔）" value={scriptState.argvHint} onChange={(e) => patchScript({ argvHint: e.target.value })} />
+              </div>
+            )}
+          </div>
+          {scriptState.error && (
+            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/8 p-2.5 text-[12px] text-destructive"><AlertTriangle size={13} className="mt-[2px]" /> {scriptState.error}</div>
+          )}
+          {scriptState.loading ? (
+            <div className="flex items-center justify-center gap-2 py-8 text-[12.5px] text-muted-foreground"><Spinner /> AI 正在编写 Lua 脚本…</div>
+          ) : scriptState.script ? (
+            <>
+              <div className="overflow-hidden rounded-lg border border-border">
+                <div className="flex items-center justify-between border-b border-border bg-panel px-2.5 py-1 text-[11px] text-muted-foreground">
+                  <span>Lua 脚本（可编辑）</span>
+                  <span>{scriptState.script.split('\n').length} 行</span>
+                </div>
+                <CodeEditor value={scriptState.script} onChange={(v) => patchScript({ script: v })} language="lua" height={230} options={{ minimap: { enabled: false }, lineNumbers: 'on', folding: false }} />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <div className="mb-1 text-[11.5px] text-muted-foreground">KEYS（逗号或换行分隔，按顺序对应 KEYS[1], KEYS[2]…）</div>
+                  <input className="field-sm font-mono text-[11.5px]" placeholder="user:1, user:2" value={scriptState.keys} onChange={(e) => patchScript({ keys: e.target.value })} />
+                </div>
+                <div>
+                  <div className="mb-1 text-[11.5px] text-muted-foreground">ARGV（逗号或换行分隔，对应 ARGV[1], ARGV[2]…）</div>
+                  <input className="field-sm font-mono text-[11.5px]" placeholder="arg1, arg2" value={scriptState.argv} onChange={(e) => patchScript({ argv: e.target.value })} />
+                </div>
+              </div>
+              {scriptState.execError && (
+                <div className="rounded-lg border border-destructive/30 bg-destructive/8 p-2.5">
+                  <div className="text-[12px] text-destructive whitespace-pre-wrap">执行失败：{scriptState.execError}</div>
+                  <Button variant="outline" size="xs" className="mt-2" icon={<Sparkles size={11} />} loading={scriptState.fixing} onClick={() => void fixScript()}>
+                    AI 根据报错修复脚本
+                  </Button>
+                </div>
+              )}
+              {scriptState.explanation && (
+                <details className="rounded-lg border border-border bg-panel p-2.5" open={!scriptState.script ? true : undefined}>
+                  <summary className="cursor-pointer text-[11.5px] text-muted-foreground">AI 说明与风险提示</summary>
+                  <div className="mt-1"><SimpleMarkdown text={scriptState.explanation} /></div>
+                </details>
+              )}
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] text-muted-foreground">执行将走 EVAL，并强制二次确认；KEYS/ARGV 会按顺序传给脚本</span>
+                <div className="flex items-center gap-2">
+                  <Button variant="outline" size="sm" icon={<Bot size={12} />} loading={scriptState.loading} onClick={() => void generateScript()}>
+                    重新生成
+                  </Button>
+                  <Button variant="primary" size="sm" icon={<Play size={12} />} loading={scriptState.executing} disabled={!scriptState.script.trim()} onClick={() => void executeScript()}>
+                    执行脚本
+                  </Button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="flex justify-end">
+              <Button variant="primary" size="md" icon={<Sparkles size={13} />} disabled={!scriptState.goal.trim()} onClick={() => void generateScript()}>
+                生成 Lua 脚本
+              </Button>
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      {/* AI 弹窗 */}
+      <Modal
+        open={!!aiModal}
+        onClose={() => setAiModal(null)}
+        title={<span className="flex items-center gap-2"><Bot size={15} className="text-primary" /> {aiModal?.mode === 'generate' ? 'AI 生成 Redis 命令' : 'AI 解释 Redis 命令'}</span>}
+        width={600}
+        footer={
+          <>
+            <Button variant="ghost" size="md" onClick={() => setAiModal(null)}>关闭</Button>
+            {aiModal?.mode === 'generate' && aiModal.command && (
+              <Button variant="primary" size="md" onClick={() => { setInput(aiModal.command ?? ''); setAiModal(null); inputRef.current?.focus() }}>
+                填入命令输入框
+              </Button>
+            )}
+          </>
+        }
+      >
+        {aiModal?.mode === 'generate' && !aiModal.text && !aiModal.loading && !aiModal.error && (
+          <div className="space-y-3">
+            <div className="text-[12.5px] text-muted-foreground">用自然语言描述你想对 Redis 做什么，AI 会生成一条命令（执行前仍需你确认）。</div>
+            <textarea className="field h-[80px] resize-none py-2" autoFocus placeholder="例如：查看 user:1001 这个 hash 的所有字段和值" value={aiQuestion} onChange={(e) => setAiQuestion(e.target.value)} />
+            <div className="flex justify-end">
+              <Button variant="primary" size="md" icon={<Bot size={13} />} onClick={() => void runAi('generate')}>
+                生成
+              </Button>
+            </div>
+          </div>
+        )}
+        {aiModal && (aiModal.loading || aiModal.text || aiModal.error) && (
+          <div className="space-y-3">
+            {aiModal.loading ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-[12.5px] text-muted-foreground"><Spinner /> AI 思考中…</div>
+            ) : aiModal.error ? (
+              <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/8 p-3 text-[12.5px] text-destructive"><AlertTriangle size={14} className="mt-[2px]" /> {aiModal.error}</div>
+            ) : (
+              <>
+                {aiModal.command && (
+                  <pre className="selectable overflow-auto rounded-lg bg-[#0f172a] p-3 font-mono text-[12.5px] text-slate-100">{aiModal.command}</pre>
+                )}
+                <SimpleMarkdown text={aiModal.text || ''} />
+              </>
+            )}
+          </div>
+        )}
+      </Modal>
+    </div>
+  )
+}

@@ -1,0 +1,426 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Braces,
+  ChevronLeft,
+  ChevronRight,
+  Eraser,
+  FileCode2,
+  Filter,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Save,
+  Trash2,
+  X
+} from 'lucide-react'
+import type { TableDataFilter, TableDataResult, TableStructure, WorkspaceTab } from '@shared/types'
+import { useApp } from '../store/appStore'
+import { api, cellText, cn, errMsg, fmtDuration } from '../lib/utils'
+import { Badge, Button, Empty, Field, IconButton, Input, Modal, Select, Spinner } from '../components/ui'
+import { DataGrid } from '../components/DataGrid'
+
+const OPS: TableDataFilter['op'][] = ['=', '!=', '>', '>=', '<', '<=', 'LIKE', 'NOT LIKE', 'IS NULL', 'IS NOT NULL', 'IN']
+
+interface EditState {
+  mode: 'insert' | 'update'
+  original?: Record<string, unknown>
+  fields: { name: string; dataType: string; pk: boolean; autoInc: boolean; nullable: boolean; value: string; isNull: boolean; originalNull: boolean; originalText: string }[]
+}
+
+export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
+  const { connectionId = '', database, schema, table = '' } = tab.params
+  const connections = useApp((s) => s.connections)
+  const toast = useApp((s) => s.toast)
+  const confirm = useApp((s) => s.confirm)
+  const openTab = useApp((s) => s.openTab)
+  const conn = connections.find((c) => c.id === connectionId)
+
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(100)
+  const [filters, setFilters] = useState<TableDataFilter[]>([])
+  const [orderBy, setOrderBy] = useState<{ column: string; direction: 'ASC' | 'DESC' } | null>(null)
+  const [result, setResult] = useState<TableDataResult | null>(null)
+  const [structure, setStructure] = useState<TableStructure | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [showFilter, setShowFilter] = useState(false)
+  const [fCol, setFCol] = useState('')
+  const [fOp, setFOp] = useState<TableDataFilter['op']>('=')
+  const [fVal, setFVal] = useState('')
+  const [selected, setSelected] = useState<number | null>(null)
+  const [edit, setEdit] = useState<EditState | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const load = useCallback(async () => {
+    if (!connectionId || !table) return
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await api.db.tableData({
+        connectionId,
+        database,
+        schema,
+        table,
+        page,
+        pageSize,
+        filters,
+        orderBy: orderBy ? [orderBy] : undefined
+      })
+      setResult(res)
+      setSelected(null)
+    } catch (e) {
+      setError(errMsg(e))
+      setResult(null)
+    } finally {
+      setLoading(false)
+    }
+  }, [connectionId, database, schema, table, page, pageSize, filters, orderBy])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  useEffect(() => {
+    let alive = true
+    if (!connectionId || !table) return
+    api.db
+      .tableStructure(connectionId, database, table)
+      .then((s) => alive && setStructure(s))
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [connectionId, database, table])
+
+  const columns = useMemo(() => result?.columns ?? [], [result])
+  const columnNames = useMemo(() => columns.map((c) => c.name), [columns])
+  const pkColumns = useMemo(() => result?.primaryKeys ?? structure?.columns.filter((c) => c.primaryKey).map((c) => c.name) ?? [], [result, structure])
+  const totalPages = result?.total !== null && result?.total !== undefined ? Math.max(1, Math.ceil(result.total / pageSize)) : null
+  const selectedRow = selected !== null ? result?.rows[selected] : undefined
+
+  const addFilter = (): void => {
+    if (!fCol) return
+    const f: TableDataFilter = { column: fCol, op: fOp, value: fVal }
+    if (fOp === 'IN') f.value = fVal.split(',').map((s) => s.trim()).filter(Boolean).join(',')
+    setFilters((prev) => [...prev, f])
+    setFVal('')
+    setPage(1)
+  }
+
+  const openInsert = (): void => {
+    if (!structure) return
+    setEdit({
+      mode: 'insert',
+      fields: structure.columns.map((c) => ({ name: c.name, dataType: c.dataType, pk: c.primaryKey, autoInc: c.autoIncrement, nullable: c.nullable, value: c.defaultValue ?? '', isNull: false, originalNull: true, originalText: '' }))
+    })
+  }
+
+  const openUpdate = (): void => {
+    if (!selectedRow || !structure || pkColumns.length === 0) return
+    setEdit({
+      mode: 'update',
+      original: selectedRow,
+      fields: structure.columns.map((c) => {
+        const v = selectedRow[c.name]
+        const isNull = v === null || v === undefined
+        return { name: c.name, dataType: c.dataType, pk: c.primaryKey, autoInc: c.autoIncrement, nullable: c.nullable, value: isNull ? '' : cellText(v), isNull, originalNull: isNull, originalText: isNull ? '' : cellText(v) }
+      })
+    })
+  }
+
+  const saveEdit = async (): Promise<void> => {
+    if (!edit) return
+    setSaving(true)
+    try {
+      if (edit.mode === 'insert') {
+        const values: Record<string, unknown> = {}
+        for (const f of edit.fields) {
+          if (f.pk && f.autoInc && f.value === '' && !f.isNull) continue
+          if (f.isNull) values[f.name] = null
+          else if (f.value !== '') values[f.name] = f.value
+        }
+        const res = await api.db.insertRow({ connectionId, database, schema, table, pk: {}, values })
+        if (!res.ok) throw new Error(res.error || '插入失败')
+        toast('success', `已新增 1 行`)
+      } else if (edit.original) {
+        const values: Record<string, unknown> = {}
+        for (const f of edit.fields) {
+          if (f.pk) continue
+          if (f.isNull !== f.originalNull) values[f.name] = f.isNull ? null : f.value
+          else if (!f.isNull && f.value !== f.originalText) values[f.name] = f.value
+        }
+        if (Object.keys(values).length === 0) {
+          toast('info', '没有修改任何字段')
+          setEdit(null)
+          return
+        }
+        const pk: Record<string, unknown> = {}
+        for (const k of pkColumns) pk[k] = edit.original[k]
+        const res = await api.db.updateRow({ connectionId, database, schema, table, pk, values })
+        if (!res.ok) throw new Error(res.error || '更新失败')
+        toast('success', `已更新 ${res.affectedRows} 行`)
+      }
+      setEdit(null)
+      void load()
+    } catch (e) {
+      toast('error', '保存失败：' + errMsg(e))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const deleteSelected = async (): Promise<void> => {
+    if (!selectedRow || pkColumns.length === 0) return
+    const pk: Record<string, unknown> = {}
+    for (const k of pkColumns) pk[k] = selectedRow[k]
+    const pkText = Object.entries(pk).map(([k, v]) => `${k}=${cellText(v)}`).join(', ')
+    const ok = await confirm({
+      title: '删除数据行',
+      message: `确定删除 ${table} 中主键为 ${pkText} 的行吗？此操作不可撤销。`,
+      tone: 'danger',
+      confirmLabel: '删除',
+      requireCheck: conn?.config ? '我确认要删除这条数据' : undefined
+    })
+    if (!ok) return
+    try {
+      const res = await api.db.deleteRow({ connectionId, database, schema, table, pk })
+      if (!res.ok) throw new Error(res.error || '删除失败')
+      toast('success', `已删除 ${res.affectedRows} 行`)
+      void load()
+    } catch (e) {
+      toast('error', '删除失败：' + errMsg(e))
+    }
+  }
+
+  const qualified = `${database ? database + '.' : ''}${table}`
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      {/* 工具栏 */}
+      <div className="flex h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-panel px-2.5">
+        <Braces size={14} className="text-teal-600" />
+        <span className="text-[13px] font-semibold">{qualified}</span>
+        {structure?.comment && <span className="text-[11.5px] text-muted-foreground">· {structure.comment}</span>}
+        <Badge color="gray">{conn?.kind}</Badge>
+        <div className="mx-1 h-5 w-px bg-border" />
+        <IconButton size="sm" title="刷新" onClick={() => void load()}>
+          <RefreshCw size={14} />
+        </IconButton>
+        <Button variant={showFilter ? 'subtle' : 'ghost'} size="sm" icon={<Filter size={13} />} onClick={() => { setShowFilter((v) => !v); if (!fCol && columns[0]) setFCol(columns[0].name) }}>
+          筛选{filters.length > 0 ? ` (${filters.length})` : ''}
+        </Button>
+        <Select
+          className="h-7 w-[140px] text-[12px]"
+          value={orderBy ? `${orderBy.column}:${orderBy.direction}` : ''}
+          onChange={(e) => {
+            const v = e.target.value
+            if (!v) setOrderBy(null)
+            else {
+              const [column, direction] = v.split(':')
+              setOrderBy({ column, direction: direction as 'ASC' | 'DESC' })
+            }
+            setPage(1)
+          }}
+        >
+          <option value="">不排序</option>
+          {columnNames.map((c) => (
+            <optgroup key={c} label={c}>
+              <option value={`${c}:ASC`}>{c} ↑ ASC</option>
+              <option value={`${c}:DESC`}>{c} ↓ DESC</option>
+            </optgroup>
+          ))}
+        </Select>
+        <div className="ml-auto flex items-center gap-1">
+          <Button variant="outline" size="sm" icon={<Plus size={13} />} disabled={!structure} onClick={openInsert}>
+            新增行
+          </Button>
+          <Button variant="outline" size="sm" icon={<Pencil size={13} />} disabled={!selectedRow || pkColumns.length === 0} onClick={openUpdate} title={pkColumns.length === 0 ? '该表没有主键，无法安全编辑' : ''}>
+            编辑
+          </Button>
+          <Button variant="ghost" size="sm" icon={<Trash2 size={13} />} disabled={!selectedRow || pkColumns.length === 0} onClick={() => void deleteSelected()} title={pkColumns.length === 0 ? '该表没有主键，无法安全删除' : ''}>
+            删除
+          </Button>
+          <div className="mx-1 h-5 w-px bg-border" />
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<FileCode2 size={13} />}
+            onClick={() => {
+              const q = conn?.kind === 'mysql' ? '`' + table + '`' : conn?.kind === 'sqlserver' ? `[${schema ?? 'dbo'}].[${table}]` : '"' + table + '"'
+              openTab({ type: 'sql', title: `SQL · ${table}`, params: { connectionId, database, sql: `SELECT * FROM ${q};` } })
+            }}
+          >
+            在 SQL 编辑器中打开
+          </Button>
+        </div>
+      </div>
+
+      {/* 筛选区 */}
+      {showFilter && (
+        <div className="shrink-0 space-y-2 border-b border-border bg-panel px-3 py-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Select className="h-7 w-[150px] text-[12px]" value={fCol} onChange={(e) => setFCol(e.target.value)}>
+              {columnNames.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </Select>
+            <Select className="h-7 w-[110px] text-[12px]" value={fOp} onChange={(e) => setFOp(e.target.value as TableDataFilter['op'])}>
+              {OPS.map((o) => (
+                <option key={o} value={o}>{o}</option>
+              ))}
+            </Select>
+            {fOp !== 'IS NULL' && fOp !== 'IS NOT NULL' && (
+              <Input className="h-7 w-[200px] text-[12px]" mono value={fVal} onChange={(e) => setFVal(e.target.value)} placeholder={fOp === 'IN' ? '多个值用英文逗号分隔' : fOp === 'LIKE' ? '%关键字%' : '值'} onKeyDown={(e) => e.key === 'Enter' && addFilter()} />
+            )}
+            <Button size="sm" variant="primary" icon={<Plus size={12} />} onClick={addFilter} disabled={!fCol}>
+              添加条件
+            </Button>
+            <Button size="sm" variant="ghost" icon={<Eraser size={12} />} disabled={filters.length === 0} onClick={() => { setFilters([]); setPage(1) }}>
+              清空
+            </Button>
+          </div>
+          {filters.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {filters.map((f, i) => (
+                <span key={i} className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[11.5px]">
+                  {f.column} {f.op} {f.op !== 'IS NULL' && f.op !== 'IS NOT NULL' ? f.value : ''}
+                  <button className="text-muted-foreground hover:text-destructive" onClick={() => { setFilters((prev) => prev.filter((_, x) => x !== i)); setPage(1) }}>
+                    <X size={11} />
+                  </button>
+                </span>
+              ))}
+              <span className="text-[11px] text-muted-foreground">（多个条件以 AND 组合）</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 数据网格 */}
+      <div className="min-h-0 flex-1 overflow-hidden bg-card">
+        {loading && !result ? (
+          <div className="flex h-full items-center justify-center gap-2 text-[12.5px] text-muted-foreground"><Spinner /> 加载数据…</div>
+        ) : error ? (
+          <div className="p-4">
+            <div className="rounded-lg border border-destructive/30 bg-destructive/8 p-3 text-[12.5px] text-destructive break-all">{error}</div>
+          </div>
+        ) : !result ? (
+          <Empty title="暂无数据" desc="选择连接与数据表" />
+        ) : result.columns.length === 0 ? (
+          <Empty title="无法读取该表的列信息" desc={result.query} />
+        ) : (
+          <DataGrid
+            columns={result.columns.map((c) => c.name)}
+            rows={result.rows}
+            dense
+            selectedIndex={selected}
+            onRowClick={(_r, i) => setSelected(i === selected ? null : i)}
+            pkColumns={pkColumns}
+            footerNote={<span className="font-mono">· {result.query}</span>}
+          />
+        )}
+      </div>
+
+      {/* 分页栏：固定单行不换行、不压缩，窄窗口时整栏可横向滚动 */}
+      <div className="flex h-9 shrink-0 items-center gap-3 overflow-x-auto whitespace-nowrap border-t border-border bg-panel px-3 text-[12px]">
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="shrink-0 text-muted-foreground">每页</span>
+          <Select className="h-6 w-[96px] shrink-0 text-[11.5px]" value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}>
+            {[50, 100, 200, 500].map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </Select>
+          <span className="shrink-0 text-muted-foreground">行</span>
+        </div>
+        <div className="ml-1 flex shrink-0 items-center gap-1 border-l border-border pl-3">
+          <IconButton size="sm" title="上一页" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+            <ChevronLeft size={14} />
+          </IconButton>
+          <span className="shrink-0 px-1 tabular-nums">第 {page}{totalPages ? ` / ${totalPages}` : ''} 页</span>
+          <IconButton size="sm" title="下一页" disabled={result ? totalPages !== null ? page >= totalPages : result.rows.length < pageSize : true} onClick={() => setPage((p) => p + 1)}>
+            <ChevronRight size={14} />
+          </IconButton>
+        </div>
+        {loading && <Spinner size={12} />}
+        <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
+          {result ? (
+            <>
+              {result.total !== null ? `共 ${result.total} 行 · 本页 ${result.rows.length} 行` : `本页 ${result.rows.length} 行`} · 耗时 {fmtDuration(result.durationMs)}
+              {pkColumns.length === 0 && ' · 无主键（只读模式：不可编辑/删除）'}
+            </>
+          ) : (
+            ''
+          )}
+        </span>
+      </div>
+
+      {/* 新增 / 编辑弹窗 */}
+      <Modal
+        open={!!edit}
+        onClose={() => setEdit(null)}
+        title={edit?.mode === 'insert' ? `新增行 · ${table}` : `编辑行 · ${table}`}
+        width={620}
+        footer={
+          <>
+            <Button variant="ghost" size="md" onClick={() => setEdit(null)}>取消</Button>
+            <Button variant="primary" size="md" loading={saving} icon={<Save size={14} />} onClick={() => void saveEdit()}>
+              保存
+            </Button>
+          </>
+        }
+      >
+        {edit && (
+          <div className="space-y-2">
+            <div className="mb-1 text-[12px] text-muted-foreground">
+              {edit.mode === 'insert' ? '留空的字段将使用数据库默认值（自增主键可留空）。' : '仅提交发生变化的字段；勾选 NULL 表示将该字段设为 NULL。'}
+            </div>
+            {edit.fields.map((f, i) => (
+              <div key={f.name} className={cn('grid grid-cols-12 items-center gap-2 rounded-md px-1 py-0.5', f.pk && 'bg-accent/40')}>
+                <div className="col-span-4 min-w-0">
+                  <div className="truncate font-mono text-[12px] font-medium">{f.name}</div>
+                  <div className="truncate text-[10.5px] text-muted-foreground">
+                    {f.dataType} {f.pk ? '· PK' : ''} {f.autoInc ? '· AUTO' : ''} {f.nullable ? '' : '· NOT NULL'}
+                  </div>
+                </div>
+                <div className="col-span-6">
+                  <Input
+                    mono
+                    className="h-7 text-[12px]"
+                    disabled={f.isNull || (f.pk && edit.mode === 'update') || (f.pk && f.autoInc && edit.mode === 'insert')}
+                    value={f.value}
+                    placeholder={f.pk && f.autoInc && edit.mode === 'insert' ? '(自增，可留空)' : f.nullable ? 'NULL' : ''}
+                    onChange={(e) =>
+                      setEdit((ed) => {
+                        if (!ed) return ed
+                        const fields = [...ed.fields]
+                        fields[i] = { ...fields[i], value: e.target.value, isNull: false }
+                        return { ...ed, fields }
+                      })
+                    }
+                  />
+                </div>
+                <div className="col-span-2 text-right">
+                  {!(f.pk && edit.mode === 'update') && (
+                    <button
+                      className={cn('rounded border px-1.5 py-0.5 text-[11px]', f.isNull ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground hover:text-foreground')}
+                      onClick={() =>
+                        setEdit((ed) => {
+                          if (!ed) return ed
+                          const fields = [...ed.fields]
+                          fields[i] = { ...fields[i], isNull: !fields[i].isNull }
+                          return { ...ed, fields }
+                        })
+                      }
+                      title="切换 NULL"
+                    >
+                      NULL
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
+    </div>
+  )
+}

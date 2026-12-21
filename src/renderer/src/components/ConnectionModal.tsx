@@ -1,0 +1,746 @@
+import { useEffect, useMemo, useState } from 'react'
+import { CheckCircle2, Eye, EyeOff, FolderOpen, PlugZap, ShieldCheck, XCircle } from 'lucide-react'
+import type { Connection, ConnectionConfig, ConnectionKind, ConnectionTestResult } from '@shared/types'
+import { CONNECTION_KIND_META } from '@shared/types'
+import { useApp } from '../store/appStore'
+import { api, errMsg } from '../lib/utils'
+import { Badge, Button, Checkbox, Field, Input, Modal, Select, Toggle, cn } from './ui'
+
+interface Props {
+  open: boolean
+  initialKind?: ConnectionKind
+  /** 限定可选的连接类型（模块侧栏新建时只保留本类）；不传则展示全部类型 */
+  kinds?: readonly ConnectionKind[]
+  editId?: string | null
+  onClose: () => void
+  onSaved?: (conn: Connection) => void
+  onDeleted?: (id: string) => void
+}
+
+const DB_HOST_KINDS: ConnectionKind[] = ['mysql', 'postgres', 'oracle', 'sqlserver']
+const SECRET_FIELDS: Record<string, string> = {
+  password: '密码',
+  apiKey: 'API Key',
+  sentinelPassword: 'Sentinel 密码',
+  privateKeyPem: '私钥内容',
+  passphrase: '私钥口令',
+  'jumpHost.password': '跳板机密码',
+  'jumpHost.passphrase': '跳板机私钥口令',
+  'jumpHost.privateKeyPem': '跳板机私钥内容',
+  'sshTunnel.password': '隧道密码',
+  'sshTunnel.passphrase': '隧道私钥口令',
+  'sshTunnel.privateKeyPem': '隧道私钥内容'
+}
+
+function defaultConfig(kind: ConnectionKind): ConnectionConfig {
+  switch (kind) {
+    case 'mysql':
+      return { host: '127.0.0.1', port: 3306, username: 'root', database: '', timeoutMs: 10000 }
+    case 'postgres':
+      return { host: '127.0.0.1', port: 5432, username: 'postgres', database: 'postgres', timeoutMs: 10000 }
+    case 'oracle':
+      return { host: '127.0.0.1', port: 1521, username: 'system', serviceName: 'ORCL', timeoutMs: 15000 }
+    case 'sqlserver':
+      return { host: '127.0.0.1', port: 1433, username: 'sa', database: '', timeoutMs: 15000 }
+    case 'sqlite':
+      return { filePath: '' }
+    case 'ssh':
+      return { host: '', port: 22, username: 'root', authType: 'password', timeoutMs: 15000, keepAliveInterval: 15000 }
+    case 'redis':
+      return { host: '127.0.0.1', port: 6379, redisMode: 'standalone', db: 0, timeoutMs: 10000 }
+    case 'elasticsearch':
+      return { esScheme: 'http', host: '127.0.0.1', port: 9200, esAuthType: 'none', timeoutMs: 15000 }
+  }
+}
+
+function SecretInput({
+  label,
+  value,
+  onChange,
+  saved,
+  onClear,
+  placeholder,
+  textarea
+}: {
+  label: string
+  value: string
+  onChange: (v: string) => void
+  saved?: boolean
+  onClear?: () => void
+  placeholder?: string
+  textarea?: boolean
+}): React.JSX.Element {
+  const [show, setShow] = useState(false)
+  return (
+    <Field
+      label={
+        <span className="flex items-center gap-2">
+          {label}
+          {saved && <Badge color="teal">已加密保存</Badge>}
+        </span>
+      }
+    >
+      <div className="relative">
+        {textarea ? (
+          <textarea
+            className="field-mono field h-auto py-1.5 text-[12px] leading-relaxed"
+            rows={3}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={placeholder ?? (saved ? '已保存，留空保持不变' : '-----BEGIN OPENSSH PRIVATE KEY-----')}
+          />
+        ) : (
+          <Input
+            type={show ? 'text' : 'password'}
+            className="pr-14"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={placeholder ?? (saved ? '已保存，留空保持不变' : '')}
+            autoComplete="new-password"
+          />
+        )}
+        {!textarea && (
+          <button type="button" className="absolute right-7 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" onClick={() => setShow((s) => !s)} title={show ? '隐藏' : '显示'}>
+            {show ? <EyeOff size={14} /> : <Eye size={14} />}
+          </button>
+        )}
+        {saved && onClear && (
+          <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-destructive hover:underline" onClick={onClear} title="清除已保存的值" style={textarea ? { top: 10, transform: 'none' } : undefined}>
+            清除
+          </button>
+        )}
+      </div>
+    </Field>
+  )
+}
+
+export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, onClose, onSaved, onDeleted }: Props): React.JSX.Element {
+  const kindOptions = useMemo<readonly ConnectionKind[]>(() => (kinds && kinds.length > 0 ? kinds : (Object.keys(CONNECTION_KIND_META) as ConnectionKind[])), [kinds])
+  const environments = useApp((s) => s.environments)
+  const refreshConnections = useApp((s) => s.refreshConnections)
+  const toast = useApp((s) => s.toast)
+
+  const [kind, setKind] = useState<ConnectionKind>(initialKind)
+  const [name, setName] = useState('')
+  const [group, setGroup] = useState('')
+  const [environmentId, setEnvironmentId] = useState<string | null>(null)
+  const [remark, setRemark] = useState('')
+  const [favorite, setFavorite] = useState(false)
+  const [cfg, setCfg] = useState<ConnectionConfig>(defaultConfig(initialKind))
+  const [secrets, setSecrets] = useState<Record<string, string>>({})
+  const [removeSecrets, setRemoveSecrets] = useState<string[]>([])
+  const [secretKeys, setSecretKeys] = useState<string[]>([])
+  const [testing, setTesting] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [result, setResult] = useState<ConnectionTestResult | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    setResult(null)
+    setError(null)
+    setAdvancedOpen(false)
+    if (editId) {
+      void api.connections
+        .get(editId)
+        .then((c) => {
+          if (!c) return
+          setKind(c.kind)
+          setName(c.name)
+          setGroup(c.group)
+          setEnvironmentId(c.environmentId)
+          setRemark(c.remark)
+          setFavorite(c.favorite)
+          setCfg({ ...defaultConfig(c.kind), ...c.config })
+          setSecrets({})
+          setRemoveSecrets([])
+          setSecretKeys(c.secretKeys)
+        })
+        .catch((e) => setError(errMsg(e)))
+    } else {
+      const k0 = kindOptions.includes(initialKind) ? initialKind : kindOptions[0]
+      setKind(k0)
+      setName('')
+      setGroup('')
+      setEnvironmentId(null)
+      setRemark('')
+      setFavorite(false)
+      setCfg(defaultConfig(k0))
+      setSecrets({})
+      setRemoveSecrets([])
+      setSecretKeys([])
+    }
+  }, [open, editId, initialKind, kindOptions])
+
+  const isEdit = !!editId
+  const isSavedSecret = (k: string): boolean => secretKeys.includes(k) && !removeSecrets.includes(k)
+  const set = (patch: Partial<ConnectionConfig>): void => setCfg((c) => ({ ...c, ...patch }))
+  const setSec = (k: string, v: string): void => setSecrets((s) => ({ ...s, [k]: v }))
+  const clearSecret = (k: string): void => {
+    setSecrets((s) => {
+      const n = { ...s }
+      delete n[k]
+      return n
+    })
+    setRemoveSecrets((r) => (r.includes(k) ? r : [...r, k]))
+  }
+
+  const meta = CONNECTION_KIND_META[kind]
+  const isDbHost = DB_HOST_KINDS.includes(kind)
+  const supportsTunnel = isDbHost || kind === 'redis' || kind === 'elasticsearch'
+
+  const buildInput = (): { id?: string; kind: ConnectionKind; name: string; group: string; environmentId: string | null; favorite: boolean; remark: string; config: ConnectionConfig; secrets: Record<string, string>; removeSecrets: string[] } => {
+    const cleanSecrets: Record<string, string> = {}
+    for (const [k, v] of Object.entries(secrets)) if (v !== undefined && v !== null && v !== '') cleanSecrets[k] = v
+    return { ...(editId ? { id: editId } : {}), kind, name: name.trim(), group: group.trim(), environmentId, favorite, remark: remark.trim(), config: cfg, secrets: cleanSecrets, removeSecrets }
+  }
+
+  const validate = (): string | null => {
+    if (!name.trim()) return '请输入连接名称'
+    if (kind === 'sqlite') {
+      if (!cfg.filePath?.trim()) return '请选择 SQLite 数据库文件路径'
+      return null
+    }
+    if (!cfg.host?.trim()) return '请输入主机地址'
+    if (kind === 'ssh' && !cfg.username?.trim()) return '请输入 SSH 用户名'
+    return null
+  }
+
+  const handleTest = async (): Promise<void> => {
+    const v = validate()
+    if (v) {
+      setError(v)
+      return
+    }
+    setError(null)
+    setTesting(true)
+    setResult(null)
+    try {
+      const res = await api.connections.test(buildInput())
+      setResult(res)
+    } catch (e) {
+      setResult({ ok: false, message: errMsg(e) })
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  const trustHostKey = async (): Promise<void> => {
+    if (!result?.hostKey) return
+    try {
+      await api.connections.trustHost(`${result.hostKey.host}:${result.hostKey.port}`, result.hostKey.fingerprint)
+      toast('success', '已信任主机指纹，重新测试连接…')
+      await handleTest()
+    } catch (e) {
+      toast('error', errMsg(e))
+    }
+  }
+
+  const handleSave = async (): Promise<void> => {
+    const v = validate()
+    if (v) {
+      setError(v)
+      return
+    }
+    setSaving(true)
+    setError(null)
+    try {
+      const input = buildInput()
+      const saved = editId ? await api.connections.update({ ...input, id: editId }) : await api.connections.create(input)
+      await refreshConnections()
+      toast('success', editId ? '连接已更新' : '连接已创建')
+      onSaved?.(saved)
+      onClose()
+    } catch (e) {
+      setError(errMsg(e))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // ------------------------- 隧道表单片段（DB / Redis / ES） -------------------------
+  const tunnel = cfg.sshTunnel
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      width={640}
+      title={
+        <span className="flex items-center gap-2">
+          <span className="inline-flex h-5 w-5 items-center justify-center rounded text-[10px] font-bold text-white" style={{ background: '#2563eb' }}>
+            {editId ? '✎' : '+'}
+          </span>
+          {editId ? `编辑连接 · ${meta.label}` : `新建连接 · ${meta.label}`}
+        </span>
+      }
+      footer={
+        <>
+          {isEdit && onDeleted && (
+            <Button
+              variant="ghost"
+              size="md"
+              className="mr-auto text-destructive hover:bg-destructive/10"
+              onClick={async () => {
+                const ok = await useApp.getState().confirm({ title: '删除连接', message: `确定删除连接「${name}」吗？已保存的凭据也将一并删除。`, tone: 'danger', confirmLabel: '删除' })
+                if (!ok || !editId) return
+                try {
+                  await api.connections.remove(editId)
+                  await refreshConnections()
+                  toast('success', '连接已删除')
+                  onDeleted(editId)
+                  onClose()
+                } catch (e) {
+                  toast('error', errMsg(e))
+                }
+              }}
+            >
+              删除连接
+            </Button>
+          )}
+          <Button variant="ghost" size="md" onClick={onClose}>
+            取消
+          </Button>
+          <Button variant="outline" size="md" loading={testing} icon={<PlugZap size={14} />} onClick={() => void handleTest()}>
+            测试连接
+          </Button>
+          <Button variant="primary" size="md" loading={saving} onClick={() => void handleSave()}>
+            保存
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3.5">
+        {/* 基本信息 */}
+        <div className="grid grid-cols-12 gap-3">
+          <div className="col-span-12">
+            <div className="mb-1 text-[12px] font-medium text-foreground/80">连接类型</div>
+            <div className="flex flex-wrap gap-1.5">
+              {kindOptions.map((k) => (
+                <button
+                  key={k}
+                  disabled={isEdit}
+                  onClick={() => {
+                    setKind(k)
+                    setCfg(defaultConfig(k))
+                    setSecrets({})
+                    setRemoveSecrets([])
+                    setResult(null)
+                  }}
+                  className={cn(
+                    'h-7 rounded-md border px-2.5 text-[12px] font-medium transition-colors disabled:cursor-not-allowed',
+                    kind === k ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground/80 hover:border-primary/50',
+                    isEdit && kind !== k && 'opacity-40'
+                  )}
+                >
+                  {CONNECTION_KIND_META[k].label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Field label="连接名称" required className="col-span-7">
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'sqlite' ? '例如：本地示例库' : `例如：生产 ${meta.label}`} autoFocus />
+          </Field>
+          <Field label="所属环境" className="col-span-5">
+            <Select value={environmentId ?? ''} onChange={(e) => setEnvironmentId(e.target.value || null)}>
+              <option value="">未指定</option>
+              {environments.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+
+        {/* 类型相关配置 */}
+        {kind === 'sqlite' && (
+          <Field label="数据库文件路径" required hint="支持相对/绝对路径；首次连接时若文件不存在会自动创建空库">
+            <div className="flex gap-2">
+              <Input mono value={cfg.filePath ?? ''} onChange={(e) => set({ filePath: e.target.value })} placeholder="/path/to/database.db" />
+              <Button
+                variant="outline"
+                size="md"
+                icon={<FolderOpen size={14} />}
+                onClick={async () => {
+                  const p = await api.dialog.pickSavePath('database.db', [{ name: 'SQLite', extensions: ['db', 'sqlite', 'sqlite3', 'db3'] }])
+                  if (p) set({ filePath: p })
+                }}
+              >
+                选择
+              </Button>
+            </div>
+          </Field>
+        )}
+
+        {isDbHost && (
+          <>
+            <div className="grid grid-cols-12 gap-3">
+              <Field label="主机" required className="col-span-7">
+                <Input mono value={cfg.host ?? ''} onChange={(e) => set({ host: e.target.value })} placeholder="127.0.0.1 或域名" />
+              </Field>
+              <Field label="端口" className="col-span-2">
+                <Input mono type="number" value={cfg.port ?? ''} onChange={(e) => set({ port: Number(e.target.value) || undefined })} />
+              </Field>
+              <Field label="用户名" className="col-span-3">
+                <Input mono value={cfg.username ?? ''} onChange={(e) => set({ username: e.target.value })} />
+              </Field>
+            </div>
+            <div className="grid grid-cols-12 gap-3">
+              <div className="col-span-7">
+                <SecretInput label="密码" value={secrets.password ?? ''} onChange={(v) => setSec('password', v)} saved={isSavedSecret('password')} onClear={() => clearSecret('password')} />
+              </div>
+              <Field label={kind === 'oracle' ? 'Service Name' : '默认数据库'} className="col-span-5" hint={kind === 'postgres' ? 'PG 首次连接需要指定已存在的数据库' : undefined}>
+                {kind === 'oracle' ? (
+                  <Input mono value={cfg.serviceName ?? ''} onChange={(e) => set({ serviceName: e.target.value })} placeholder="ORCL / XEPDB1" />
+                ) : (
+                  <Input mono value={cfg.database ?? ''} onChange={(e) => set({ database: e.target.value })} placeholder={kind === 'mysql' ? '可留空（连接后再选库）' : ''} />
+                )}
+              </Field>
+            </div>
+            <div className="flex items-center gap-6">
+              <label className="flex items-center gap-2 text-[12.5px]">
+                <Checkbox checked={!!cfg.ssl} onChange={(v) => set({ ssl: v })} label={kind === 'postgres' ? '启用 SSL' : kind === 'sqlserver' ? '启用加密连接' : '启用 SSL/TLS'} />
+              </label>
+              <label className="flex items-center gap-2 text-[12.5px]">
+                连接超时(ms)
+                <Input mono type="number" className="h-7 w-[90px] text-[12px]" value={cfg.timeoutMs ?? 10000} onChange={(e) => set({ timeoutMs: Number(e.target.value) || 10000 })} />
+              </label>
+              {kind === 'sqlserver' && (
+                <label className="flex items-center gap-2 text-[12.5px]">
+                  实例名
+                  <Input mono className="h-7 w-[100px] text-[12px]" value={cfg.instanceName ?? ''} onChange={(e) => set({ instanceName: e.target.value })} placeholder="SQLEXPRESS" />
+                </label>
+              )}
+            </div>
+          </>
+        )}
+
+        {kind === 'ssh' && (
+          <>
+            <div className="grid grid-cols-12 gap-3">
+              <Field label="主机" required className="col-span-7">
+                <Input mono value={cfg.host ?? ''} onChange={(e) => set({ host: e.target.value })} placeholder="192.168.1.10 或服务器域名" />
+              </Field>
+              <Field label="端口" className="col-span-2">
+                <Input mono type="number" value={cfg.port ?? 22} onChange={(e) => set({ port: Number(e.target.value) || 22 })} />
+              </Field>
+              <Field label="用户名" required className="col-span-3">
+                <Input mono value={cfg.username ?? ''} onChange={(e) => set({ username: e.target.value })} placeholder="root" />
+              </Field>
+            </div>
+            <div className="grid grid-cols-12 gap-3">
+              <Field label="认证方式" className="col-span-4">
+                <Select value={cfg.authType ?? 'password'} onChange={(e) => set({ authType: e.target.value as 'password' | 'privateKey' })}>
+                  <option value="password">密码认证</option>
+                  <option value="privateKey">私钥认证</option>
+                </Select>
+              </Field>
+              {cfg.authType === 'privateKey' ? (
+                <Field label="私钥文件路径（服务器侧/本机路径）" className="col-span-8" hint="优先使用下方粘贴的私钥内容；若只填路径，将读取本机该路径的私钥文件">
+                  <div className="flex gap-2">
+                    <Input mono value={cfg.privateKeyPath ?? ''} onChange={(e) => set({ privateKeyPath: e.target.value })} placeholder="~/.ssh/id_ed25519" />
+                    <Button
+                      variant="outline"
+                      size="md"
+                      icon={<FolderOpen size={14} />}
+                      onClick={async () => {
+                        const p = await api.dialog.pickFile({ title: '选择私钥文件' })
+                        if (p) set({ privateKeyPath: p })
+                      }}
+                    >
+                      选择
+                    </Button>
+                  </div>
+                </Field>
+              ) : (
+                <div className="col-span-8">
+                  <SecretInput label="密码" value={secrets.password ?? ''} onChange={(v) => setSec('password', v)} saved={isSavedSecret('password')} onClear={() => clearSecret('password')} />
+                </div>
+              )}
+            </div>
+            {cfg.authType === 'privateKey' && (
+              <div className="grid grid-cols-12 gap-3">
+                <div className="col-span-8">
+                  <SecretInput label="私钥内容（PEM）" textarea value={secrets.privateKeyPem ?? ''} onChange={(v) => setSec('privateKeyPem', v)} saved={isSavedSecret('privateKeyPem')} onClear={() => clearSecret('privateKeyPem')} />
+                </div>
+                <div className="col-span-4">
+                  <SecretInput label="私钥口令（可选）" value={secrets.passphrase ?? ''} onChange={(v) => setSec('passphrase', v)} saved={isSavedSecret('passphrase')} onClear={() => clearSecret('passphrase')} />
+                </div>
+              </div>
+            )}
+            <div className="flex items-center gap-6 text-[12.5px]">
+              <label className="flex items-center gap-2">
+                心跳间隔(秒)
+                <Input mono type="number" className="h-7 w-[80px] text-[12px]" value={Math.round((cfg.keepAliveInterval ?? 15000) / 1000)} onChange={(e) => set({ keepAliveInterval: (Number(e.target.value) || 15) * 1000 })} />
+              </label>
+            </div>
+            <div className="rounded-lg border border-border bg-panel p-3">
+              <Checkbox checked={!!cfg.jumpHost?.host || !!cfg.jumpHost} onChange={(v) => set({ jumpHost: v ? { host: '', port: 22, username: 'root', authType: 'password' } : undefined })} label={<span className="font-medium">通过跳板机连接（可选）</span>} />
+              {cfg.jumpHost && (
+                <div className="mt-3 space-y-3">
+                  <div className="grid grid-cols-12 gap-3">
+                    <Field label="跳板机主机" className="col-span-6">
+                      <Input mono value={cfg.jumpHost.host} onChange={(e) => set({ jumpHost: { ...cfg.jumpHost!, host: e.target.value } })} />
+                    </Field>
+                    <Field label="端口" className="col-span-2">
+                      <Input mono type="number" value={cfg.jumpHost.port} onChange={(e) => set({ jumpHost: { ...cfg.jumpHost!, port: Number(e.target.value) || 22 } })} />
+                    </Field>
+                    <Field label="用户名" className="col-span-4">
+                      <Input mono value={cfg.jumpHost.username} onChange={(e) => set({ jumpHost: { ...cfg.jumpHost!, username: e.target.value } })} />
+                    </Field>
+                  </div>
+                  <div className="grid grid-cols-12 gap-3">
+                    <Field label="认证方式" className="col-span-4">
+                      <Select value={cfg.jumpHost.authType} onChange={(e) => set({ jumpHost: { ...cfg.jumpHost!, authType: e.target.value as 'password' | 'privateKey' } })}>
+                        <option value="password">密码</option>
+                        <option value="privateKey">私钥（本机路径）</option>
+                      </Select>
+                    </Field>
+                    {cfg.jumpHost.authType === 'password' ? (
+                      <div className="col-span-8">
+                        <SecretInput label="跳板机密码" value={secrets['jumpHost.password'] ?? ''} onChange={(v) => setSec('jumpHost.password', v)} saved={isSavedSecret('jumpHost.password')} onClear={() => clearSecret('jumpHost.password')} />
+                      </div>
+                    ) : (
+                      <Field label="跳板机私钥路径" className="col-span-8">
+                        <Input mono value={cfg.jumpHost.privateKeyPath ?? ''} onChange={(e) => set({ jumpHost: { ...cfg.jumpHost!, privateKeyPath: e.target.value } })} placeholder="~/.ssh/jump_key" />
+                      </Field>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {kind === 'redis' && (
+          <>
+            <div className="grid grid-cols-12 gap-3">
+              <Field label="模式" className="col-span-3">
+                <Select value={cfg.redisMode ?? 'standalone'} onChange={(e) => set({ redisMode: e.target.value as ConnectionConfig['redisMode'] })}>
+                  <option value="standalone">单机 Standalone</option>
+                  <option value="sentinel">哨兵 Sentinel</option>
+                  <option value="cluster">集群 Cluster</option>
+                </Select>
+              </Field>
+              <Field label="主机" className="col-span-5">
+                <Input mono value={cfg.host ?? ''} onChange={(e) => set({ host: e.target.value })} />
+              </Field>
+              <Field label="端口" className="col-span-2">
+                <Input mono type="number" value={cfg.port ?? 6379} onChange={(e) => set({ port: Number(e.target.value) || 6379 })} />
+              </Field>
+              <Field label="DB" className="col-span-2">
+                <Input mono type="number" value={cfg.db ?? 0} onChange={(e) => set({ db: Number(e.target.value) || 0 })} />
+              </Field>
+            </div>
+            {(cfg.redisMode === 'sentinel' || cfg.redisMode === 'cluster') && (
+              <div className="grid grid-cols-12 gap-3">
+                <Field label={cfg.redisMode === 'sentinel' ? 'Sentinel 节点（每行 host:port）' : 'Cluster 节点（每行 host:port）'} className="col-span-7" hint="也可把单机主机/端口留空，仅用节点列表连接">
+                  <textarea
+                    className="field-mono field h-auto py-1.5 text-[12px]"
+                    rows={3}
+                    value={(cfg.sentinels ?? []).map((s) => `${s.host}:${s.port}`).join('\n')}
+                    onChange={(e) =>
+                      set({
+                        sentinels: e.target.value
+                          .split('\n')
+                          .map((l) => l.trim())
+                          .filter(Boolean)
+                          .map((l) => {
+                            const [h, p] = l.split(':')
+                            return { host: h || '127.0.0.1', port: Number(p) || 26379 }
+                          })
+                      })
+                    }
+                    placeholder="127.0.0.1:26379"
+                  />
+                </Field>
+                {cfg.redisMode === 'sentinel' && (
+                  <Field label="Master 名称" className="col-span-5">
+                    <Input mono value={cfg.sentinelName ?? ''} onChange={(e) => set({ sentinelName: e.target.value })} placeholder="mymaster" />
+                  </Field>
+                )}
+              </div>
+            )}
+            <div className="grid grid-cols-12 gap-3">
+              <Field label="ACL 用户名（可选）" className="col-span-4">
+                <Input mono value={cfg.username ?? ''} onChange={(e) => set({ username: e.target.value })} placeholder="default" />
+              </Field>
+              <div className="col-span-5">
+                <SecretInput label="密码" value={secrets.password ?? ''} onChange={(v) => setSec('password', v)} saved={isSavedSecret('password')} onClear={() => clearSecret('password')} />
+              </div>
+              <div className="col-span-3 flex items-end pb-1.5">
+                <Checkbox checked={!!cfg.tls} onChange={(v) => set({ tls: v })} label="TLS" />
+              </div>
+            </div>
+          </>
+        )}
+
+        {kind === 'elasticsearch' && (
+          <>
+            <div className="grid grid-cols-12 gap-3">
+              <Field label="协议" className="col-span-3">
+                <Select value={cfg.esScheme ?? 'http'} onChange={(e) => set({ esScheme: e.target.value as 'http' | 'https' })}>
+                  <option value="http">http</option>
+                  <option value="https">https</option>
+                </Select>
+              </Field>
+              <Field label="主机" required className="col-span-5">
+                <Input mono value={cfg.host ?? ''} onChange={(e) => set({ host: e.target.value })} />
+              </Field>
+              <Field label="端口" className="col-span-4">
+                <Input mono type="number" value={cfg.port ?? 9200} onChange={(e) => set({ port: Number(e.target.value) || 9200 })} />
+              </Field>
+            </div>
+            <div className="grid grid-cols-12 gap-3">
+              <Field label="认证方式" className="col-span-4">
+                <Select value={cfg.esAuthType ?? 'none'} onChange={(e) => set({ esAuthType: e.target.value as ConnectionConfig['esAuthType'] })}>
+                  <option value="none">无认证</option>
+                  <option value="basic">Basic（用户名/密码）</option>
+                  <option value="apiKey">API Key</option>
+                </Select>
+              </Field>
+              {cfg.esAuthType === 'basic' && (
+                <>
+                  <Field label="用户名" className="col-span-3">
+                    <Input mono value={cfg.username ?? ''} onChange={(e) => set({ username: e.target.value })} placeholder="elastic" />
+                  </Field>
+                  <div className="col-span-5">
+                    <SecretInput label="密码" value={secrets.password ?? ''} onChange={(v) => setSec('password', v)} saved={isSavedSecret('password')} onClear={() => clearSecret('password')} />
+                  </div>
+                </>
+              )}
+              {cfg.esAuthType === 'apiKey' && (
+                <div className="col-span-8">
+                  <SecretInput label="API Key" value={secrets.apiKey ?? ''} onChange={(v) => setSec('apiKey', v)} saved={isSavedSecret('apiKey')} onClear={() => clearSecret('apiKey')} />
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* SSH 隧道 */}
+        {supportsTunnel && (
+          <div className="rounded-lg border border-border bg-panel p-3">
+            <Toggle
+              checked={!!tunnel?.enabled}
+              onChange={(v) => set({ sshTunnel: v ? { enabled: true, host: '', port: 22, username: 'root', authType: 'password' } : { enabled: false, host: '', port: 22, username: 'root', authType: 'password' } })}
+              label={<span className="font-medium">通过 SSH 隧道连接（堡垒机 / 跳板）</span>}
+            />
+            {tunnel?.enabled && (
+              <div className="mt-3 space-y-3">
+                <div className="grid grid-cols-12 gap-3">
+                  <Field label="SSH 主机" className="col-span-6">
+                    <Input mono value={tunnel.host} onChange={(e) => set({ sshTunnel: { ...tunnel, host: e.target.value } })} />
+                  </Field>
+                  <Field label="端口" className="col-span-2">
+                    <Input mono type="number" value={tunnel.port} onChange={(e) => set({ sshTunnel: { ...tunnel, port: Number(e.target.value) || 22 } })} />
+                  </Field>
+                  <Field label="用户名" className="col-span-4">
+                    <Input mono value={tunnel.username} onChange={(e) => set({ sshTunnel: { ...tunnel, username: e.target.value } })} />
+                  </Field>
+                </div>
+                <div className="grid grid-cols-12 gap-3">
+                  <Field label="认证方式" className="col-span-4">
+                    <Select value={tunnel.authType} onChange={(e) => set({ sshTunnel: { ...tunnel, authType: e.target.value as 'password' | 'privateKey' } })}>
+                      <option value="password">密码</option>
+                      <option value="privateKey">私钥（本机路径）</option>
+                    </Select>
+                  </Field>
+                  {tunnel.authType === 'password' ? (
+                    <div className="col-span-8">
+                      <SecretInput label="SSH 密码" value={secrets['sshTunnel.password'] ?? ''} onChange={(v) => setSec('sshTunnel.password', v)} saved={isSavedSecret('sshTunnel.password')} onClear={() => clearSecret('sshTunnel.password')} />
+                    </div>
+                  ) : (
+                    <Field label="私钥路径" className="col-span-8">
+                      <Input mono value={tunnel.privateKeyPath ?? ''} onChange={(e) => set({ sshTunnel: { ...tunnel, privateKeyPath: e.target.value } })} placeholder="~/.ssh/id_rsa" />
+                    </Field>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 分组与备注 */}
+        <div className="grid grid-cols-12 gap-3">
+          <Field label="分组（可选）" className="col-span-5">
+            <Input value={group} onChange={(e) => setGroup(e.target.value)} placeholder="例如：生产环境 / 订单系统" />
+          </Field>
+          <Field label="备注（可选）" className="col-span-7">
+            <Input value={remark} onChange={(e) => setRemark(e.target.value)} placeholder="用途说明" />
+          </Field>
+        </div>
+        <Checkbox checked={favorite} onChange={setFavorite} label="收藏（置顶显示）" />
+
+        {/* 测试结果 */}
+        {(result || error) && (
+          <div
+            className={cn(
+              'rounded-lg border px-3 py-2.5 text-[12.5px]',
+              error || result?.ok === false ? 'border-destructive/35 bg-destructive/8 text-destructive' : 'border-emerald-500/35 bg-emerald-500/8 text-emerald-700 dark:text-emerald-400'
+            )}
+          >
+            {error ? (
+              <div className="flex items-start gap-2">
+                <XCircle size={15} className="mt-[1px] shrink-0" /> {error}
+              </div>
+            ) : result?.ok ? (
+              <div className="flex items-start gap-2">
+                <CheckCircle2 size={15} className="mt-[1px] shrink-0" />
+                <div>
+                  连接成功 · {result.message}
+                  {result.latencyMs !== undefined && <span className="ml-2 opacity-80">延迟 {result.latencyMs} ms</span>}
+                  {result.serverVersion && <div className="mt-1 font-mono text-[11.5px] opacity-80">{result.serverVersion}</div>}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-start gap-2">
+                  <XCircle size={15} className="mt-[1px] shrink-0" />
+                  <div className="min-w-0 flex-1 break-words">
+                    {result?.message}
+                    {result?.detail && <div className="mt-1 font-mono text-[11px] opacity-80">{result.detail}</div>}
+                  </div>
+                </div>
+                {result?.hostKey && (
+                  <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-amber-800 dark:text-amber-300">
+                    <div className="mb-1 flex items-center gap-1.5 font-medium">
+                      <ShieldCheck size={14} />
+                      {result.hostKey.reason === 'unknown' ? '首次连接：未知的 SSH 主机密钥指纹' : '警告：主机密钥指纹与已保存记录不一致！'}
+                    </div>
+                    <div className="font-mono text-[11.5px] break-all">
+                      {result.hostKey.host}:{result.hostKey.port}
+                      <br />
+                      指纹：{result.hostKey.fingerprint}
+                      {result.hostKey.previous && (
+                        <>
+                          <br />
+                          已保存：{result.hostKey.previous}
+                        </>
+                      )}
+                    </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      <Button size="xs" variant="primary" onClick={() => void trustHostKey()}>
+                        {result.hostKey.reason === 'unknown' ? '信任此指纹并继续' : '接受新指纹并继续'}
+                      </Button>
+                      <span className="text-[11px] opacity-80">请与服务器管理员核对该指纹后再信任</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {advancedOpen && (
+          <div className="rounded-md bg-muted/50 p-2 font-mono text-[11px] text-muted-foreground">secretKeys: {secretKeys.join(', ') || '(无)'} · removeSecrets: {removeSecrets.join(', ') || '(无)'}</div>
+        )}
+        <button className="text-[11px] text-muted-foreground hover:text-foreground" onClick={() => setAdvancedOpen((v) => !v)} type="button">
+          {advancedOpen ? '收起' : '查看凭据状态'}
+        </button>
+      </div>
+    </Modal>
+  )
+}

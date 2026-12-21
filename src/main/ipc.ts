@@ -1,0 +1,802 @@
+import { ipcMain, dialog, BrowserWindow, app } from 'electron'
+import { randomUUID } from 'crypto'
+import { readFileSync, writeFileSync } from 'fs'
+import { basename } from 'path'
+import type {
+  AiAgentExecRequest,
+  AiAgentStepRequest,
+  AiChatRequest,
+  ApiSendOptions,
+  AppSettings,
+  Connection,
+  ConnectionInput,
+  ConnectionTestResult,
+  EsDslRequest,
+  RemoteFileWriteRequest,
+  RowMutationRequest,
+  SqlExecuteRequest,
+  TableDataRequest,
+  TerminalCreateRequest,
+  WindowInitPayload,
+  WorkspaceTab
+} from '../shared/types'
+import type { AppContext } from './appContext'
+import { connectSshClient } from './services/ssh/sshClient'
+import { chatCompletionStream } from './services/ai/gateway'
+import { runAgentStep, execAgentTool } from './services/ai/agent'
+import { importPostmanCollection } from './services/api/postman'
+import { importOpenApi, generateOpenApi } from './services/api/openapi'
+import { exportPostmanCollection } from './services/api/postman'
+import { SSH_HOST_KEY_PREFIX } from './appContext'
+import { createAppWindow } from './windowManager'
+
+type Handler = (event: Electron.IpcMainInvokeEvent, ...args: never[]) => unknown
+
+export function registerIpc(ctx: AppContext): void {
+  const h = (channel: string, fn: Handler): void => {
+    ipcMain.handle(channel, async (event, ...args) => {
+      try {
+        const data = await fn(event, ...(args as never[]))
+        return { ok: true, data }
+      } catch (e) {
+        const err = e as Error & { code?: string }
+        return { ok: false, error: err?.message || String(e), code: err?.code }
+      }
+    })
+  }
+
+  // ---------------------------------- App ----------------------------------
+
+  h('app:info', () => ({
+    version: app.getVersion(),
+    platform: process.platform,
+    userData: app.getPath('userData'),
+    logFile: ctx.fileLog.getLogFilePath(),
+    usingSystemKeychain: ctx.secure.isUsingSystemKeychain()
+  }))
+  h('app:openPath', (_e, p: string) => {
+    void p
+    return true
+  })
+
+  // ------------------------------- Settings --------------------------------
+
+  h('settings:get', () => ctx.settings.get())
+  h('settings:update', (_e, patch: Partial<AppSettings>) => {
+    const saved = ctx.settings.update(patch)
+    // 多窗口：同步设置到其它窗口（主题、缩放、快捷键、SQL 模式等）
+    ctx.broadcast('settings:changed', saved)
+    return saved
+  })
+
+  // ----------------------------- Environments ------------------------------
+
+  h('environments:list', () => ctx.envs.list())
+  h('environments:create', (_e, input: { name: string; type: 'development' | 'testing' | 'staging' | 'production' | 'custom'; color?: string; isProduction?: boolean }) => {
+    const env = ctx.envs.create(input)
+    ctx.broadcast('environments:changed', null)
+    return env
+  })
+  h('environments:update', (_e, id: string, patch: Record<string, unknown>) => {
+    const env = ctx.envs.update(id, patch as never)
+    ctx.broadcast('environments:changed', null)
+    return env
+  })
+  h('environments:remove', (_e, id: string) => {
+    const r = ctx.envs.remove(id)
+    ctx.broadcast('environments:changed', null)
+    return r
+  })
+
+  // ------------------------------ Connections ------------------------------
+
+  h('connections:list', () => ctx.conns.list())
+  h('connections:get', (_e, id: string) => ctx.conns.get(id) ?? null)
+
+  const cleanupConnection = async (id: string): Promise<void> => {
+    await ctx.dbService.invalidate(id)
+    if (ctx.ssh.isConnected(id)) ctx.ssh.disconnect(id)
+    await ctx.redis.invalidate(id)
+    await ctx.es.invalidate(id)
+  }
+
+  h('connections:create', async (_e, input: ConnectionInput) => {
+    const conn = ctx.conns.create(input)
+    ctx.opLog.log({ module: 'connections', connectionId: conn.id, connectionName: conn.name, action: '新建连接', target: `${conn.kind} · ${conn.name}`, result: 'success', userConfirmed: true })
+    ctx.broadcast('connections:changed', null)
+    return conn
+  })
+  h('connections:update', async (_e, input: ConnectionInput & { id: string }) => {
+    await cleanupConnection(input.id)
+    const conn = ctx.conns.update(input)
+    ctx.opLog.log({ module: 'connections', connectionId: conn.id, connectionName: conn.name, action: '编辑连接', target: `${conn.kind} · ${conn.name}`, result: 'success', userConfirmed: true })
+    ctx.broadcast('connections:changed', null)
+    return conn
+  })
+  h('connections:remove', async (_e, id: string) => {
+    const conn = ctx.conns.get(id)
+    await cleanupConnection(id)
+    ctx.conns.remove(id)
+    if (conn) ctx.opLog.log({ module: 'connections', connectionId: id, connectionName: conn.name, action: '删除连接', target: conn.name, result: 'success', userConfirmed: true })
+    ctx.broadcast('connections:changed', null)
+    return true
+  })
+  h('connections:duplicate', (_e, id: string) => {
+    const dup = ctx.conns.duplicate(id)
+    ctx.broadcast('connections:changed', null)
+    return dup
+  })
+  h('connections:setFavorite', (_e, id: string, fav: boolean) => {
+    ctx.conns.setFavorite(id, fav)
+    ctx.broadcast('connections:changed', null)
+    return true
+  })
+  h('connections:disconnect', async (_e, id: string) => {
+    await cleanupConnection(id)
+    return true
+  })
+
+  h('connections:test', async (_e, input: ConnectionInput & { id?: string }): Promise<ConnectionTestResult> => {
+    let secrets: Record<string, string> = {}
+    for (const [k, v] of Object.entries(input.secrets ?? {})) {
+      if (v !== undefined && v !== null && String(v) !== '') secrets[k] = String(v)
+    }
+    if (input.id) {
+      const existing = ctx.conns.getWithSecrets(input.id)
+      if (existing) secrets = { ...existing.secrets, ...secrets }
+    }
+    const conn: Connection = {
+      id: input.id || 'test',
+      kind: input.kind,
+      name: input.name || 'test',
+      group: input.group ?? '',
+      environmentId: input.environmentId ?? null,
+      favorite: false,
+      remark: input.remark ?? '',
+      config: input.config,
+      secretKeys: Object.keys(secrets),
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    }
+    if (input.kind === 'ssh') {
+      const start = performance.now()
+      try {
+        const endpoint = ctx.ssh.buildEndpoint(conn, secrets)
+        let jump
+        if (conn.config.jumpHost?.host) {
+          jump = {
+            host: conn.config.jumpHost.host,
+            port: conn.config.jumpHost.port || 22,
+            username: conn.config.jumpHost.username || 'root',
+            authType: conn.config.jumpHost.authType || 'password',
+            password: secrets['jumpHost.password'],
+            passphrase: secrets['jumpHost.passphrase'],
+            privateKeyPem: secrets['jumpHost.privateKeyPem'],
+            privateKeyPath: conn.config.jumpHost.privateKeyPath,
+            timeoutMs: conn.config.timeoutMs ?? 15000
+          }
+        }
+        const { client, jumpClient } = await connectSshClient(endpoint, ctx.settings.getKnownHosts(), jump)
+        client.end()
+        jumpClient?.end()
+        return { ok: true, message: 'SSH 连接成功', latencyMs: Math.round(performance.now() - start) }
+      } catch (e) {
+        const err = e as Error & { reason?: string; host?: string; port?: number; fingerprint?: string; previous?: string }
+        if (err.name === 'SshHostKeyError') {
+          return { ok: false, message: err.message, hostKey: { host: err.host ?? '', port: err.port ?? 22, fingerprint: err.fingerprint ?? '', reason: (err.reason as 'unknown' | 'mismatch') ?? 'unknown', previous: err.previous } }
+        }
+        return { ok: false, message: err.message || String(e) }
+      }
+    }
+    if (input.kind === 'redis') return ctx.redis.testConnection(conn, secrets)
+    if (input.kind === 'elasticsearch') return ctx.es.testConnection(conn, secrets)
+    return ctx.dbService.testConnection(input.kind, input.config, secrets)
+  })
+
+  h('connections:trustHost', (_e, hostKey: string, fingerprint: string) => {
+    ctx.settings.trustHost(hostKey, fingerprint)
+    ctx.opLog.log({ module: 'ssh', action: '信任主机指纹', target: hostKey, result: 'success', detail: fingerprint, userConfirmed: true })
+    return true
+  })
+  h('connections:removeKnownHost', (_e, hostKey: string) => {
+    ctx.settings.removeKnownHost(hostKey)
+    return true
+  })
+  h('connections:knownHosts', () => ctx.settings.getKnownHosts())
+  h('connections:export', (_e, includeSecrets: boolean) => ctx.backups.exportConnectionsJSON(includeSecrets))
+  h('connections:import', (_e, jsonText: string) => {
+    let parsed: { connections?: unknown[] }
+    try {
+      parsed = JSON.parse(jsonText)
+    } catch (e) {
+      throw new Error('导入内容不是合法的 JSON：' + (e as Error).message)
+    }
+    const list = Array.isArray(parsed.connections) ? parsed.connections : Array.isArray(parsed) ? parsed : []
+    const count = ctx.conns.importAll(list as never)
+    ctx.opLog.log({ module: 'connections', action: '导入连接', target: `${count} 个连接`, result: 'success', userConfirmed: true })
+    ctx.broadcast('connections:changed', null)
+    ctx.broadcast('environments:changed', null)
+    return count
+  })
+
+  // ------------------------------- Database --------------------------------
+
+  h('db:listDatabases', async (_e, connectionId: string) => (await ctx.dbService.getAdapter(connectionId)).listDatabases())
+  h('db:listObjects', async (_e, connectionId: string, database?: string) => (await ctx.dbService.getAdapter(connectionId)).listObjects(database))
+  h('db:tableStructure', async (_e, connectionId: string, database: string | undefined, table: string) => ctx.dbService.getTableStructure(connectionId, database, table))
+  h('db:tableDdl', async (_e, connectionId: string, database: string | undefined, table: string) => (await ctx.dbService.getAdapter(connectionId)).getTableDdl(database, table))
+  h('db:tableData', async (_e, req: TableDataRequest) => {
+    const adapter = await ctx.dbService.getAdapter(req.connectionId)
+    return adapter.getTableData({ ...req, connectionId: undefined } as Omit<TableDataRequest, 'connectionId'>)
+  })
+  h('db:insertRow', async (_e, req: RowMutationRequest) => (await ctx.dbService.getAdapter(req.connectionId)).insertRow(req))
+  h('db:updateRow', async (_e, req: RowMutationRequest) => (await ctx.dbService.getAdapter(req.connectionId)).updateRow(req))
+  h('db:deleteRow', async (_e, req: RowMutationRequest) => (await ctx.dbService.getAdapter(req.connectionId)).deleteRow(req))
+  h('db:execute', async (_e, req: SqlExecuteRequest) => ctx.dbService.execute(req))
+  h('db:explain', async (_e, connectionId: string, sql: string) => ctx.dbService.explain(connectionId, sql))
+  h('db:disconnect', async (_e, connectionId: string) => {
+    await ctx.dbService.invalidate(connectionId)
+    return true
+  })
+  h('db:schemaContext', async (_e, connectionId: string, database?: string, question?: string) => ctx.dbService.buildSchemaContext(connectionId, database, 40, question))
+  h('db:semanticGet', (_e, connectionId: string, database?: string) => ctx.dbService.getSemanticModel(connectionId, database))
+  h('db:semanticLoad', (_e, connectionId: string, database?: string) => ctx.dbService.loadSemanticEditorModel(connectionId, database))
+  h('db:semanticSave', (_e, model: import('../shared/types').SemanticModel) => ctx.dbService.saveSemanticModel(model))
+  h('db:sqlHistory', (_e, connectionId?: string, limit?: number) => ctx.history.listSqlHistory(connectionId, limit ?? 200))
+  h('db:clearSqlHistory', (_e, connectionId?: string) => {
+    ctx.history.clearSqlHistory(connectionId)
+    return true
+  })
+  h('db:commandHistory', (_e, scope: 'redis' | 'terminal' | 'es', connectionId?: string | null, limit?: number) => ctx.history.listCommandHistory(scope, connectionId, limit ?? 200))
+  h('db:clearCommandHistory', (_e, scope: string, connectionId?: string | null) => {
+    ctx.history.clearCommandHistory(scope, connectionId)
+    return true
+  })
+  h('db:esHistory', (_e, connectionId?: string | null) => ctx.history.listEsHistory(connectionId))
+  h('db:apiHistory', (_e, limit?: number) => ctx.history.listApiHistory(limit ?? 100))
+  h('db:clearApiHistory', () => {
+    ctx.history.clearApiHistory()
+    return true
+  })
+
+  // ---------------------------------- SSH ----------------------------------
+
+  h('ssh:connect', async (_e, connectionId: string) => {
+    const cws = ctx.conns.getWithSecrets(connectionId)
+    if (!cws) throw new Error('连接不存在')
+    const session = await ctx.ssh.connect(cws.connection, cws.secrets)
+    ctx.opLog.log({ module: 'ssh', connectionId, connectionName: cws.connection.name, environment: ctx.envs.get(cws.connection.environmentId)?.name ?? null, action: 'SSH 连接', target: `${session.host}:${session.port}`, result: 'success', userConfirmed: true })
+    return { connectionId, host: session.host, port: session.port, username: session.username, connectedAt: session.connectedAt }
+  })
+  h('ssh:disconnect', (_e, connectionId: string) => {
+    ctx.ssh.disconnect(connectionId)
+    return true
+  })
+  h('ssh:status', (_e, connectionId: string) => ({ connected: ctx.ssh.isConnected(connectionId) }))
+  h('ssh:exec', async (_e, connectionId: string, command: string, confirmed: boolean, aiGenerated: boolean) => {
+    const cws = ctx.conns.getWithSecrets(connectionId)
+    if (!cws) throw new Error('连接不存在')
+    const result = await ctx.ssh.exec(cws.connection, cws.secrets, command)
+    ctx.opLog.log({ module: 'ssh', connectionId, connectionName: cws.connection.name, environment: ctx.envs.get(cws.connection.environmentId)?.name ?? null, action: '执行 SSH 命令', target: command.slice(0, 120), result: result.code === 0 ? 'success' : 'failure', detail: result.stdout.slice(0, 400), aiGenerated, userConfirmed: confirmed })
+    return result
+  })
+
+  // -------------------------------- Terminal -------------------------------
+
+  h('terminal:create', async (_e, req: TerminalCreateRequest) => {
+    if (req.kind === 'ssh') {
+      if (!req.connectionId) throw new Error('缺少 SSH 连接')
+      const cws = ctx.conns.getWithSecrets(req.connectionId)
+      if (!cws) throw new Error('连接不存在')
+      await ctx.ssh.openShell(req, cws.connection, cws.secrets)
+    } else {
+      ctx.localShell.create(req)
+    }
+    return true
+  })
+  h('terminal:write', (_e, termId: string, data: string) => {
+    ctx.terminalRouter.write(termId, data)
+    return true
+  })
+  h('terminal:resize', (_e, termId: string, cols: number, rows: number) => {
+    ctx.terminalRouter.resize(termId, cols, rows)
+    return true
+  })
+  h('terminal:close', (_e, termId: string) => {
+    ctx.terminalRouter.close(termId)
+    return true
+  })
+
+  // ---------------------------------- SFTP ---------------------------------
+
+  h('sftp:list', async (_e, connectionId: string, path: string) => {
+    const cws = ctx.requireSsh(connectionId)
+    return ctx.sftp.list(cws.connection, cws.secrets, path)
+  })
+  h('sftp:stat', async (_e, connectionId: string, path: string) => {
+    const cws = ctx.requireSsh(connectionId)
+    return ctx.sftp.stat(cws.connection, cws.secrets, path)
+  })
+  h('sftp:mkdir', async (_e, connectionId: string, path: string) => {
+    const cws = ctx.requireSsh(connectionId)
+    await ctx.sftp.mkdir(cws.connection, cws.secrets, path)
+    return true
+  })
+  h('sftp:rename', async (_e, connectionId: string, oldPath: string, newPath: string) => {
+    const cws = ctx.requireSsh(connectionId)
+    await ctx.sftp.rename(cws.connection, cws.secrets, oldPath, newPath)
+    return true
+  })
+  h('sftp:delete', async (_e, connectionId: string, path: string, recursive = true) => {
+    const cws = ctx.requireSsh(connectionId)
+    await ctx.sftp.delete(cws.connection, cws.secrets, path, recursive)
+    ctx.opLog.log({ module: 'sftp', connectionId, connectionName: cws.connection.name, action: '删除远程文件', target: path, result: 'success', userConfirmed: true })
+    return true
+  })
+  h('sftp:readFile', async (_e, connectionId: string, path: string, offset?: number, length?: number) => {
+    const cws = ctx.requireSsh(connectionId)
+    return ctx.sftp.readFileChunk(cws.connection, cws.secrets, path, offset ?? 0, length ?? 256 * 1024)
+  })
+  h('sftp:writeFile', async (_e, req: RemoteFileWriteRequest) => {
+    const cws = ctx.requireSsh(req.connectionId)
+    const res = await ctx.sftp.writeFile(cws.connection, cws.secrets, req)
+    ctx.opLog.log({ module: 'sftp', connectionId: req.connectionId, connectionName: cws.connection.name, action: '保存远程文件', target: req.path, result: 'success', userConfirmed: true })
+    return res
+  })
+  h('sftp:readLocal', async (_e, path: string, offset?: number, length?: number) => ctx.sftp.readLocalText(path, offset ?? 0, length ?? 256 * 1024))
+  h('sftp:writeLocal', async (_e, path: string, content: string) => {
+    writeFileSync(path, content, 'utf8')
+    return true
+  })
+  h('sftp:localStat', async (_e, path: string) => ctx.sftp.localStat(path))
+  h('sftp:localList', async (_e, path: string) => ctx.sftp.listLocal(path))
+  h('app:home', () => require('os').homedir())
+  h('sftp:search', async (_e, connectionId: string, rootPath: string, keyword: string) => {
+    const cws = ctx.requireSsh(connectionId)
+    return ctx.sftp.search(cws.connection, cws.secrets, rootPath, keyword)
+  })
+  h('sftp:upload', async (_e, connectionId: string, localPath: string, remotePath: string, transferId: string) => {
+    const cws = ctx.requireSsh(connectionId)
+    await ctx.sftp.upload(cws.connection, cws.secrets, localPath, remotePath, transferId)
+    return true
+  })
+  h('sftp:download', async (_e, connectionId: string, remotePath: string, localPath: string, transferId: string) => {
+    const cws = ctx.requireSsh(connectionId)
+    await ctx.sftp.download(cws.connection, cws.secrets, remotePath, localPath, transferId)
+    return true
+  })
+  h('sftp:cancelTransfer', (_e, transferId: string) => {
+    ctx.sftp.cancelTransfer(transferId)
+    return true
+  })
+
+  // --------------------------------- Dialog --------------------------------
+
+  h('dialog:pickFile', async (_e, opts?: { filters?: { name: string; extensions: string[] }[]; title?: string }) => {
+    const win = BrowserWindow.getFocusedWindow() ?? ctx.getWindow()
+    const res = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: opts?.filters, title: opts?.title })
+    return res.canceled ? null : res.filePaths[0] ?? null
+  })
+  h('dialog:pickFiles', async (_e, opts?: { filters?: { name: string; extensions: string[] }[]; title?: string }) => {
+    const win = BrowserWindow.getFocusedWindow() ?? ctx.getWindow()
+    const res = await dialog.showOpenDialog(win!, { properties: ['openFile', 'multiSelections'], filters: opts?.filters, title: opts?.title })
+    return res.canceled ? [] : res.filePaths
+  })
+  h('dialog:pickDirectory', async (_e, title?: string) => {
+    const win = BrowserWindow.getFocusedWindow() ?? ctx.getWindow()
+    const res = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], title })
+    return res.canceled ? null : res.filePaths[0] ?? null
+  })
+  h('dialog:pickSavePath', async (_e, defaultName: string, filters?: { name: string; extensions: string[] }[]) => {
+    const win = BrowserWindow.getFocusedWindow() ?? ctx.getWindow()
+    const res = await dialog.showSaveDialog(win!, { defaultPath: defaultName, filters })
+    return res.canceled ? null : res.filePath ?? null
+  })
+  h('file:readText', (_e, path: string) => readFileSync(path, 'utf8'))
+  h('file:writeText', (_e, path: string, content: string) => {
+    writeFileSync(path, content, 'utf8')
+    return true
+  })
+
+  // ---------------------------------- Redis --------------------------------
+
+  h('redis:scan', async (_e, connectionId: string, opts: { pattern?: string; cursor?: string; count?: number; type?: string }) => ctx.redis.scan(connectionId, opts))
+  h('redis:keyspace', async (_e, connectionId: string) => ctx.redis.keyspace(connectionId))
+  h('redis:dbsize', async (_e, connectionId: string) => ctx.redis.dbsize(connectionId))
+  h('redis:getKey', async (_e, connectionId: string, key: string) => ctx.redis.getKey(connectionId, key))
+  h('redis:setString', async (_e, connectionId: string, key: string, value: string, ttl?: number) => {
+    await ctx.redis.setString(connectionId, key, value, ttl)
+    return true
+  })
+  h('redis:setTtl', async (_e, connectionId: string, key: string, ttl: number) => {
+    await ctx.redis.setTtl(connectionId, key, ttl)
+    return true
+  })
+  h('redis:deleteKey', async (_e, connectionId: string, key: string) => {
+    const n = await ctx.redis.deleteKey(connectionId, key)
+    const conn = ctx.conns.get(connectionId)
+    ctx.opLog.log({ module: 'redis', connectionId, connectionName: conn?.name ?? null, action: '删除 Key', target: key, result: 'success', userConfirmed: true })
+    return n
+  })
+  h('redis:renameKey', async (_e, connectionId: string, key: string, newKey: string) => {
+    await ctx.redis.renameKey(connectionId, key, newKey)
+    return true
+  })
+  h('redis:hashSet', async (_e, connectionId: string, key: string, field: string, value: string) => {
+    await ctx.redis.hashSet(connectionId, key, field, value)
+    return true
+  })
+  h('redis:hashDel', async (_e, connectionId: string, key: string, field: string) => {
+    await ctx.redis.hashDel(connectionId, key, field)
+    return true
+  })
+  h('redis:listPush', async (_e, connectionId: string, key: string, value: string, side: 'left' | 'right') => {
+    await ctx.redis.listPush(connectionId, key, value, side)
+    return true
+  })
+  h('redis:listSet', async (_e, connectionId: string, key: string, index: number, value: string) => {
+    await ctx.redis.listSet(connectionId, key, index, value)
+    return true
+  })
+  h('redis:listRemove', async (_e, connectionId: string, key: string, index: number) => {
+    await ctx.redis.listRemove(connectionId, key, index)
+    return true
+  })
+  h('redis:setAdd', async (_e, connectionId: string, key: string, member: string) => {
+    await ctx.redis.setAdd(connectionId, key, member)
+    return true
+  })
+  h('redis:setRemove', async (_e, connectionId: string, key: string, member: string) => {
+    await ctx.redis.setRemove(connectionId, key, member)
+    return true
+  })
+  h('redis:zsetAdd', async (_e, connectionId: string, key: string, member: string, score: number) => {
+    await ctx.redis.zsetAdd(connectionId, key, member, score)
+    return true
+  })
+  h('redis:zsetRemove', async (_e, connectionId: string, key: string, member: string) => {
+    await ctx.redis.zsetRemove(connectionId, key, member)
+    return true
+  })
+  h('redis:streamAdd', async (_e, connectionId: string, key: string, fields: Record<string, string>) => ctx.redis.streamAdd(connectionId, key, fields))
+  h('redis:streamDel', async (_e, connectionId: string, key: string, id: string) => {
+    await ctx.redis.streamDel(connectionId, key, id)
+    return true
+  })
+  h('redis:createKey', async (_e, connectionId: string, key: string, type: string, value: unknown) => {
+    await ctx.redis.createKey(connectionId, key, type, value)
+    return true
+  })
+  h('redis:executeCommand', async (_e, connectionId: string, command: string, confirmed: boolean, aiGenerated = false) => ctx.redis.executeCommand(connectionId, command, confirmed, aiGenerated))
+  h('redis:executeScript', async (_e, connectionId: string, script: string, keys: string[], args: string[], confirmed: boolean, aiGenerated = false) => ctx.redis.executeScript(connectionId, script, keys, args, confirmed, aiGenerated))
+  h('redis:disconnect', async (_e, connectionId: string) => {
+    await ctx.redis.invalidate(connectionId)
+    return true
+  })
+
+  // ----------------------------- Elasticsearch -----------------------------
+
+  h('es:clusterInfo', async (_e, connectionId: string) => ctx.es.clusterInfo(connectionId))
+  h('es:listIndices', async (_e, connectionId: string, pattern?: string) => ctx.es.listIndices(connectionId, pattern))
+  h('es:createIndex', async (_e, connectionId: string, name: string, body?: Record<string, unknown>) => {
+    await ctx.es.createIndex(connectionId, name, body)
+    return true
+  })
+  h('es:deleteIndex', async (_e, connectionId: string, name: string) => {
+    await ctx.es.deleteIndex(connectionId, name)
+    return true
+  })
+  h('es:indexDetail', async (_e, connectionId: string, name: string) => ctx.es.getIndexDetail(connectionId, name))
+  h('es:searchDocs', async (_e, connectionId: string, index: string, dsl: Record<string, unknown>, page: number, pageSize: number) => ctx.es.searchDocs(connectionId, index, dsl, page, pageSize))
+  h('es:executeDsl', async (_e, req: EsDslRequest) => ctx.es.executeDsl(req))
+  h('es:getDoc', async (_e, connectionId: string, index: string, id: string) => ctx.es.getDoc(connectionId, index, id))
+  h('es:indexDoc', async (_e, connectionId: string, index: string, doc: Record<string, unknown>, id?: string) => ctx.es.indexDoc(connectionId, index, doc, id))
+  h('es:deleteDoc', async (_e, connectionId: string, index: string, id: string) => {
+    await ctx.es.deleteDoc(connectionId, index, id)
+    return true
+  })
+  h('es:disconnect', async (_e, connectionId: string) => {
+    await ctx.es.invalidate(connectionId)
+    return true
+  })
+
+  // ------------------------------- API Client ------------------------------
+
+  h('api:listCollections', () => ctx.apiStore.listCollections())
+  h('api:createCollection', (_e, input: { name: string; description?: string }) => ctx.apiStore.createCollection(input))
+  h('api:updateCollection', (_e, id: string, patch: Record<string, unknown>) => ctx.apiStore.updateCollection(id, patch as never))
+  h('api:deleteCollection', (_e, id: string) => {
+    ctx.apiStore.deleteCollection(id)
+    return true
+  })
+  h('api:listItems', (_e, collectionId?: string) => ctx.apiStore.listItems(collectionId))
+  h('api:getItem', (_e, id: string) => ctx.apiStore.getItem(id) ?? null)
+  h('api:createItem', (_e, input: Parameters<AppContext['apiStore']['createItem']>[0]) => ctx.apiStore.createItem(input))
+  h('api:updateItem', (_e, id: string, patch: Record<string, unknown>) => ctx.apiStore.updateItem(id, patch as never))
+  h('api:deleteItem', (_e, id: string) => {
+    ctx.apiStore.deleteItem(id)
+    return true
+  })
+  h('api:duplicateItem', (_e, id: string, parentId?: string | null) => ctx.apiStore.duplicateItem(id, parentId))
+  h('api:moveItem', (_e, id: string, parentId: string | null, collectionId?: string) => ctx.apiStore.moveItem(id, parentId, collectionId))
+  h('api:listEnvironments', () => ctx.apiStore.listApiEnvironments())
+  h('api:createEnvironment', (_e, input: { name: string; vars?: unknown[]; isProduction?: boolean }) => ctx.apiStore.createApiEnvironment(input as never))
+  h('api:updateEnvironment', (_e, id: string, patch: Record<string, unknown>) => ctx.apiStore.updateApiEnvironment(id, patch as never))
+  h('api:deleteEnvironment', (_e, id: string) => {
+    ctx.apiStore.deleteApiEnvironment(id)
+    return true
+  })
+  h('api:getActiveEnv', () => ctx.settings.getSettingRaw<string | null>('api.activeEnvId', null))
+  h('api:setActiveEnv', (_e, id: string | null) => {
+    ctx.settings.setSettingRaw('api.activeEnvId', id)
+    return id
+  })
+  h('api:send', async (_e, opts: ApiSendOptions) => ctx.http.send(opts))
+  h('api:importPostman', (_e, text: string, targetCollectionId?: string) => {
+    const imported = importPostmanCollection(text)
+    const collection = targetCollectionId ? ctx.apiStore.getCollection(targetCollectionId) : ctx.apiStore.createCollection({ name: imported.name, description: imported.description, variables: imported.variables, auth: imported.auth })
+    if (!collection) throw new Error('目标集合不存在')
+    const insertNodes = (nodes: typeof imported.nodes, parentId: string | null): void => {
+      for (const n of nodes) {
+        const item = ctx.apiStore.createItem({ collectionId: collection.id, parentId, type: n.type, name: n.name, data: n.data as never })
+        if (n.children) insertNodes(n.children, item.id)
+      }
+    }
+    insertNodes(imported.nodes, null)
+    const warnings: string[] = []
+    const walk = (nodes: typeof imported.nodes): void => {
+      for (const n of nodes) {
+        if (n.type === 'request') {
+          const d = n.data as { scripts?: { test?: string; preRequest?: string } }
+          if (d.scripts?.test || d.scripts?.preRequest) warnings.push(`「${n.name}」包含脚本，已保留（沙箱内执行，不支持 Postman 的 require 模块）`)
+        }
+        if (n.children) walk(n.children)
+      }
+    }
+    walk(imported.nodes)
+    ctx.opLog.log({ module: 'api', action: '导入 Postman Collection', target: imported.name, result: 'success', userConfirmed: true })
+    return { collectionId: collection.id, name: imported.name, warnings }
+  })
+  h('api:exportPostman', (_e, collectionId: string) => {
+    const c = ctx.apiStore.getCollection(collectionId)
+    if (!c) throw new Error('集合不存在')
+    return JSON.stringify(exportPostmanCollection(c, ctx.apiStore.listItems(collectionId)), null, 2)
+  })
+  h('api:importOpenApi', (_e, text: string) => {
+    const imported = importOpenApi(text)
+    const collection = ctx.apiStore.createCollection({ name: imported.name, description: imported.description, variables: imported.variables, auth: imported.auth })
+    const insertNodes = (nodes: typeof imported.nodes, parentId: string | null): number => {
+      let count = 0
+      for (const n of nodes) {
+        const item = ctx.apiStore.createItem({ collectionId: collection.id, parentId, type: n.type, name: n.name, data: n.data as never })
+        if (n.type === 'request') count++
+        if (n.children) count += insertNodes(n.children, item.id)
+      }
+      return count
+    }
+    const requestCount = insertNodes(imported.nodes, null)
+    ctx.opLog.log({ module: 'api', action: '导入 OpenAPI 文档', target: imported.name, result: 'success', userConfirmed: true })
+    return { collectionId: collection.id, name: imported.name, requestCount }
+  })
+  h('api:generateOpenApi', (_e, collectionId: string) => {
+    const c = ctx.apiStore.getCollection(collectionId)
+    if (!c) throw new Error('集合不存在')
+    const vars = c.variables ?? []
+    const baseUrl = vars.find((v) => v.key === 'base_url')?.value || 'http://localhost:8080'
+    return JSON.stringify(generateOpenApi(c, ctx.apiStore.listItems(collectionId), baseUrl), null, 2)
+  })
+  h('api:history', (_e, limit?: number) => ctx.history.listApiHistory(limit ?? 100))
+  h('api:clearHistory', () => {
+    ctx.history.clearApiHistory()
+    return true
+  })
+
+  // ----------------------------------- AI ----------------------------------
+
+  h('ai:listProviders', () => ctx.providers.list())
+  h('ai:createProvider', (_e, input: Parameters<AppContext['providers']['create']>[0]) => ctx.providers.create(input))
+  h('ai:updateProvider', (_e, input: Parameters<AppContext['providers']['update']>[0]) => ctx.providers.update(input))
+  h('ai:removeProvider', (_e, id: string) => {
+    ctx.providers.remove(id)
+    return true
+  })
+  h('ai:testProvider', async (_e, input: Parameters<AppContext['providers']['create']>[0] & { id?: string }) => {
+    const { testProvider } = await import('./services/ai/gateway')
+    let apiKey = input.apiKey ?? ''
+    if (!apiKey && input.id) apiKey = ctx.providers.getWithKey(input.id)?.apiKey ?? ''
+    return testProvider({ id: input.id || 'test', name: input.name, type: input.type, baseUrl: input.baseUrl, model: input.model, temperature: input.temperature ?? 0.2, maxTokens: input.maxTokens ?? 4096, timeoutMs: input.timeoutMs ?? 30000, secretKeys: [], createdAt: 0, updatedAt: 0 }, apiKey)
+  })
+  h('ai:chat', async (event, req: AiChatRequest) => {
+    const requestId = req.requestId || randomUUID()
+    const sender = event.sender
+    void (async () => {
+      try {
+        const { provider: resolved, messages } = ctx.ai.buildMessages(req)
+        const provider = resolved.provider
+        const apiKey = resolved.apiKey
+        const start = performance.now()
+        await chatCompletionStream(
+          provider,
+          apiKey,
+          messages,
+          { temperature: provider.temperature, maxTokens: provider.maxTokens, timeoutMs: Math.max(provider.timeoutMs, 120000) },
+          (delta) => {
+            if (!sender.isDestroyed()) sender.send('ai:stream', { requestId, type: 'delta', delta })
+          }
+        )
+        if (!sender.isDestroyed()) sender.send('ai:stream', { requestId, type: 'done', durationMs: Math.round(performance.now() - start) })
+      } catch (e) {
+        if (!sender.isDestroyed()) sender.send('ai:stream', { requestId, type: 'error', error: (e as Error).message || String(e) })
+      }
+    })()
+    return { requestId }
+  })
+  h('ai:skill', async (_e, req: AiChatRequest) => ctx.ai.runSkill(req))
+  h('ai:agentStep', async (_e, req: AiAgentStepRequest) => runAgentStep(ctx, req))
+  h('ai:agentExec', async (_e, req: AiAgentExecRequest) => execAgentTool(ctx, req))
+  h('ai:invokeTool', async (_e, payload: { tool: string; args: Record<string, unknown>; confirmed?: boolean; environmentId?: string | null }) => {
+    const env = ctx.envs.get(payload.environmentId ?? null)
+    const isProduction = !!env?.isProduction
+    const decision = ctx.permissions.checkAiTool(payload.tool, payload.args, { isProduction, confirmed: !!payload.confirmed })
+    if (!decision.allowed) return { allowed: false, requiresConfirm: decision.requiresConfirm, reason: decision.reason }
+    const a = payload.args
+    let result: unknown = null
+    switch (payload.tool) {
+      case 'db.query':
+        result = await ctx.dbService.queryReadOnly(String(a.connectionId), String(a.sql))
+        break
+      case 'db.executeSql':
+        result = await ctx.dbService.execute({ connectionId: String(a.connectionId), sql: String(a.sql), confirmed: true, aiGenerated: true })
+        break
+      case 'shell.execute': {
+        const cws = ctx.conns.getWithSecrets(String(a.connectionId))
+        if (!cws) throw new Error('连接不存在')
+        result = await ctx.ssh.exec(cws.connection, cws.secrets, String(a.command))
+        break
+      }
+      case 'redis.command':
+        result = await ctx.redis.executeCommand(String(a.connectionId), String(a.command), true, true)
+        break
+      case 'es.request':
+        result = await ctx.es.rawRequest(String(a.connectionId), String(a.method), String(a.path), a.body)
+        break
+      case 'http.send': {
+        const res = await fetch(String(a.url), { method: String(a.method || 'GET'), headers: (a.headers as Record<string, string>) || undefined, body: a.body ? String(a.body) : undefined })
+        result = { status: res.status, body: (await res.text()).slice(0, 20000) }
+        break
+      }
+      case 'file.read': {
+        if (a.connectionId) {
+          const cws = ctx.requireSsh(String(a.connectionId))
+          result = await ctx.sftp.readFileChunk(cws.connection, cws.secrets, String(a.path), Number(a.offset ?? 0), Number(a.length ?? 65536))
+        } else {
+          result = await ctx.sftp.readLocalText(String(a.path), 0, Number(a.length ?? 65536))
+        }
+        break
+      }
+      default:
+        throw new Error(`未实现的工具：${payload.tool}`)
+    }
+    return { allowed: true, result }
+  })
+
+  // --------------------------------- Logs ----------------------------------
+
+  h('logs:list', (_e, query: Parameters<AppContext['opLog']['list']>[0]) => ctx.opLog.list(query))
+  h('logs:count', () => ctx.opLog.count())
+  h('logs:export', (_e, format: 'json' | 'csv', query: Parameters<AppContext['opLog']['list']>[0]) => (format === 'csv' ? ctx.opLog.exportCSV(query) : ctx.opLog.exportJSON(query)))
+
+  // --------------------------------- Backup --------------------------------
+
+  h('backup:exportAll', (_e, includeSecrets: boolean) => JSON.stringify(ctx.backups.exportAll(includeSecrets), null, 2))
+  h('backup:restoreText', (_e, text: string, opts: { connections?: boolean; environments?: boolean; aiProviders?: boolean; api?: boolean; settings?: boolean }) => {
+    let payload
+    try {
+      payload = JSON.parse(text)
+    } catch (e) {
+      throw new Error('备份内容不是合法的 JSON：' + (e as Error).message)
+    }
+    const res = ctx.backups.restorePayload(payload, opts)
+    ctx.broadcast('settings:changed', ctx.settings.get())
+    ctx.broadcast('connections:changed', null)
+    ctx.broadcast('environments:changed', null)
+    ctx.opLog.log({ module: 'settings', action: '恢复配置备份', target: 'backup', result: 'success', detail: JSON.stringify(res), userConfirmed: true })
+    return res
+  })
+  h('backup:exportToFile', async (_e, kind: 'all' | 'connections' | 'collections' | 'envvars' | 'layout', includeSecrets: boolean) => {
+    const win = BrowserWindow.getFocusedWindow() ?? ctx.getWindow()
+    const date = new Date().toISOString().slice(0, 10)
+    const names: Record<string, string> = {
+      all: `workbench-backup-${date}.json`,
+      connections: `workbench-connections-${date}.json`,
+      collections: `workbench-api-collections-${date}.json`,
+      envvars: `workbench-env-vars-${date}.json`,
+      layout: `workbench-layout-${date}.json`
+    }
+    const res = await dialog.showSaveDialog(win!, { defaultPath: names[kind], filters: [{ name: 'JSON', extensions: ['json'] }] })
+    if (res.canceled || !res.filePath) return null
+    let size = 0
+    if (kind === 'all') size = ctx.backups.exportToFile(res.filePath, includeSecrets)
+    else if (kind === 'connections') size = ctx.backups.exportConnectionsToFile(res.filePath, includeSecrets)
+    else if (kind === 'collections') size = ctx.backups.exportCollectionsToFile(res.filePath)
+    else if (kind === 'envvars') size = ctx.backups.exportEnvVarsToFile(res.filePath)
+    else if (kind === 'layout') size = ctx.backups.exportLayoutToFile(res.filePath)
+    ctx.opLog.log({ module: 'settings', action: '导出备份', target: basename(res.filePath), result: 'success', userConfirmed: true })
+    return { path: res.filePath, size }
+  })
+  h('backup:restoreFromFile', async (_e, opts: { connections?: boolean; environments?: boolean; aiProviders?: boolean; api?: boolean; settings?: boolean }) => {
+    const win = BrowserWindow.getFocusedWindow() ?? ctx.getWindow()
+    const res = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] })
+    if (res.canceled || !res.filePaths[0]) return null
+    const result = ctx.backups.restoreFromFile(res.filePaths[0], opts)
+    ctx.broadcast('settings:changed', ctx.settings.get())
+    ctx.broadcast('connections:changed', null)
+    ctx.broadcast('environments:changed', null)
+    ctx.opLog.log({ module: 'settings', action: '恢复配置备份', target: basename(res.filePaths[0]), result: 'success', detail: JSON.stringify(result), userConfirmed: true })
+    return result
+  })
+
+  // -------------------------------- Window ---------------------------------
+
+  h('window:minimize', (event) => {
+    BrowserWindow.fromWebContents(event.sender)?.minimize()
+    return true
+  })
+  h('window:toggleMaximize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win) return false
+    if (win.isMaximized()) win.unmaximize()
+    else win.maximize()
+    return win.isMaximized()
+  })
+  h('window:close', (event) => {
+    BrowserWindow.fromWebContents(event.sender)?.close()
+    return true
+  })
+  h('window:isMaximized', (event) => BrowserWindow.fromWebContents(event.sender)?.isMaximized() ?? false)
+  // 新建窗口：可携带要恢复的标签页（“移到新窗口 / 在新窗口打开”）；返回新窗口的 webContents id
+  h('window:new', (_e, init?: WindowInitPayload) => {
+    const w = createAppWindow(ctx, { init })
+    return w.webContents.id
+  })
+  h('window:count', () => ctx.windowCount())
+
+  // ---------------------------- Import / Export net -------------------------
+
+  h('net:importFromFile', async (_e, kind: 'postman' | 'openapi') => {
+    const win = BrowserWindow.getFocusedWindow() ?? ctx.getWindow()
+    const res = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'JSON / YAML', extensions: ['json', 'yaml', 'yml'] }] })
+    if (res.canceled || !res.filePaths[0]) return null
+    const text = readFileSync(res.filePaths[0], 'utf8')
+    if (kind === 'postman') {
+      const imported = importPostmanCollection(text)
+      const collection = ctx.apiStore.createCollection({ name: imported.name, description: imported.description, variables: imported.variables, auth: imported.auth })
+      const warnings: string[] = []
+      const insertNodes = (nodes: typeof imported.nodes, parentId: string | null): void => {
+        for (const n of nodes) {
+          const item = ctx.apiStore.createItem({ collectionId: collection.id, parentId, type: n.type, name: n.name, data: n.data as never })
+          const d = n.data as { scripts?: { test?: string; preRequest?: string } }
+          if (n.type === 'request' && (d.scripts?.test || d.scripts?.preRequest)) warnings.push(`「${n.name}」包含脚本，已保留（沙箱内执行）`)
+          if (n.children) insertNodes(n.children, item.id)
+        }
+      }
+      insertNodes(imported.nodes, null)
+      return { kind, collectionId: collection.id, name: imported.name, warnings, fileName: basename(res.filePaths[0]) }
+    }
+    const imported = importOpenApi(text)
+    const collection = ctx.apiStore.createCollection({ name: imported.name, description: imported.description, variables: imported.variables, auth: imported.auth })
+    let requestCount = 0
+    const insertNodes = (nodes: typeof imported.nodes, parentId: string | null): void => {
+      for (const n of nodes) {
+        const item = ctx.apiStore.createItem({ collectionId: collection.id, parentId, type: n.type, name: n.name, data: n.data as never })
+        if (n.type === 'request') requestCount++
+        if (n.children) insertNodes(n.children, item.id)
+      }
+    }
+    insertNodes(imported.nodes, null)
+    return { kind, collectionId: collection.id, name: imported.name, requestCount, fileName: basename(res.filePaths[0]) }
+  })
+
+  void SSH_HOST_KEY_PREFIX
+  void (undefined as unknown as WorkspaceTab)
+}
