@@ -5,6 +5,7 @@ import { CONNECTION_KIND_META } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, errMsg } from '../lib/utils'
 import { Badge, Button, Checkbox, Field, Input, Modal, Select, Toggle, cn } from './ui'
+import { ExpandableTextarea } from './ExpandableTextarea'
 
 interface Props {
   open: boolean
@@ -82,12 +83,13 @@ function SecretInput({
     >
       <div className="relative">
         {textarea ? (
-          <textarea
-            className="field-mono field h-auto py-1.5 text-[12px] leading-relaxed"
-            rows={3}
+          <ExpandableTextarea
+            className="field-mono"
             value={value}
             onChange={(e) => onChange(e.target.value)}
             placeholder={placeholder ?? (saved ? '已保存，留空保持不变' : '-----BEGIN OPENSSH PRIVATE KEY-----')}
+            expandedHeight={240}
+            expandedWidth={560}
           />
         ) : (
           <Input
@@ -105,7 +107,7 @@ function SecretInput({
           </button>
         )}
         {saved && onClear && (
-          <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-destructive hover:underline" onClick={onClear} title="清除已保存的值" style={textarea ? { top: 10, transform: 'none' } : undefined}>
+          <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-destructive hover:underline" onClick={onClear} title="清除已保存的值">
             清除
           </button>
         )}
@@ -537,9 +539,8 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
             {(cfg.redisMode === 'sentinel' || cfg.redisMode === 'cluster') && (
               <div className="grid grid-cols-12 gap-3">
                 <Field label={cfg.redisMode === 'sentinel' ? 'Sentinel 节点（每行 host:port）' : 'Cluster 节点（每行 host:port）'} className="col-span-7" hint="也可把单机主机/端口留空，仅用节点列表连接">
-                  <textarea
-                    className="field-mono field h-auto py-1.5 text-[12px]"
-                    rows={3}
+                  <ExpandableTextarea
+                    className="field-mono"
                     value={(cfg.sentinels ?? []).map((s) => `${s.host}:${s.port}`).join('\n')}
                     onChange={(e) =>
                       set({
@@ -554,6 +555,8 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
                       })
                     }
                     placeholder="127.0.0.1:26379"
+                    expandedHeight={180}
+                    expandedWidth={560}
                   />
                 </Field>
                 {cfg.redisMode === 'sentinel' && (

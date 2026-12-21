@@ -176,6 +176,8 @@ export function Modal({
     if (!open) return
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
+        // 悬浮编辑区打开时，Esc 只收起编辑区，不关闭外层弹窗
+        if (e.target instanceof Element && e.target.closest('[data-expandable-textarea="expanded"]')) return
         e.stopPropagation()
         onClose()
       }
