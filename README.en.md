@@ -58,6 +58,14 @@ A fresh demo database contains 40 orders across four statuses. Expect one summar
 - Redis supports standalone, Sentinel, and cluster connections. The project has tested Redis 6.0 and Elasticsearch 7.17, with support for Elasticsearch 7.14+. Local Kafka integration tests used 3.9.1.
 - The SQL editor supports query cancellation for MySQL, PostgreSQL, SQL Server, and Oracle. Synchronous SQLite queries cannot be interrupted once they start.
 
+### Local SSH port forwarding
+
+Open **Servers → Port forwarding**, or right-click an SSH connection and select **New forwarding rule**. Enter a rule name, a local port, and a host and port reachable from the SSH server. Check local port availability and test TCP connectivity to the target independently. On first use, test the SSH connection and verify its host fingerprint in connection settings.
+
+For example, set the local port to `15432`, the target to `127.0.0.1:5432`, and select **Save and start**. Local clients can now connect to `127.0.0.1:15432` to reach PostgreSQL on the SSH server. Use `0` to allocate a local port automatically, then copy the assigned address from the list.
+
+Rules listen on loopback only and are stored in local SQLite. Start them manually after an app restart or SSH disconnect. Stopping or restarting closes active forwarded connections. Stop a rule before editing or deleting it. Deleting an SSH connection also deletes its rules.
+
 ### API requests and variables
 
 Use the environment menu at the top of the API client to define variables such as `base_url` and `token`. Reference them in requests, for example `{{base_url}}/orders`. The client looks up duplicate names in **local → environment → collection → global** order and uses the first match.

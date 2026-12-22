@@ -8,10 +8,9 @@ import { useApp } from '../../store/appStore'
 import { api, errMsg, KIND_COLORS, KIND_SHORT, cn, connectionSubtitle } from '../../lib/utils'
 import { openSshTerminal } from '../../lib/terminal'
 import { ConnectionModal } from '../ConnectionModal'
-import { Badge, Empty, IconButton, Spinner } from '../ui'
+import { Badge, Empty, IconButton, Menu, Spinner } from '../ui'
 import { askAiAboutDbObject } from '../../lib/aiActions'
 import { CreateTableModal, DumpRestoreModal, SchemaCompareModal } from '../DbDialogs'
-import { PortForwardModal } from '../SshExtras'
 import { EsAdminModal } from '../EsExtras'
 
 // ------------------------------ 通用小组件 ------------------------------
@@ -493,32 +492,52 @@ function SshConnRow({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
 export function ServersSidebar(): React.JSX.Element {
   const connections = useApp((s) => s.connections)
   const [modal, setModal] = useState<{ open: boolean; editId?: string | null }>({ open: false })
-  const [forwardOpen, setForwardOpen] = useState(false)
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string }>()
+  const openForwards = (connectionId?: string) => {
+    setMenu(undefined)
+    useApp.getState().openTab({ type: 'ssh-forwards', title: uiText('DbSidebar.PortForwarding'),
+      params: { connectionId }, dedupeKey: 'ssh-forwards' })
+  }
+  useEffect(() => {
+    if (!menu) return
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenu(undefined) }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [menu])
   const list = connections.filter((c) => c.kind === 'ssh').sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
   return (
     <div className="flex h-full flex-col">
       <SidebarHeader title={uiText('DbSidebar.SshServers')}>
-        <IconButton size="sm" title={uiText('DbSidebar.PortForwarding')} onClick={() => setForwardOpen(true)}>
-          <ArrowRightLeft size={14} />
-        </IconButton>
         <IconButton size="sm" title={uiText('DbSidebar.NewSshConnection')} onClick={() => setModal({ open: true, editId: null })}>
           <Plus size={15} />
         </IconButton>
       </SidebarHeader>
+      <button data-forward-open onClick={() => openForwards()} className="mx-2 mt-2 flex h-8 shrink-0 items-center gap-2 rounded-md border border-border bg-card px-3 text-xs font-medium hover:bg-muted">
+        <ArrowRightLeft size={14} className="text-primary" />{uiText('DbSidebar.PortForwarding')}
+      </button>
       <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {list.length === 0 ? (
           <Empty icon={<Server size={28} />} title={uiText('DbSidebar.NoServers')} desc={uiText('DbSidebar.AddAnSshConnectionForTerminal')} action={<button className="text-[12.5px] font-medium text-primary hover:underline" onClick={() => setModal({ open: true, editId: null })}>{uiText('DbSidebar.NewSshConnection')}</button>} />
         ) : (
           <>
             {list.map((c) => (
-              <SshConnRow key={c.id} conn={c} onEdit={() => setModal({ open: true, editId: c.id })} />
+              <div key={c.id} data-ssh-row={c.id} onContextMenu={e => {
+                e.preventDefault()
+                setMenu({ id: c.id, x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 60) })
+              }}>
+                <SshConnRow conn={c} onEdit={() => setModal({ open: true, editId: c.id })} />
+              </div>
             ))}
             <div className="px-2 pt-3 text-[11px] leading-relaxed text-muted-foreground">{uiText('DbSidebar.DoubleClickForSshOrChoose')}</div>
           </>
         )}
       </div>
       <ConnectionModal open={modal.open} initialKind="ssh" kinds={['ssh']} editId={modal.editId} onClose={() => setModal({ open: false })} />
-      <PortForwardModal open={forwardOpen} defaultConnectionId={list[0]?.id} onClose={() => setForwardOpen(false)} />
+      {menu && <Menu open onClose={() => setMenu(undefined)} style={{ top: menu.y, left: menu.x, zIndex: 100 }}>
+        <button data-forward-quick className="flex w-full items-center gap-2 rounded px-3 py-2 text-xs hover:bg-muted" onClick={() => openForwards(menu.id)}>
+          <ArrowRightLeft size={14} />{uiText('SshExtras.NewForwardingRule')}
+        </button>
+      </Menu>}
     </div>
   )
 }

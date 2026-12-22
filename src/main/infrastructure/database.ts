@@ -50,6 +50,15 @@ export class LocalDatabase {
         updated_at INTEGER NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS ssh_forwards (
+        id TEXT PRIMARY KEY,
+        connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        local_port INTEGER NOT NULL,
+        remote_host TEXT NOT NULL,
+        remote_port INTEGER NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS ai_providers (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,

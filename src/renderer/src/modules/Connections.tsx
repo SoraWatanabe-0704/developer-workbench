@@ -67,7 +67,7 @@ export function Connections(): React.JSX.Element {
     const ok = await confirm({
       title: uiText('Common.DeleteConnection'),
       message: uiText('MiscSidebar.DeleteConnection', c.name),
-      details: [uiText('Connections.ThisPermanentlyDeletesTheConfigurationAnd'), uiText('Connections.YouMayNeedToReopenRelated')],
+      details: [uiText('Connections.ThisPermanentlyDeletesTheConfigurationAnd'), uiText('Connections.YouMayNeedToReopenRelated'), ...(c.kind === 'ssh' ? [uiText('Forward.cascade')] : [])],
       tone: 'danger',
       confirmLabel: uiText('Common.DeleteConnection'),
       requireCheck: uiText('Connections.DeleteThisConnectionAndItsSaved')

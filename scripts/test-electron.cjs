@@ -69,9 +69,16 @@ async function verifySshFont(win) {
   const { once } = require('node:events')
   const key = utils.generateKeyPairSync('ed25519')
   const sizes = []
-  let shellCount = 0
+  let shellCount = 0, peer
   const server = new Server({ hostKeys: [key.private] }, client => {
     client.on('error', () => {})
+    peer = client
+    client.on('tcpip', (accept, reject, info) => {
+      if (info.destIP !== '127.0.0.1' || info.destPort !== 5432) return reject()
+      const channel = accept()
+      channel.on('error', () => {})
+      channel.on('data', data => channel.write(data))
+    })
     client.on('authentication', auth => auth.method === 'password' && auth.password === 'fixture' ? auth.accept() : auth.reject())
     client.on('ready', () => client.on('session', accept => {
       const session = accept()
@@ -109,11 +116,76 @@ async function verifySshFont(win) {
     assert.equal(shellCount, 1)
     assert.ok((await output()).includes('connected'))
     console.log('Electron passed: SSH resize, scrollback and live channel')
+    await verifyForwards(term, id, () => peer.end())
   } finally {
     if (term) term.destroy()
     if (id) await js(win, 'window.api.ssh.disconnect(' + JSON.stringify(id) + ')')
     server.close()
   }
+}
+
+async function verifyForwards(win, connectionId, disconnect) {
+  const invoke = (method, arg) => js(win, 'window.api.ssh.forward' + method + '(' + (JSON.stringify(arg) || '') + ')')
+  const first = async () => (await invoke('List'))[0]
+  const fill = (sel, value) => js(win, "(() => { const el = document.querySelector('" + sel + "');" +
+    "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el," + JSON.stringify(value) +
+    "); el.dispatchEvent(new Event('input',{bubbles:true})) })()")
+  await visible(win, '[data-ssh-row]')
+  await js(win, "document.querySelector('[data-ssh-row]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true, clientX:110,clientY:180}))")
+  await click(win, '[data-forward-quick]')
+  await visible(win, '[data-forward-name]')
+  assert.equal(await js(win, "document.querySelector('[data-forward-server]').value"), connectionId)
+  await fill('[data-forward-name]', 'PostgreSQL')
+  await fill('[data-forward-remote]', '5432')
+  await click(win, '[data-forward-test]')
+  await visible(win, '[data-forward-ok=true]')
+  await click(win, '[data-forward-save-run]')
+  await visible(win, '[data-forward-row][data-state=running]')
+  const rule = await first()
+  assert.equal(rule.localPort, 0)
+  assert.ok(rule.boundPort > 0)
+  assert.equal(await invoke('Check', rule.boundPort), false)
+  const db = new (require('better-sqlite3'))(path.join(profile, 'workbench.db'), {readonly:true})
+  try {
+    assert.deepEqual(db.prepare('SELECT name,local_port FROM ssh_forwards').get(), {name:'PostgreSQL',local_port:0})
+  } finally { db.close() }
+  const socket = require('node:net').connect(rule.boundPort, '127.0.0.1')
+  try {
+    socket.write('fixture')
+    const [reply] = await require('node:events').once(socket, 'data')
+    assert.equal(reply.toString(), 'fixture')
+    await until(async () => (await first()).connections === 1, 'active forwarded connection')
+    await preview(win, 'ssh-forward')
+    await js(win, "window.api.settings.update({theme:'dark',locale:'en-US'})")
+    await until(() => js(win, "document.documentElement.classList.contains('dark') && document.querySelector('[data-forward-page]').innerText.includes('Local port forwarding')"), 'dark English forwarding page')
+    await js(win, "window.api.settings.update({theme:'light',locale:'zh-CN'})")
+    await click(win, '[data-forward-restart]')
+    await until(async () => socket.destroyed && (await first()).startedAt > rule.startedAt, 'restart closes socket')
+  } finally { socket.destroy() }
+  const running = await first()
+  const duplicate = await invoke('Save', { ...rule, id: '', name: 'Conflict', localPort: running.boundPort })
+  await assert.rejects(invoke('Start', duplicate.id), /EADDRINUSE/)
+  await invoke('Remove', duplicate.id)
+  await click(win, '[data-forward-toggle]')
+  await visible(win, '[data-state=stopped]')
+  assert.equal(await invoke('Check', running.boundPort), true)
+  await click(win, '[data-forward-edit]')
+  await visible(win, '[data-forward-name]')
+  await fill('[data-forward-name]', 'Database')
+  await click(win, '[data-forward-save]')
+  await until(async () => (await first()).name === 'Database', 'updated rule')
+  await click(win, '[data-forward-copy]')
+  await click(win, '[data-forward-save]')
+  await until(async () => (await invoke('List')).length === 2, 'duplicate')
+  await invoke('Remove', (await invoke('List'))[1].id)
+  await invoke('Start', rule.id)
+  const active = await first()
+  disconnect()
+  await until(async () => (await first()).status === 'error', 'SSH disconnect updates rule')
+  assert.equal(await invoke('Check', active.boundPort), true)
+  await invoke('Remove', rule.id)
+  assert.equal((await invoke('List')).length, 0)
+  console.log('Electron passed: SSH forwarding, TCP checks, persistence, copy, edit, restart, conflicts and disconnect cleanup')
 }
 
 async function verifyFonts(win, large) {

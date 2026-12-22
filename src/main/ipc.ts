@@ -143,8 +143,9 @@ export function registerIpc(ctx: AppContext): void {
   const kafkaReads = new Map<string, { connectionId: string; abort: AbortController }>()
   const cleanupConnection = async (id: string): Promise<void> => {
     for (const read of kafkaReads.values()) if (read.connectionId === id) read.abort.abort()
+    ctx.portForward.stopByConnection(id)
     await ctx.dbService.invalidate(id)
-    if (ctx.ssh.isConnected(id)) ctx.ssh.disconnect(id)
+    ctx.ssh.disconnect(id)
     await ctx.redis.invalidate(id)
     await ctx.es.invalidate(id)
   }
@@ -166,6 +167,7 @@ export function registerIpc(ctx: AppContext): void {
     const conn = ctx.conns.get(id)
     await cleanupConnection(id)
     ctx.conns.remove(id)
+    ctx.portForward.forgetConnection(id)
     if (conn) ctx.opLog.log({ module: 'connections', connectionId: id, connectionName: conn.name, action: '删除连接', target: conn.name, result: 'success', userConfirmed: true })
     ctx.broadcast('connections:changed', null)
     return true
@@ -353,7 +355,12 @@ export function registerIpc(ctx: AppContext): void {
     ctx.ssh.disconnect(connectionId)
     return true
   })
-  h('ssh:forwardStart', async (_e, rule: import('../shared/types').PortForwardRule) => ctx.portForward.start(rule))
+  h('ssh:forwardSave', (_e, rule: import('../shared/types').PortForwardRule) => ctx.portForward.save(rule))
+  h('ssh:forwardRemove', (_e, id: string) => ctx.portForward.remove(id))
+  h('ssh:forwardStart', (_e, id: string) => ctx.portForward.start(id))
+  h('ssh:forwardRestart', (_e, id: string) => ctx.portForward.restart(id))
+  h('ssh:forwardCheck', (_e, port: number) => ctx.portForward.checkPort(port))
+  h('ssh:forwardTest', (_e, rule: import('../shared/types').PortForwardRule) => ctx.portForward.test(rule))
   h('ssh:forwardStop', (_e, id: string) => ctx.portForward.stop(id))
   h('ssh:forwardList', () => ctx.portForward.list())
   h('ssh:status', (_e, connectionId: string) => ({ connected: ctx.ssh.isConnected(connectionId) }))

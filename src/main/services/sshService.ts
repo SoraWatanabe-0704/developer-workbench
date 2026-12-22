@@ -25,6 +25,7 @@ export interface SshSession {
 
 export class SshService extends EventEmitter {
   private sessions = new Map<string, SshSession>()
+  private pending = new Map<string, Promise<SshSession>>()
   private shellToSession = new Map<string, string>()
 
   constructor(private settings: SettingsService) {
@@ -50,6 +51,17 @@ export class SshService extends EventEmitter {
   async connect(connection: Connection, secrets: Record<string, string>): Promise<SshSession> {
     const existing = this.sessions.get(connection.id)
     if (existing && existing.status === 'connected') return existing
+    // Several rules or terminals can request the same connection during the handshake.
+    const pending = this.pending.get(connection.id)
+    if (pending) return pending
+    const opening = this.openSession(connection, secrets, () => this.pending.get(connection.id) === opening)
+    this.pending.set(connection.id, opening)
+    try { return await opening } finally {
+      if (this.pending.get(connection.id) === opening) this.pending.delete(connection.id)
+    }
+  }
+
+  private async openSession(connection: Connection, secrets: Record<string, string>, current: () => boolean): Promise<SshSession> {
 
     const c = connection.config
     const target = this.buildEndpoint(connection, secrets)
@@ -73,6 +85,11 @@ export class SshService extends EventEmitter {
       this.emit('status', { connectionId: connection.id, status, message })
     })
 
+    if (!current()) {
+      client.end()
+      jumpClient?.end()
+      throw new Error('SSH connection cancelled')
+    }
     const session: SshSession = {
       id: connection.id,
       connectionId: connection.id,
@@ -119,6 +136,7 @@ export class SshService extends EventEmitter {
   }
 
   disconnect(connectionId: string): void {
+    this.pending.delete(connectionId)
     const session = this.sessions.get(connectionId)
     if (!session) return
     try {
@@ -130,6 +148,7 @@ export class SshService extends EventEmitter {
   }
 
   disconnectAll(): void {
+    this.pending.clear()
     for (const id of [...this.sessions.keys()]) this.disconnect(id)
   }
 

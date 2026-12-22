@@ -293,7 +293,7 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
               size="md"
               className="mr-auto text-destructive hover:bg-destructive/10"
               onClick={async () => {
-                const ok = await useApp.getState().confirm({ title: uiText('Common.DeleteConnection'), message: uiText('ConnectionModal.DeleteConnectionAndItsSavedCredentials', name), tone: 'danger', confirmLabel: uiText('Common.Delete') })
+                const ok = await useApp.getState().confirm({ title: uiText('Common.DeleteConnection'), message: uiText('ConnectionModal.DeleteConnectionAndItsSavedCredentials', name), details: kind === 'ssh' ? [uiText('Forward.cascade')] : undefined, tone: 'danger', confirmLabel: uiText('Common.Delete') })
                 if (!ok || !editId) return
                 try {
                   await api.connections.remove(editId)

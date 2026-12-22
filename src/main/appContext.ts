@@ -97,7 +97,7 @@ export function createAppContext(userDataDir: string): AppContext {
   const dbService = new DatabaseService(conns, envs, tunnels, settings, history, opLog, semantic)
   const ssh = new SshService(settings)
   const sftp = new SftpService(ssh)
-  const portForward = new SshPortForwardManager(ssh, conns, opLog)
+  const portForward = new SshPortForwardManager(ssh, conns, opLog, db)
   const redis = new RedisService(conns, tunnels, settings, history, opLog, fileLog)
   const es = new EsService(conns, tunnels, history, opLog, fileLog)
   const http = new HttpClientService(apiStore, settings, history, opLog)

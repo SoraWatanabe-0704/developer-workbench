@@ -66,7 +66,7 @@ export function ConnectionsSidebar(): React.JSX.Element {
   }
 
   const remove = async (c: Connection): Promise<void> => {
-    const ok = await confirm({ title: uiText('Common.DeleteConnection'), message: uiText('MiscSidebar.DeleteConnection', c.name), tone: 'danger', confirmLabel: uiText('Common.Delete') })
+    const ok = await confirm({ title: uiText('Common.DeleteConnection'), message: uiText('MiscSidebar.DeleteConnection', c.name), details: c.kind === 'ssh' ? [uiText('Forward.cascade')] : undefined, tone: 'danger', confirmLabel: uiText('Common.Delete') })
     if (!ok) return
     try {
       await api.connections.remove(c.id)

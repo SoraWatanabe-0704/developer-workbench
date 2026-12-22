@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   AppWindow,
+  ArrowRightLeft,
   Braces,
   CopyPlus,
   Database,
@@ -37,6 +38,7 @@ export function tabIcon(type: WorkspaceTabType): React.ReactNode {
     'table-structure': <Braces size={13} />,
     text2sql: <Database size={13} />,
     terminal: <SquareTerminal size={13} />,
+    'ssh-forwards': <ArrowRightLeft size={13} />,
     sftp: <FolderTree size={13} />,
     'file-editor': <FileJson size={13} />,
     'redis-browser': <Layers size={13} />,

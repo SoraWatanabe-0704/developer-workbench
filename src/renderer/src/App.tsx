@@ -24,6 +24,7 @@ const TableData = React.lazy(() => import('./modules/TableData').then(m => ({ de
 const TableStructure = React.lazy(() => import('./modules/TableStructure').then(m => ({ default: m.TableStructure })))
 const Text2Sql = React.lazy(() => import('./modules/Text2Sql').then(m => ({ default: m.Text2Sql })))
 const TerminalView = React.lazy(() => import('./modules/Terminal').then(m => ({ default: m.TerminalView })))
+const SshForwards = React.lazy(() => import('./modules/SshForwards'))
 const SftpBrowser = React.lazy(() => import('./modules/SftpBrowser').then(m => ({ default: m.SftpBrowser })))
 const FileEditor = React.lazy(() => import('./modules/FileEditor').then(m => ({ default: m.FileEditor })))
 const RedisBrowser = React.lazy(() => import('./modules/RedisBrowser').then(m => ({ default: m.RedisBrowser })))
@@ -86,6 +87,8 @@ function renderTab(tab: WorkspaceTab): React.JSX.Element {
     case 'terminal':
       // 终端由下方常驻终端层渲染（切换标签/模块时不卸载，保留 PTY 会话）
       return <div className="h-full" />
+    case 'ssh-forwards':
+      return <SshForwards tab={tab} />
     case 'sftp':
       return <SftpBrowser tab={tab} />
     case 'file-editor':

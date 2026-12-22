@@ -171,10 +171,15 @@ const api = {
     disconnect: (connectionId: string) => invoke<boolean>('ssh:disconnect', connectionId),
     status: (connectionId: string) => invoke<{ connected: boolean }>('ssh:status', connectionId),
     exec: (connectionId: string, command: string, confirmed: boolean, aiGenerated: boolean) => invoke<{ stdout: string; stderr: string; code: number | null; durationMs: number }>('ssh:exec', connectionId, command, confirmed, aiGenerated),
-    forwardStart: (rule: import('@shared/types').PortForwardRule) => invoke<import('@shared/types').PortForwardStatus>('ssh:forwardStart', rule),
+    forwardSave: (rule: import('@shared/types').PortForwardRule) => invoke<import('@shared/types').PortForwardStatus>('ssh:forwardSave', rule),
+    forwardRemove: (id: string) => invoke<boolean>('ssh:forwardRemove', id),
+    forwardStart: (id: string) => invoke<import('@shared/types').PortForwardStatus>('ssh:forwardStart', id),
+    forwardRestart: (id: string) => invoke<import('@shared/types').PortForwardStatus>('ssh:forwardRestart', id),
+    forwardCheck: (port: number) => invoke<boolean>('ssh:forwardCheck', port),
+    forwardTest: (rule: import('@shared/types').PortForwardRule) => invoke<number>('ssh:forwardTest', rule),
     forwardStop: (id: string) => invoke<boolean>('ssh:forwardStop', id),
     forwardList: () => invoke<import('@shared/types').PortForwardStatus[]>('ssh:forwardList'),
-    onForward: (cb: (p: import('@shared/types').PortForwardStatus) => void) => subscribe<import('@shared/types').PortForwardStatus>('ssh:forward', cb)
+    onForward: (cb: (p: import('@shared/types').PortForwardStatus[]) => void) => subscribe<import('@shared/types').PortForwardStatus[]>('ssh:forward', cb)
   },
   terminal: {
     create: (req: TerminalCreateRequest) => invoke<boolean>('terminal:create', req),

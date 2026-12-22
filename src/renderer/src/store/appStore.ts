@@ -147,6 +147,7 @@ export function moduleOfTab(tab: (Pick<WorkspaceTab, 'type'> & { params?: Worksp
       return 'elasticsearch'
     case 'terminal':
       return p?.termKind === 'ssh' ? 'servers' : 'terminal'
+    case 'ssh-forwards':
     case 'sftp':
     case 'file-editor':
       return 'servers'

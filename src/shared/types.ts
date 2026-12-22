@@ -1139,6 +1139,7 @@ export type WorkspaceTabType =
   | 'text2sql'
   | 'terminal'
   | 'sftp'
+  | 'ssh-forwards'
   | 'file-editor'
   | 'redis-browser'
   | 'redis-command'
@@ -1452,6 +1453,7 @@ export interface RestoreFileResult {
 
 export interface PortForwardRule {
   id: string
+  name: string
   connectionId: string
   localHost: string
   localPort: number
@@ -1460,7 +1462,9 @@ export interface PortForwardRule {
 }
 
 export interface PortForwardStatus extends PortForwardRule {
-  status: 'running' | 'stopped' | 'error'
+  status: 'starting' | 'running' | 'stopped' | 'error'
+  boundPort?: number
+  startedAt?: number
   error?: string
   connections: number
 }
