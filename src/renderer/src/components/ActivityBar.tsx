@@ -1,4 +1,4 @@
-import { Database, LayoutDashboard, Layers, ScrollText, Send, Server, SlidersHorizontal, Boxes, Search, SquareTerminal } from 'lucide-react'
+import { Workflow, Database, LayoutDashboard, Layers, ScrollText, Send, Server, SlidersHorizontal, Boxes, Search, SquareTerminal } from 'lucide-react'
 import { useApp, type ModuleKey } from '../store/appStore'
 import { cn } from './ui'
 import { openLocalTerminal } from '../lib/terminal'
@@ -10,6 +10,7 @@ const ITEMS: { key: ModuleKey; i18n: string; fallback: string; icon: React.React
   { key: 'servers', i18n: 'nav.servers', fallback: '服务器', icon: <Server size={18} /> },
   { key: 'redis', i18n: 'nav.redis', fallback: 'Redis', icon: <Boxes size={18} /> },
   { key: 'elasticsearch', i18n: 'nav.elasticsearch', fallback: 'Elasticsearch', icon: <Search size={18} /> },
+  { key: 'kafka', i18n: 'nav.kafka', fallback: 'Kafka', icon: <Workflow size={18} /> },
   { key: 'api', i18n: 'nav.api', fallback: 'API Client', icon: <Send size={18} /> },
   { key: 'terminal', i18n: 'nav.terminal', fallback: '本地终端', icon: <SquareTerminal size={18} /> },
   { key: 'connections', i18n: 'nav.connections', fallback: '连接管理', icon: <SlidersHorizontal size={18} /> },

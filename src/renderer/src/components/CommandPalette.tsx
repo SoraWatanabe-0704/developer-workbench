@@ -91,6 +91,7 @@ export function CommandPalette(): React.JSX.Element | null {
       { id: 'm:database', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenDatabases'), icon: <Database size={14} />, run: () => setActiveModule('database') },
       { id: 'm:servers', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenServersSshSftp'), icon: <Server size={14} />, run: () => setActiveModule('servers') },
       { id: 'm:redis', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenRedis'), icon: <Layers size={14} />, run: () => setActiveModule('redis') },
+      { id: 'm:kafka', group: uiText('Common.Modules'), title: 'Kafka', icon: <Layers size={14} />, run: () => setActiveModule('kafka') },
       { id: 'm:es', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenElasticsearch'), icon: <Search size={14} />, run: () => setActiveModule('elasticsearch') },
       { id: 'm:api', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenApiClient'), icon: <Send size={14} />, run: () => setActiveModule('api') },
       { id: 'm:connections', group: uiText('Common.Modules'), title: uiText('CommandPalette.ManageConnections'), icon: <PlugZap size={14} />, run: () => setActiveModule('connections') },
@@ -167,6 +168,7 @@ export function CommandPalette(): React.JSX.Element | null {
           if (c.kind === 'ssh') {
             setActiveModule('servers')
           } else if (c.kind === 'redis') setActiveModule('redis')
+          else if (c.kind === 'kafka') openTab({ type: 'kafka', title: c.name, params: { connectionId: c.id }, dedupeKey: 'kafka:' + c.id })
           else if (c.kind === 'elasticsearch') setActiveModule('elasticsearch')
           else setActiveModule('database')
         }

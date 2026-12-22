@@ -18,6 +18,7 @@ import { OnboardingWizard } from './components/Onboarding'
 import { Dashboard } from './modules/Dashboard'
 import type { WorkspaceTab } from '@shared/types'
 
+const Kafka = React.lazy(() => import('./modules/Kafka'))
 const SqlEditor = React.lazy(() => import('./modules/SqlEditor').then(m => ({ default: m.SqlEditor })))
 const TableData = React.lazy(() => import('./modules/TableData').then(m => ({ default: m.TableData })))
 const TableStructure = React.lazy(() => import('./modules/TableStructure').then(m => ({ default: m.TableStructure })))
@@ -93,6 +94,8 @@ function renderTab(tab: WorkspaceTab): React.JSX.Element {
       return <RedisBrowser tab={tab} />
     case 'redis-command':
       return <RedisCommand tab={tab} />
+    case 'kafka':
+      return <Kafka tab={tab} />
     case 'es-index':
       return <EsIndex tab={tab} />
     case 'es-dsl':
@@ -231,6 +234,11 @@ export function App(): React.JSX.Element {
       }
       if (matchShortcut(e, sc.newTab || 'Mod+T')) {
         e.preventDefault()
+        if (st.activeModule === 'kafka') {
+          const connectionId = st.tabs.find(tab => tab.id === st.activeTabId)?.params.connectionId
+          st.openTab({ type: 'kafka', title: 'Kafka', params: { connectionId } })
+          return
+        }
         // 新建 SQL 编辑器标签页（未选择连接时可在编辑器内选择）
         st.openTab({ type: 'sql', title: uiText('Common.SqlEditor'), params: {} })
         return

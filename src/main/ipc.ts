@@ -1,3 +1,5 @@
+import * as kafka from './services/kafka'
+import type { KafkaQuery, KafkaSend } from '../shared/kafka'
 import { adjustFont, type FontScope } from '../shared/fonts'
 import { ipcMain, dialog, BrowserWindow, app, session } from 'electron'
 import { QueryRegistry } from './services/database/queryControl'
@@ -138,7 +140,9 @@ export function registerIpc(ctx: AppContext): void {
   h('connections:list', () => ctx.conns.list())
   h('connections:get', (_e, id: string) => ctx.conns.get(id) ?? null)
 
+  const kafkaReads = new Map<string, { connectionId: string; abort: AbortController }>()
   const cleanupConnection = async (id: string): Promise<void> => {
+    for (const read of kafkaReads.values()) if (read.connectionId === id) read.abort.abort()
     await ctx.dbService.invalidate(id)
     if (ctx.ssh.isConnected(id)) ctx.ssh.disconnect(id)
     await ctx.redis.invalidate(id)
@@ -232,6 +236,12 @@ export function registerIpc(ctx: AppContext): void {
         }
         return { ok: false, message: err.message || String(e) }
       }
+    }
+    if (input.kind === 'kafka') {
+      const start = Date.now()
+      for (const key of input.removeSecrets ?? []) delete secrets[key]
+      const info = await kafka.cluster({ connection: conn, secrets })
+      return { ok: true, message: 'Kafka · ' + info.brokers.length + ' brokers · ' + info.topics.length + ' topics', latencyMs: Date.now() - start }
     }
     if (input.kind === 'redis') return ctx.redis.testConnection(conn, secrets)
     if (input.kind === 'elasticsearch') return ctx.es.testConnection(conn, secrets)
@@ -477,6 +487,89 @@ export function registerIpc(ctx: AppContext): void {
   h('file:writeText', (_e, path: string, content: string) => {
     writeFileSync(path, content, 'utf8')
     return true
+  })
+
+  // ---------------------------------- Kafka --------------------------------
+
+  const kafkaTarget = (id: string) => {
+    const target = ctx.conns.getWithSecrets(id)
+    if (target?.connection.kind !== 'kafka') throw new Error('Kafka connection not found')
+    return target
+  }
+  h('kafka:cluster', (_e, id: string) => kafka.cluster(kafkaTarget(id)))
+  h('kafka:partitions', (_e, id: string, topic: string) => kafka.partitions(kafkaTarget(id), topic))
+  h('kafka:groups', (_e, id: string) => kafka.groups(kafkaTarget(id)))
+  h('kafka:group', (_e, id: string, group: string) => kafka.groupDetail(kafkaTarget(id), group))
+  h('kafka:stop', (event, id: string) => {
+    const read = kafkaReads.get(event.sender.id + ':' + id)
+    read?.abort.abort()
+    return !!read
+  })
+  h('kafka:browse', async (event, connectionId: string, id: string, query: KafkaQuery, live: boolean) => {
+    const target = kafkaTarget(connectionId)
+    const sender = event.sender
+    const key = sender.id + ':' + id
+    if (kafkaReads.has(key)) throw new Error('Duplicate Kafka request')
+    const abort = new AbortController()
+    const stop = () => abort.abort()
+    const navigation = (details: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>) => {
+      if (details.isMainFrame && !details.isSameDocument) stop()
+    }
+    sender.once('destroyed', stop)
+    sender.on('did-start-navigation', navigation)
+    kafkaReads.set(key, { connectionId, abort })
+    let result: 'failure' | 'success' | 'cancelled' = 'failure'
+    let scanned = 0
+    try {
+      const reason = await kafka.browse(target, id, query, live, abort.signal, progress => {
+        scanned = progress.scanned
+        if (!abort.signal.aborted && !sender.isDestroyed()) sender.send('kafka:progress', progress)
+      })
+      result = reason === 'cancelled' || reason === 'timeout' ? 'cancelled' : 'success'
+      return reason
+    } finally {
+      sender.removeListener('destroyed', stop)
+      sender.removeListener('did-start-navigation', navigation)
+      kafkaReads.delete(key)
+      ctx.opLog.log({ module: 'kafka', connectionId, connectionName: target.connection.name, action: live ? 'Kafka Live' : 'Kafka Fetch',
+        result, target: typeof query?.topic === 'string' ? query.topic.slice(0, 249) : '', detail: 'Scanned: ' + scanned })
+    }
+  })
+  h('kafka:send', async (event, connectionId: string, request: KafkaSend) => {
+    const target = kafkaTarget(connectionId)
+    const conn = target.connection
+    const env = ctx.envs.get(conn.environmentId)
+    let result: 'failure' | 'success' | 'cancelled' = 'cancelled'
+    let detail = ''
+    let approved = false
+    try {
+      kafka.checkSend(request, env)
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (!win || win.isDestroyed()) return null
+      const en = ctx.settings.get().locale === 'en-US'
+      const decision = await dialog.showMessageBox(win, {
+        type: 'warning', title: 'Kafka', defaultId: 0, cancelId: 0, noLink: true,
+        message: en ? 'Publish one Kafka message?' : '确认发送一条 Kafka 消息？',
+        detail: [env?.name ?? (en ? 'No environment' : '未指定环境'), conn.name, conn.config.kafkaBrokers,
+          'Topic: ' + request.topic, 'Partition: ' + (request.partition ?? 'Auto'), Buffer.byteLength(request.value) + ' bytes',
+          en ? 'This can trigger downstream business actions.' : '消息可能触发下游业务操作。'].join('\n'),
+        buttons: en ? ['Cancel', 'Publish'] : ['取消', '发送']
+      })
+      if (decision.response !== 1 || win.isDestroyed() || event.sender.isDestroyed()) return null
+      const current = kafkaTarget(connectionId)
+      if (current.connection.updatedAt !== conn.updatedAt || current.connection.environmentId !== conn.environmentId) throw new Error('Connection changed')
+      kafka.checkSend(request, ctx.envs.get(conn.environmentId))
+      approved = true
+      result = 'failure'
+      const receipt = await kafka.produce(current, request)
+      detail = 'Partition ' + receipt.partition + ' · Offset ' + receipt.offset
+      result = 'success'
+      return receipt
+    } finally {
+      ctx.opLog.log({ module: 'kafka', connectionId, connectionName: conn.name, environment: env?.name ?? null,
+        action: 'Kafka Produce', target: typeof request?.topic === 'string' ? request.topic.slice(0, 249) : '',
+        result, detail, userConfirmed: approved })
+    }
   })
 
   // ---------------------------------- Redis --------------------------------

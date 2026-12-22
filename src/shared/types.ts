@@ -6,7 +6,7 @@
 
 export const DB_KINDS = ['mysql', 'postgres', 'oracle', 'sqlserver', 'sqlite'] as const
 export type DbDialect = (typeof DB_KINDS)[number]
-export type ConnectionKind = DbDialect | 'ssh' | 'redis' | 'elasticsearch'
+export type ConnectionKind = DbDialect | 'ssh' | 'redis' | 'elasticsearch' | 'kafka'
 
 export interface ConnectionKindMeta {
   kind: ConnectionKind
@@ -23,6 +23,7 @@ export const CONNECTION_KIND_META: Record<ConnectionKind, ConnectionKindMeta> = 
   sqlite: { kind: 'sqlite', label: 'SQLite', defaultPort: null, isDatabase: true },
   ssh: { kind: 'ssh', label: 'SSH / Server', defaultPort: 22, isDatabase: false },
   redis: { kind: 'redis', label: 'Redis', defaultPort: 6379, isDatabase: false },
+  kafka: { kind: 'kafka', label: 'Kafka', defaultPort: 9092, isDatabase: false },
   elasticsearch: { kind: 'elasticsearch', label: 'Elasticsearch', defaultPort: 9200, isDatabase: false }
 }
 
@@ -46,6 +47,9 @@ export interface JumpHostConfig {
 
 /** 连接的非敏感配置（敏感字段单独加密存储） */
 export interface ConnectionConfig {
+  kafkaBrokers?: string
+  kafkaSasl?: 'PLAIN' | 'SCRAM-SHA-256' | 'SCRAM-SHA-512'
+  kafkaCa?: string
   // 通用
   host?: string
   port?: number
@@ -905,6 +909,7 @@ export interface SemanticModel {
 }
 
 export type AiSkillName =
+  | 'java-dto'
   | 'text2sql'
   | 'sql-explain'
   | 'sql-optimize'
@@ -1139,6 +1144,7 @@ export type WorkspaceTabType =
   | 'redis-command'
   | 'es-index'
   | 'es-dsl'
+  | 'kafka'
   | 'api'
   | 'connections'
   | 'environments'

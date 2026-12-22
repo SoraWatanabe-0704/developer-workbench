@@ -116,6 +116,7 @@ export const KIND_COLORS: Record<ConnectionKind, string> = {
   sqlite: '#0f766e',
   ssh: '#4f46e5',
   redis: '#dc2626',
+  kafka: '#6366f1',
   elasticsearch: '#d97706'
 }
 
@@ -127,6 +128,7 @@ export const KIND_SHORT: Record<ConnectionKind, string> = {
   sqlite: 'SL',
   ssh: 'SSH',
   redis: 'R',
+  kafka: 'K',
   elasticsearch: 'ES'
 }
 
@@ -137,6 +139,8 @@ export function connectionSubtitle(c: Connection): string {
       return cfg.filePath || uiText('Common.NoFile')
     case 'ssh':
       return `${cfg.username || 'root'}@${cfg.host || '?'}:${cfg.port || 22}`
+    case 'kafka':
+      return cfg.kafkaBrokers || ''
     case 'elasticsearch':
       return `${cfg.esScheme || 'http'}://${cfg.host || 'localhost'}:${cfg.port || 9200}`
     case 'redis':

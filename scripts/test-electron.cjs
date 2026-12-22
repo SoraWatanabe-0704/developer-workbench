@@ -203,6 +203,117 @@ async function verifyFonts(win, large) {
   console.log('Electron passed: font preview, keyboard and wheel, presentation, multi-window sync, grid, Redis, file, ES and live terminal')
 }
 
+async function preview(win, file) {
+  if (!process.env.WB_PREVIEW_DIR) return
+  await sleep(350)
+  const screenshot = await win.webContents.capturePage()
+  fs.writeFileSync(path.join(process.env.WB_PREVIEW_DIR, file + '.png'), screenshot.resize({ width: 1200 }).toPNG())
+}
+
+async function verifyDto(win, connectionId) {
+  const requests = []
+  const server = require('node:http').createServer(async (req, res) => {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    requests.push(JSON.parse(body))
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ choices: [{ message: { content: 'public class OrdersDTO { /* localFixture */ }' } }] }))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  let child
+  try {
+    const provider = { type: 'openai', model: 'fixture', name: 'Local test', apiKey: 'fixture', baseUrl: 'http://127.0.0.1:' + server.address().port }
+    await js(win, 'window.api.ai.createProvider(' + JSON.stringify(provider) + ')')
+    child = await openWindow(win, { tabs: [{ type: 'table-structure', title: 'orders', params: { connectionId, table: 'orders' } }] })
+    await click(child, '[data-java-dto]')
+    const code = (text) => js(child, "document.querySelector('[data-dto-preview] .view-lines')?.textContent.includes('" + text + "')")
+    await until(() => code('OrdersDTO'), 'local Java preview')
+    assert.equal(requests.length, 0)
+    await preview(child, 'java-dto')
+    await click(child, '[data-dto-ai]')
+    await until(() => code('localFixture'), 'AI Java preview')
+    assert.equal(requests.length, 1)
+    const data = JSON.parse(requests[0].messages.find(m => m.role === 'user').content)
+    assert.deepEqual(Object.keys(data).sort(), ['className', 'columns', 'style', 'table'])
+    assert.equal(data.table, 'orders')
+    assert.ok(data.columns.length)
+    for (const column of data.columns) assert.deepEqual(Object.keys(column).sort(), ['dataType', 'name', 'nullable'])
+    console.log('Electron passed: local Java DTO and explicit AI generation with schema metadata only')
+  } catch (error) {
+    if (child) console.error(await js(child, 'document.body.innerText.slice(-550)'))
+    throw error
+  } finally {
+    child?.destroy()
+    server.close()
+  }
+}
+
+async function verifyKafka(win) {
+  const { Admin } = await import('@platformatic/kafka')
+  const { dialog } = require('electron')
+  const kafkaBrokers = process.env.WB_TEST_KAFKA
+  const admin = new Admin({ clientId: 'wb-e2e', bootstrapBrokers: kafkaBrokers.split(','), autocreateTopics: false })
+  const topic = 'wb-e2e-' + require('node:crypto').randomUUID()
+  const original = dialog.showMessageBox
+  let child, confirmations = 0
+  try {
+    await admin.createTopics({ topics: [topic], partitions: 2, replicas: 1 })
+    const conn = { kind: 'kafka', name: 'Local Kafka', config: { kafkaBrokers } }
+    const test = await js(win, 'window.api.connections.test(' + JSON.stringify(conn) + ')')
+    assert.ok(test.ok, test.message)
+    const { id } = await js(win, 'window.api.connections.create(' + JSON.stringify(conn) + ')')
+    child = await openWindow(win, { tabs: [{ type: 'kafka', title: 'Kafka', params: { connectionId: id } }] })
+    await visible(child, '[data-kafka-overview]')
+    await preview(child, 'kafka-overview')
+    await click(child, '[data-kafka-topic="' + topic + '"]')
+    await click(child, '[data-kafka-page=partitions]')
+    await until(() => js(child, "document.querySelectorAll('.mq-table tbody tr').length === 2"), 'partitions')
+    await click(child, '[data-kafka-page=send]')
+    dialog.showMessageBox = async (parent, opts) => {
+      assert.equal(parent, child)
+      assert.equal(opts.title, 'Kafka')
+      assert.ok(opts.detail.includes(topic))
+      confirmations++
+      return { response: 1 }
+    }
+    await visible(child, '.mq [data-font-scope=kafka] .monaco-editor')
+    await click(child, '[data-kafka-send]')
+    await visible(child, '[data-kafka-receipt]')
+    const sample = { topic, format: 'json', key: 'order-1042', headers: { event: 'payment' },
+      value: '{"orderId":9223372036854775807,"status":"PAID","currency":"CNY","total":128.50}' }
+    await js(child, 'window.api.kafka.send(' + JSON.stringify(id) + ',' + JSON.stringify(sample) + ')')
+    await click(child, '[data-kafka-page=browse]')
+    await click(child, '[data-kafka-run]')
+    await click(child, '[data-kafka-row]')
+    await until(() => js(child, "document.querySelector('.mq pre')?.textContent.includes('9223372036854775807')"), 'lossless JSON')
+    await preview(child, 'kafka-messages')
+    await click(child, '[data-kafka-advanced]')
+    await visible(child, '.mq [data-font-scope=kafka] .monaco-editor .view-line')
+    await click(child, '[data-kafka-run]')
+    await until(() => js(child, "document.querySelectorAll('[data-kafka-row]').length === 2"), 'advanced JSON query')
+    await click(child, '[data-kafka-live]')
+    await click(child, '[data-kafka-stop]')
+    await visible(child, '[data-kafka-run]')
+    const env = await js(child, "window.api.environments.create({name:'E2E restricted',type:'production',isProduction:true})")
+    const prod = await js(child, 'window.api.connections.create(' + JSON.stringify({ ...conn, name: 'Restricted', environmentId: env.id }) + ')')
+    const payload = JSON.stringify({ topic, format: 'json', value: '{}', headers: {} })
+    await assert.rejects(js(child, 'window.api.kafka.send(' + JSON.stringify(prod.id) + ',' + payload + ')'), /Production/)
+    assert.equal(confirmations, 2)
+    const audit = await js(child, "window.api.logs.list({module:'kafka'})")
+    assert.ok(audit.some(item => item.action === 'Kafka Produce' && item.result === 'success' && item.userConfirmed))
+    assert.ok(audit.some(item => item.action === 'Kafka Fetch' && item.target === topic))
+    assert.doesNotMatch(JSON.stringify(audit), /order-1042|9223372036854775807|payment/)
+    console.log('Electron passed: Kafka partitions, confirmed publish, read, live cancellation and production block')
+  } catch (error) {
+    if (child) console.error(await js(child, 'document.body.innerText.slice(-650)'))
+    throw error
+  } finally {
+    dialog.showMessageBox = original
+    child?.destroy()
+    await admin.deleteTopics({ topics: [topic] }).finally(() => admin.close())
+  }
+}
+
 async function verify(win) {
   await visible(win, '.home-start')
   await click(win, '.dialog-surface button[title="关闭"]')
@@ -233,6 +344,8 @@ async function verify(win) {
   assert.equal(await js(large, "document.querySelector('.data-grid tr[aria-rowindex=\"5001\"] td').textContent"), '5000')
   assert.deepEqual(await js(win, 'window.api.session.load()'), snapshot)
   await verifyFonts(win, large)
+  await verifyDto(win, connectionId)
+  if (process.env.WB_TEST_KAFKA) await verifyKafka(win)
   large.destroy()
   const socketDir = process.env.WB_TEST_PG_HOST
   if (socketDir && path.isAbsolute(socketDir)) await verifyPostgres(win, socketDir)

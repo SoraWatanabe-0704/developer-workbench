@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { KafkaCluster, KafkaGroup, KafkaGroupDetail, KafkaPartition, KafkaProgress, KafkaQuery, KafkaReceipt, KafkaSend, KafkaStop } from '../shared/kafka'
 import type {
   AiChatRequest,
   AiProvider,
@@ -154,6 +155,16 @@ const api = {
     esHistory: (connectionId?: string | null) => invoke<{ id: string; connectionId: string | null; indexName: string | null; dsl: string; createdAt: number }[]>('db:esHistory', connectionId),
     apiHistory: (limit?: number) => invoke<import('@shared/types').ApiHistoryEntry[]>('db:apiHistory', limit),
     clearApiHistory: () => invoke<boolean>('db:clearApiHistory')
+  },
+  kafka: {
+    cluster: (id: string) => invoke<KafkaCluster>('kafka:cluster', id),
+    partitions: (id: string, topic: string) => invoke<KafkaPartition[]>('kafka:partitions', id, topic),
+    groups: (id: string) => invoke<KafkaGroup[]>('kafka:groups', id),
+    group: (id: string, group: string) => invoke<KafkaGroupDetail>('kafka:group', id, group),
+    browse: (id: string, request: string, query: KafkaQuery, live: boolean) => invoke<KafkaStop>('kafka:browse', id, request, query, live),
+    onProgress: (callback: (progress: KafkaProgress) => void) => subscribe('kafka:progress', callback),
+    stop: (request: string) => invoke<boolean>('kafka:stop', request),
+    send: (id: string, message: KafkaSend) => invoke<KafkaReceipt | null>('kafka:send', id, message)
   },
   ssh: {
     connect: (connectionId: string) => invoke<{ connectionId: string; host: string; port: number; username: string; connectedAt: number }>('ssh:connect', connectionId),

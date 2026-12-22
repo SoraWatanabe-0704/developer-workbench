@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS, type AppSettings } from './types'
 
-export const FONT_SCOPES = ['sql', 'redis', 'es', 'ssh', 'local', 'file', 'grid'] as const
+export const FONT_SCOPES = ['sql', 'redis', 'es', 'ssh', 'local', 'file', 'kafka', 'grid'] as const
 export type FontScope = typeof FONT_SCOPES[number]
 export interface FontProfile {
   size: number

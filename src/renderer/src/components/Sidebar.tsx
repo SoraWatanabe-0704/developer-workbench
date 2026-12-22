@@ -1,4 +1,5 @@
 import { useApp } from '../store/appStore'
+import { KafkaSidebar } from './sidebar/KafkaSidebar'
 import { ApiSidebar } from './sidebar/ApiSidebar'
 import { DatabaseSidebar, EsSidebar, RedisSidebar, ServersSidebar } from './sidebar/DbSidebar'
 import { LogsSidebar, SettingsSidebar } from './sidebar/MiscSidebar'
@@ -29,6 +30,9 @@ export function Sidebar(): React.JSX.Element | null {
       break
     case 'elasticsearch':
       content = <EsSidebar />
+      break
+    case 'kafka':
+      content = <KafkaSidebar />
       break
     case 'api':
       content = <ApiSidebar />

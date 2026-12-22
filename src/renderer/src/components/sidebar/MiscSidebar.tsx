@@ -209,7 +209,7 @@ export function EnvironmentsSidebar(): React.JSX.Element {
 
 // ------------------------------ 操作日志 ------------------------------
 
-const LOG_MODULES = ['database', 'ssh', 'sftp', 'redis', 'elasticsearch', 'api', 'ai', 'connections', 'settings']
+const LOG_MODULES = ['database', 'ssh', 'sftp', 'redis', 'elasticsearch', 'kafka', 'api', 'ai', 'connections', 'settings']
 
 export function LogsSidebar(): React.JSX.Element {
   const setActiveModule = useApp((s) => s.setActiveModule)

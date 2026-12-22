@@ -24,6 +24,7 @@ const MODULE_LABEL: Record<string, string> = {
   sftp: 'SFTP',
   redis: 'Redis',
   es: 'Elasticsearch',
+  kafka: 'Kafka',
   elasticsearch: 'Elasticsearch',
   api: 'API Client',
   get ai() { return uiText('Logs.AiAssistant') },

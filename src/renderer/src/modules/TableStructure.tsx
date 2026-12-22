@@ -1,11 +1,13 @@
 import { uiText } from '../lib/i18n'
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { ArrowRightLeft, Braces, Columns3, Copy, Database, KeyRound, Link2, Pencil, RefreshCw, Table2, Upload } from 'lucide-react'
 import type { TableStructure as TableStructureType, WorkspaceTab } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, copyText, errMsg, fmtDuration } from '../lib/utils'
 import { Badge, Button, Empty, IconButton, Spinner, cn } from '../components/ui'
 import { AlterTableModal, ErDiagramModal, ImportDataModal, TransferDataModal } from '../components/DbDialogs'
+
+const JavaDtoModal = lazy(() => import('../components/JavaDtoModal').then(m => ({ default: m.JavaDtoModal })))
 
 export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const { connectionId = '', database, table = '' } = tab.params
@@ -15,6 +17,7 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [took, setTook] = useState(0)
+  const [dtoOpen, setDtoOpen] = useState(false)
   const [alterOpen, setAlterOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [erOpen, setErOpen] = useState(false)
@@ -58,7 +61,7 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="work-toolbar flex min-h-11 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
+      <div className="work-toolbar flex min-h-11 shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-border bg-panel px-3">
         <Braces size={14} className="text-teal-600" />
         <span className="text-[13px] font-semibold">{database ? database + '.' : ''}{st.schema ? st.schema + '.' : ''}{st.table}</span>
         {st.comment && <span className="text-[11.5px] text-muted-foreground">· {st.comment}</span>}
@@ -69,6 +72,7 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
         <IconButton size="sm" title={uiText('Common.Refresh')} onClick={() => void load()}>
           <RefreshCw size={14} />
         </IconButton>
+        <Button data-java-dto variant="outline" size="sm" icon={<Braces size={13} />} onClick={() => setDtoOpen(true)} title={uiText('DTO.title')}>Java DTO</Button>
         <Button variant="outline" size="sm" icon={<Pencil size={13} />} onClick={() => setAlterOpen(true)} title={uiText('TableStructure.ManageColumnsAndIndexes')}>
           {uiText('TableStructure.EditSchema')}</Button>
         <Button variant="ghost" size="sm" icon={<Upload size={13} />} onClick={() => setImportOpen(true)} title={uiText('Common.ImportCsvJsonOrSql')}>
@@ -204,6 +208,7 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
         </section>
       </div>
 
+      {dtoOpen && <Suspense fallback={<Spinner />}><JavaDtoModal table={st} close={() => setDtoOpen(false)} /></Suspense>}
       <AlterTableModal open={alterOpen} connectionId={connectionId} database={database} schema={tab.params.schema} table={table} structure={st} onClose={() => setAlterOpen(false)} onDone={() => void load()} />
       <ImportDataModal open={importOpen} connectionId={connectionId} database={database} schema={tab.params.schema} table={table} structure={st} onClose={() => setImportOpen(false)} onDone={() => void load()} />
       <ErDiagramModal open={erOpen} connectionId={connectionId} database={database} schema={tab.params.schema} onClose={() => setErOpen(false)} />

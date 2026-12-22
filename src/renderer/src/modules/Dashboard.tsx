@@ -22,6 +22,10 @@ function openConnectionTab(c: Connection, openTab: ReturnType<typeof useApp.getS
     openTab({ type: 'redis-browser', title: `Redis · ${c.name}`, params: { connectionId: c.id }, dedupeKey: `redis:${c.id}` })
     return
   }
+  if (c.kind === 'kafka') {
+    openTab({ type: 'kafka', title: c.name, params: { connectionId: c.id }, dedupeKey: 'kafka:' + c.id })
+    return
+  }
   if (c.kind === 'elasticsearch') {
     openTab({ type: 'es-dsl', title: `ES DSL · ${c.name}`, params: { connectionId: c.id }, dedupeKey: `es-dsl:${c.id}` })
     return

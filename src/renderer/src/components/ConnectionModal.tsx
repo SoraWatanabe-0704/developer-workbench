@@ -1,3 +1,4 @@
+import { parseBrokers } from '@shared/kafka'
 import { uiText } from '../lib/i18n'
 import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, Eye, EyeOff, FolderOpen, PlugZap, ShieldCheck, XCircle } from 'lucide-react'
@@ -50,6 +51,8 @@ function defaultConfig(kind: ConnectionKind): ConnectionConfig {
       return { host: '', port: 22, username: 'root', authType: 'password', timeoutMs: 15000, keepAliveInterval: 15000 }
     case 'redis':
       return { host: '127.0.0.1', port: 6379, redisMode: 'standalone', db: 0, timeoutMs: 10000 }
+    case 'kafka':
+      return { kafkaBrokers: '127.0.0.1:9092', ssl: false }
     case 'elasticsearch':
       return { esScheme: 'http', host: '127.0.0.1', port: 9200, esAuthType: 'none', timeoutMs: 15000 }
   }
@@ -202,6 +205,11 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
     if (!name.trim()) return uiText('ConnectionModal.EnterAConnectionName')
     if (kind === 'sqlite') {
       if (!cfg.filePath?.trim()) return uiText('ConnectionModal.SelectASqliteDatabaseFile')
+      return null
+    }
+    if (kind === 'kafka') {
+      try { parseBrokers(cfg.kafkaBrokers) } catch { return uiText('K.bad') }
+      if (cfg.kafkaSasl && (!cfg.username?.trim() || (!secrets.password && !isSavedSecret('password')))) return uiText('K.auth')
       return null
     }
     if (!cfg.host?.trim()) return uiText('ConnectionModal.EnterAHost')
@@ -573,6 +581,32 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
                 <Checkbox checked={!!cfg.tls} onChange={(v) => set({ tls: v })} label="TLS" />
               </div>
             </div>
+          </>
+        )}
+
+        {kind === 'kafka' && (
+          <>
+            <Field label={uiText('K.seed')} required>
+              <ExpandableTextarea className="field-mono" value={cfg.kafkaBrokers ?? ''} onChange={e => set({ kafkaBrokers: e.target.value })} placeholder="broker-1:9092, broker-2:9092" />
+            </Field>
+            <div className="grid grid-cols-2 items-center gap-3">
+              <Field label="SASL">
+                <Select value={cfg.kafkaSasl ?? ''} onChange={e => set({ kafkaSasl: (e.target.value || undefined) as ConnectionConfig['kafkaSasl'] })}>
+                  <option value="">{uiText('ConnectionModal.None2')}</option>
+                  {['PLAIN', 'SCRAM-SHA-256', 'SCRAM-SHA-512'].map(s => <option key={s}>{s}</option>)}
+                </Select>
+              </Field>
+              <Toggle label="SSL / TLS" checked={!!cfg.ssl} onChange={ssl => set({ ssl })} />
+            </div>
+            {cfg.kafkaSasl && (
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={uiText('ConnectionModal.Username')} required><Input value={cfg.username ?? ''} onChange={e => set({ username: e.target.value })} /></Field>
+                <SecretInput label={uiText('ConnectionModal.Password3')} saved={isSavedSecret('password')} value={secrets.password || ''} onChange={value => setSec('password', value)} onClear={() => clearSecret('password')} />
+              </div>
+            )}
+            {cfg.ssl ? <Field label={uiText('K.ca')}>
+              <ExpandableTextarea className="field-mono" value={cfg.kafkaCa ?? ''} onChange={e => set({ kafkaCa: e.target.value })} placeholder="-----BEGIN CERTIFICATE-----" />
+            </Field> : <div className="text-xs text-amber-600">{uiText('K.insecure')}</div>}
           </>
         )}
 

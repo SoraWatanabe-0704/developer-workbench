@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@elastic/elasticsearch": "^8.19.2",
+    "@platformatic/kafka": "1.35.0",
     "better-sqlite3": "^11.10.0",
     "ioredis": "^5.11.1",
     "mssql": "^12.8.9",

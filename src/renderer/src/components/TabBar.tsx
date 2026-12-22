@@ -41,6 +41,7 @@ export function tabIcon(type: WorkspaceTabType): React.ReactNode {
     'file-editor': <FileJson size={13} />,
     'redis-browser': <Layers size={13} />,
     'redis-command': <Terminal size={13} />,
+    kafka: <Layers size={13} />,
     'es-index': <Search size={13} />,
     'es-dsl': <Braces size={13} />,
     api: <Send size={13} />,
@@ -175,8 +176,10 @@ export function TabBar(): React.JSX.Element {
         })}
         <button
           type="button"
-          title={activeModule === "database" ? uiText('Common.NewSqlEditor') : uiText('TabBar.NewTerminalTab')}
-          onClick={() => activeModule === 'database'
+          title={activeModule === "kafka" ? "Kafka" : activeModule === "database" ? uiText('Common.NewSqlEditor') : uiText('TabBar.NewTerminalTab')}
+          onClick={() => activeModule === 'kafka'
+            ? useApp.getState().openTab({ type: 'kafka', title: 'Kafka', params: { connectionId: moduleTabs.find(t => t.id === activeTabId)?.params.connectionId } })
+            : activeModule === 'database'
             ? useApp.getState().openTab({ type: 'sql', title: uiText('Common.SqlEditor'), params: {} })
             : openLocalTerminal()}
           className="mx-1.5 flex h-6 w-6 shrink-0 items-center justify-center self-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"

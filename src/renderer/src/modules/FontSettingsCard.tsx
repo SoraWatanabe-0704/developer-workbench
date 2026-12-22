@@ -12,7 +12,7 @@ import { Button, Checkbox, Input, Select, Toggle } from '../components/ui'
 import './FontSettingsCard.css'
 
 type Section = 'default' | FontScope
-const icons = { default: Type, sql: Database, redis: Zap, es: Braces, ssh: Terminal, local: SquareTerminal, file: FileCode2, grid: Table2 }
+const icons = { default: Type, sql: Database, redis: Zap, es: Braces, ssh: Terminal, local: SquareTerminal, file: FileCode2, kafka: Braces, grid: Table2 }
 const sections: Section[] = ['default', ...FONT_SCOPES]
 const weights = [300, 400, 500, 600, 700]
 const weightLabels = ['Fonts.light', 'Fonts.regular', 'Fonts.medium', 'Fonts.semibold', 'Fonts.bold'] as const
@@ -46,6 +46,8 @@ function Sample({ section }: { section: Section }) {
       return <><b>{section === 'ssh' ? 'ops@server' : 'dev@local'}</b> ~/app $ git status{'\n'}On branch <em>main</em>{'\n'}Working tree clean</>
     case 'redis':
       return <><b>redis&gt;</b> SET user:42 <em>"Ada"</em>{'\n'}OK{'\n'}<b>redis&gt;</b> GET user:42{'\n'}<em>"Ada"</em></>
+    case 'kafka':
+      return <>{'{\n  '}<b>"topic"</b>{': '}<em>"order-paid"</em>{',\n  '}<b>"limit"</b>{': 100\n}'}</>
     case 'es':
       return <>{'{\n  '}<b>"query"</b>{': {\n    '}<b>"match"</b>{': { "status": '}<em>"active"</em>{' }\n  }\n}'}</>
     case 'file':
