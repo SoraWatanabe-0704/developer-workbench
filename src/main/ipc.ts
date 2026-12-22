@@ -1,3 +1,4 @@
+import { adjustFont, type FontScope } from '../shared/fonts'
 import { ipcMain, dialog, BrowserWindow, app, session } from 'electron'
 import { QueryRegistry } from './services/database/queryControl'
 import { randomUUID } from 'crypto'
@@ -97,6 +98,11 @@ export function registerIpc(ctx: AppContext): void {
   // ------------------------------- Settings --------------------------------
 
   h('settings:get', () => ctx.settings.get())
+  h('settings:adjustFont', (_e, scope: FontScope, delta: -1 | 0 | 1) => {
+    const saved = ctx.settings.update({ fontProfiles: adjustFont(ctx.settings.get(), scope, delta) })
+    ctx.broadcast('settings:changed', saved)
+    return saved.fontProfiles[scope]?.size ?? saved.editorFontSize
+  })
   h('settings:update', (_e, patch: Partial<AppSettings>) => {
     const saved = ctx.settings.update(patch)
     if ('apiProxyUrl' in patch) applyProxy(saved.apiProxyUrl)

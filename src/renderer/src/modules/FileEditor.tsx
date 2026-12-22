@@ -130,7 +130,7 @@ export function FileEditorPane({ connectionId, path, onSaved }: { connectionId?:
           {uiText('Common.Save')}</Button>
       </div>
       <div className="min-h-0 flex-1" style={{ background: theme === 'dark' ? '#161922' : '#ffffff' }}>
-        <CodeEditor value={st.content} language={langByPath(st.path)} readOnly={st.truncated} onChange={(v) => setSt((s) => ({ ...s, content: v }))} />
+        <CodeEditor fontScope="file" value={st.content} language={langByPath(st.path)} readOnly={st.truncated} onChange={(v) => setSt((s) => ({ ...s, content: v }))} />
       </div>
     </div>
   )

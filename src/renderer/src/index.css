@@ -343,3 +343,29 @@ html.no-animations *::after {
     transition-duration: .001ms !important;
   }
 }
+
+[data-font-text="default"] {
+  font: var(--default-font);
+  font-feature-settings: var(--default-liga);
+}
+[data-font-text="sql"] {
+  font: var(--sql-font);
+  font-feature-settings: var(--sql-liga);
+}
+[data-font-text="redis"], .redis-values .font-mono {
+  font: var(--redis-font);
+  font-feature-settings: var(--redis-liga);
+}
+input[data-font-text="default"] {
+  font: var(--default-font);
+  font-feature-settings: var(--default-liga);
+}
+[data-font-text="sql"] {
+  font: var(--sql-font);
+  font-feature-settings: var(--sql-liga);
+}
+[data-font-text="redis"], .redis-values .font-mono { min-height: calc(1lh + 10px); }
+[data-font-text="es"] {
+  font: var(--es-font);
+  font-feature-settings: var(--es-liga);
+}

@@ -857,7 +857,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         {/* 编辑器 + 结果 */}
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="relative min-h-[120px] flex-[4] border-b border-border bg-card">
-            <CodeEditor
+            <CodeEditor fontScope="sql"
               value={state.sql}
               language="sql"
               onChange={(v) => patch({ sql: v, aiGenerated: v.trim() ? state.aiGenerated : false })}
@@ -877,7 +877,6 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               }}
               options={{
                 lineNumbers: 'on',
-                fontSize: settings.editorFontSize,
                 // 输入时自动弹出补全；Tab 接受当前候选项（也可用 ↑↓ 选择后 Tab / Enter 带出）
                 quickSuggestions: { other: true, comments: false, strings: false },
                 quickSuggestionsDelay: 120,
@@ -985,7 +984,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                 <Empty icon={<Table2 size={26} />} title={uiText('SqlEditor.NoResults')} desc={uiText('SqlEditor.RunSqlToViewResultsOr')} />
               ) : activeResult.error ? (
                 <div className="flex h-full flex-col overflow-auto p-3 font-mono text-[12px] leading-relaxed text-destructive">
-                  <div className="selectable min-h-0 flex-1">
+                  <div data-font-text="sql" data-font-scope="sql" tabIndex={0} className="selectable min-h-0 flex-1">
                     <div className="mb-1 font-semibold">✕ {activeResult.error.message}</div>
                     {activeResult.error.code && <div>{uiText('SqlEditor.ErrorCode')}{activeResult.error.code}</div>}
                     {activeResult.error.line !== undefined && <div>{uiText('SqlEditor.Line')}{activeResult.error.line}{activeResult.error.column !== undefined ? uiText('SqlEditor.Column', activeResult.error.column) : ''}</div>}
@@ -1191,7 +1190,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             </div>
             <div>
               <div className="mb-1 text-[12px] font-medium text-foreground/80">{uiText('SqlEditor.Sql')}</div>
-              <Textarea rows={10} className="font-mono" value={favModal.content} onChange={(e) => setFavModal({ ...favModal, content: e.target.value })} />
+              <Textarea data-font-text="sql" data-font-scope="sql" rows={10} className="font-mono" value={favModal.content} onChange={(e) => setFavModal({ ...favModal, content: e.target.value })} />
             </div>
           </div>
         )}
@@ -1346,7 +1345,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                 <div className="flex items-center justify-between bg-panel px-3 py-1.5 text-[11px] text-muted-foreground">
                   <span>{uiText('SqlEditor.GeneratedSql')}</span>
                 </div>
-                <pre className="selectable overflow-auto bg-[#0f172a] p-3 font-mono text-[12px] leading-relaxed text-slate-100">{aiModalApplyText}</pre>
+                <pre data-font-text="sql" data-font-scope="sql" tabIndex={0} className="selectable overflow-auto bg-[#0f172a] p-3 font-mono text-[12px] leading-relaxed text-slate-100">{aiModalApplyText}</pre>
               </div>
             )}
             <SimpleMarkdown text={aiModal.result.text || uiText('SqlEditor.EmptyResponse')} />
@@ -1412,7 +1411,7 @@ export function SqlConfirmModal({ res, env, onCancel, onConfirm }: { res: SqlExe
                 {c.crossDatabase && <Badge color="purple">{uiText('SqlEditor.CrossDatabase')}</Badge>}
                 {c.targets.length > 0 && <span className="text-[11.5px] text-muted-foreground">{uiText('SqlEditor.Target')}{c.targets.join(', ')}</span>}
               </div>
-              <pre className="selectable max-h-[120px] overflow-auto rounded bg-card p-2 font-mono text-[12px] leading-relaxed">{c.statement}</pre>
+              <pre data-font-text="sql" data-font-scope="sql" tabIndex={0} className="selectable max-h-[120px] overflow-auto rounded bg-card p-2 font-mono text-[12px] leading-relaxed">{c.statement}</pre>
               <div className="mt-1.5 text-[12px] text-amber-700 dark:text-amber-400">{uiText('SqlEditor.Risk')}{c.reason}</div>
             </div>
           ))}

@@ -1,3 +1,4 @@
+import { FontControls } from './components/FontControls'
 import { uiText } from './lib/i18n'
 import React, { useEffect } from 'react'
 import { AlertTriangle, RotateCcw } from 'lucide-react'
@@ -334,6 +335,7 @@ export function App(): React.JSX.Element {
           </div>
         </div>
       </div>
+      <FontControls />
       <StatusBar />
       <ConfirmHost />
       <ToastHost />

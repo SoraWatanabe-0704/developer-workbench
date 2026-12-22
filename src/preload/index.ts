@@ -77,6 +77,7 @@ const api = {
   },
   settings: {
     get: () => invoke<AppSettings>('settings:get'),
+    adjustFont: (scope: import('../shared/fonts').FontScope, delta: -1 | 0 | 1) => invoke<number>('settings:adjustFont', scope, delta),
     update: (patch: Partial<AppSettings>) => invoke<AppSettings>('settings:update', patch)
   },
   session: {

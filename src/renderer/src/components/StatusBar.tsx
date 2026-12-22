@@ -1,6 +1,6 @@
 import { uiText } from '../lib/i18n'
 import { useAiStore } from '../store/aiStore'
-import { Bot, CircleDot, Database, Layers, PanelBottom, ShieldAlert } from 'lucide-react'
+import { Bot, CircleDot, Database, Layers, PanelBottom, Presentation, ShieldAlert } from 'lucide-react'
 import { isWorkspaceModule, useApp } from '../store/appStore'
 
 import { Badge } from './ui'
@@ -50,6 +50,17 @@ export function StatusBar(): React.JSX.Element {
         )}
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        <button
+          data-presentation-mode
+          aria-label={uiText('Fonts.presentation')}
+          aria-pressed={settings.presentationMode}
+          title={settings.presentationMode ? uiText('Fonts.exitPresentation') : uiText('Fonts.startPresentation')}
+          className="flex h-6 items-center gap-1 rounded px-1 hover:bg-muted hover:text-foreground aria-pressed:bg-primary/10 aria-pressed:text-primary"
+          onClick={() => void useApp.getState().updateSettings({ presentationMode: !settings.presentationMode })}
+        >
+          <Presentation size={13} />
+          {settings.presentationMode && uiText('Fonts.presentation')}
+        </button>
         <button className="flex items-center gap-1 hover:text-foreground" onClick={() => openSettings("sql")} title={uiText('StatusBar.SqlExecutionPreferences')}>
           <Database size={11} />  {uiText('StatusBar.SqlMode')} <span className="text-foreground/80">{settings.sqlExecutionMode === 'manual' ? uiText('StatusBar.Manual') : settings.sqlExecutionMode === 'auto' ? uiText('StatusBar.Automatic') : uiText('StatusBar.Mixed')}</span>
         </button>

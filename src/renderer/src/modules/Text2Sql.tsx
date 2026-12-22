@@ -223,7 +223,7 @@ export function Text2Sql({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                 <div>
                   {state.result.sql ? (
                     <div className="bg-[#0f172a]">
-                      <CodeEditor value={state.result.sql} language="sql" height={Math.min(320, Math.max(96, state.result.sql.split('\n').length * 20 + 28))} options={{ readOnly: true, lineNumbers: 'on', glyphMargin: false, folding: false }} />
+                      <CodeEditor fontScope="sql" value={state.result.sql} language="sql" height={Math.min(320, Math.max(96, state.result.sql.split('\n').length * 20 + 28))} options={{ readOnly: true, lineNumbers: 'on', glyphMargin: false, folding: false }} />
                     </div>
                   ) : (
                     <pre className="selectable whitespace-pre-wrap p-3 font-mono text-[12px]">{state.result.text}</pre>

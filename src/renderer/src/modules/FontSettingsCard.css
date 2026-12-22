@@ -1,0 +1,46 @@
+.font-settings { container-type: inline-size; }
+.font-layout { display: grid; grid-template-columns: 195px minmax(0, 1fr); }
+.font-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 8px;
+  background: rgb(var(--panel) / .65);
+  border-right: 1px solid rgb(var(--border));
+}
+.font-sections button { min-height: 38px; }
+.font-sections button:first-child { margin-bottom: 6px; }
+.font-stepper {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid rgb(var(--input));
+  border-radius: 6px;
+}
+.font-stepper:focus-within { border-color: rgb(var(--primary)); }
+.font-stepper button { display: grid; place-items: center; width: 30px; height: 30px; }
+.font-stepper button:enabled:hover { background: rgb(var(--muted)); }
+.font-stepper button:disabled { opacity: .4; }
+.font-stepper input {
+  width: 46px;
+  text-align: center;
+  background: transparent;
+  border-inline: 1px solid rgb(var(--border));
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.font-stepper input::-webkit-inner-spin-button { appearance: none; }
+.font-sample b { color: rgb(var(--primary)); font-weight: inherit; }
+.font-sample em { color: #087653; font-style: normal; }
+.dark .font-sample em { color: #6ee7b7; }
+@container (max-width: 615px) {
+  .font-layout { grid-template-columns: minmax(0, 1fr); }
+  .font-sections {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 8px;
+    border-right: none;
+    border-bottom: 1px solid rgb(var(--border));
+  }
+  .font-sections button { flex-shrink: 0; }
+  .font-sections button:first-child { margin: 0; }
+}

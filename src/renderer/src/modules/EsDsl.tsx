@@ -316,7 +316,7 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             {fields.length > 40 && filteredFields.length === 40 && <span className="shrink-0 text-[10.5px] text-muted-foreground">{uiText('EsDsl.Total')} {fields.length}  {uiText('EsDsl.Fields')}</span>}
           </div>
           <div className="min-h-0 flex-1">
-            <CodeEditor
+            <CodeEditor fontScope="es"
               language="json"
               value={dsl}
               onChange={setDsl}
@@ -452,11 +452,11 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                       <span className="min-w-0 flex-1 truncate font-mono font-semibold text-[12px]">{h._id}</span>
                       <span className="font-mono text-muted-foreground">score {h._score === null ? '-' : h._score.toFixed(3)}</span>
                     </div>
-                    <pre className="selectable max-h-[220px] overflow-auto whitespace-pre-wrap break-all px-2.5 py-2 font-mono text-[11.5px] leading-relaxed">{JSON.stringify(h._source, null, 2)}</pre>
+                    <pre data-font-text="es" data-font-scope="es" tabIndex={0} className="selectable max-h-[220px] overflow-auto whitespace-pre-wrap break-all px-2.5 py-2 font-mono text-[11.5px] leading-relaxed">{JSON.stringify(h._source, null, 2)}</pre>
                     {h.highlight && (
                       <div className="border-t border-border px-2.5 py-1.5">
                         <div className="mb-0.5 text-[10.5px] text-muted-foreground">highlight</div>
-                        <pre className="whitespace-pre-wrap break-all font-mono text-[11px]">{JSON.stringify(h.highlight, null, 2)}</pre>
+                        <pre data-font-text="es" data-font-scope="es" tabIndex={0} className="whitespace-pre-wrap break-all font-mono text-[11px]">{JSON.stringify(h.highlight, null, 2)}</pre>
                       </div>
                     )}
                   </div>
@@ -465,12 +465,12 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               </div>
             ) : rightTab === 'aggs' ? (
               result.aggregations && Object.keys(result.aggregations).length > 0 ? (
-                <pre className="selectable overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-[12px] leading-relaxed">{JSON.stringify(result.aggregations, null, 2)}</pre>
+                <pre data-font-text="es" data-font-scope="es" tabIndex={0} className="selectable overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-[12px] leading-relaxed">{JSON.stringify(result.aggregations, null, 2)}</pre>
               ) : (
                 <div className="py-10 text-center text-[12.5px] text-muted-foreground">{uiText('EsDsl.AddAggsToTheQueryFor')}</div>
               )
             ) : (
-              <pre className="selectable overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-[11.5px] leading-relaxed">{JSON.stringify(result.raw, null, 2)}</pre>
+              <pre data-font-text="es" data-font-scope="es" tabIndex={0} className="selectable overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-[11.5px] leading-relaxed">{JSON.stringify(result.raw, null, 2)}</pre>
             )}
           </div>
 
@@ -510,7 +510,7 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         {favModal && (
           <div className="space-y-2">
             <Input autoFocus value={favModal.name} placeholder={uiText('EsDsl.EGErrorsInTheLast')} onChange={(e) => setFavModal({ ...favModal, name: e.target.value })} />
-            <pre className="max-h-[200px] overflow-auto rounded-lg border border-border bg-panel p-2 font-mono text-[11px]">{favModal.content}</pre>
+            <pre data-font-text="es" data-font-scope="es" tabIndex={0} className="max-h-[200px] overflow-auto rounded-lg border border-border bg-panel p-2 font-mono text-[11px]">{favModal.content}</pre>
           </div>
         )}
       </Modal>
@@ -569,13 +569,13 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                     <span>{uiText('EsDsl.GeneratedDslAddedToTheEditor')}</span>
                     {aiState.scriptType === 'query' || aiState.scriptType === 'aggs' ? <span className="text-emerald-500">{uiText('EsDsl.ReadyToRunDsl')}</span> : <span className="text-amber-500">{uiText('EsDsl.CheckWriteOperationsBeforeRunningThem')}</span>}
                   </div>
-                  <CodeEditor value={aiState.dsl} onChange={(v) => { patchAi({ dsl: v }); setDsl(v) }} language="json" height={190} options={{ minimap: { enabled: false }, lineNumbers: 'on', folding: false }} />
+                  <CodeEditor fontScope="es" value={aiState.dsl} onChange={(v) => { patchAi({ dsl: v }); setDsl(v) }} language="json" height={190} options={{ minimap: { enabled: false }, lineNumbers: 'on', folding: false }} />
                 </div>
               )}
               {aiState.script && (
                 <div className="overflow-hidden rounded-lg border border-border">
                   <div className="border-b border-border bg-panel px-2.5 py-1 text-[11px] text-muted-foreground">{uiText('EsDsl.PainlessScript')}</div>
-                  <CodeEditor value={aiState.script} onChange={(v) => patchAi({ script: v })} language="java" height={130} options={{ minimap: { enabled: false }, lineNumbers: 'on', folding: false }} />
+                  <CodeEditor fontScope="es" value={aiState.script} onChange={(v) => patchAi({ script: v })} language="java" height={130} options={{ minimap: { enabled: false }, lineNumbers: 'on', folding: false }} />
                 </div>
               )}
               {aiState.explanation && (

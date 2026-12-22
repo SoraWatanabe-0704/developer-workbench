@@ -294,8 +294,9 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
           ))}
         </div>
         <div className="flex items-center gap-2">
-          <span className="shrink-0 font-mono text-[13px] font-bold text-red-500">redis&gt;</span>
+          <span data-font-text="redis" className="shrink-0 text-red-500">redis&gt;</span>
           <input
+            data-font-text="redis" data-font-scope="redis"
             ref={inputRef}
             className="field field-mono flex-1"
             placeholder={uiText('RedisCommand.EnterARedisCommandEG')}
@@ -325,7 +326,7 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
         </div>
       </div>
 
-      <div ref={scrollRef} className="selectable min-h-0 flex-1 overflow-y-auto p-3">
+      <div data-font-scope="redis" tabIndex={0} ref={scrollRef} className="selectable min-h-0 flex-1 overflow-y-auto p-3">
         {results.length === 0 ? (
           <Empty icon={<Terminal size={26} />} title={uiText('RedisCommand.PressEnterToRun')} desc={uiText('RedisCommand.RunRedisCommandsSuchAsPing')} />
         ) : (
@@ -334,7 +335,7 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
               <div key={r.id} className={cn('rounded-lg border bg-card', r.ok ? 'border-border' : r.needsConfirm ? 'border-amber-500/40' : 'border-destructive/30')}>
                 <div className="flex items-center gap-2 border-b border-border px-2.5 py-1.5 text-[12px]">
                   <span className="text-red-500">›</span>
-                  <span className="min-w-0 flex-1 truncate font-mono font-semibold">{r.command}</span>
+                  <span data-font-text="redis" className="min-w-0 flex-1 truncate">{r.command}</span>
                   {r.blocked && <Badge color="red">{uiText('RedisCommand.Blocked')}</Badge>}
                   {r.needsConfirm && <Badge color="amber">{uiText('Common.Confirm')}</Badge>}
                   {r.ok ? <Badge color="green">{uiText('Common.Success')}</Badge> : <Badge color="red">{uiText('Common.Failed')}</Badge>}
@@ -342,7 +343,7 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                   <span className="text-[11px] text-muted-foreground">{fmtDuration(r.durationMs)}</span>
                   <span className="text-[10.5px] text-muted-foreground">{fmtTime(r.id.includes('_') ? Date.now() : Date.now()).slice(11, 19)}</span>
                 </div>
-                <pre className={cn('max-h-[260px] overflow-auto whitespace-pre-wrap break-words p-2.5 font-mono text-[12px] leading-relaxed', r.ok ? 'text-foreground/90' : 'text-destructive')}>
+                <pre data-font-text="redis" className={cn('max-h-[260px] overflow-auto whitespace-pre-wrap break-words p-2.5 font-mono text-[12px] leading-relaxed', r.ok ? 'text-foreground/90' : 'text-destructive')}>
                   {r.blocked ? uiText('RedisCommand.Blocked2', r.blockReason || r.error || '') : r.needsConfirm ? uiText('RedisCommand.Confirm2', r.confirmReason || '') : r.ok ? r.formatted || '(empty)' : `${r.error || r.formatted || uiText('RedisCommand.Failed')}`}
                 </pre>
               </div>
@@ -390,7 +391,7 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                   <span>{uiText('RedisCommand.LuaScriptEditable')}</span>
                   <span>{scriptState.script.split('\n').length}  {uiText('Common.Rows')}</span>
                 </div>
-                <CodeEditor value={scriptState.script} onChange={(v) => patchScript({ script: v })} language="lua" height={230} options={{ minimap: { enabled: false }, lineNumbers: 'on', folding: false }} />
+                <CodeEditor fontScope="redis" value={scriptState.script} onChange={(v) => patchScript({ script: v })} language="lua" height={230} options={{ minimap: { enabled: false }, lineNumbers: 'on', folding: false }} />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
@@ -477,7 +478,7 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
             ) : (
               <>
                 {aiModal.command && (
-                  <pre className="selectable overflow-auto rounded-lg bg-[#0f172a] p-3 font-mono text-[12.5px] text-slate-100">{aiModal.command}</pre>
+                  <pre data-font-text="redis" className="selectable overflow-auto rounded-lg bg-[#0f172a] p-3 font-mono text-[12.5px] text-slate-100">{aiModal.command}</pre>
                 )}
                 <SimpleMarkdown text={aiModal.text || ''} />
               </>

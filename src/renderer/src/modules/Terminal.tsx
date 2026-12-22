@@ -1,3 +1,4 @@
+import { resolveFont } from '@shared/fonts'
 import { uiText } from '../lib/i18n'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
@@ -55,6 +56,7 @@ interface PaneProps {
 }
 
 function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, showSearch }: PaneProps): React.JSX.Element {
+  const font = resolveFont(useApp(s => s.settings), kind)
   const themeResolved = useApp((s) => s.themeResolved)
   const containerRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<XTerm | null>(null)
@@ -70,6 +72,20 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
     themeRef.current = themeResolved
     if (termRef.current) termRef.current.options.theme = xtermTheme(themeResolved === 'dark')
   }, [themeResolved])
+
+  // Update the existing renderer without reopening the PTY or SSH channel.
+  useEffect(() => {
+    const term = termRef.current
+    if (!term) return
+    term.options = {
+      fontSize: font.size, fontFamily: font.family, fontWeight: font.weight,
+      lineHeight: font.lineHeight || 1
+    }
+    const frame = requestAnimationFrame(() => {
+      if (containerRef.current?.clientWidth) fitRef.current?.fit()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [font.size, font.family, font.weight, font.lineHeight])
 
   useEffect(() => {
     if (!active) return
@@ -91,8 +107,10 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
     setError(null)
     const term = new XTerm({
       cursorBlink: true,
-      fontSize: 13,
-      fontFamily: '"JetBrains Mono", "SF Mono", Menlo, Consolas, monospace',
+      fontSize: font.size,
+      fontFamily: font.family,
+      fontWeight: font.weight,
+      lineHeight: font.lineHeight || 1,
       theme: xtermTheme(themeRef.current === 'dark'),
       scrollback: 5000,
       allowProposedApi: true,
@@ -139,6 +157,7 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
     })
 
     const ro = new ResizeObserver(() => {
+      if (!el.clientWidth || !el.clientHeight) return
       try {
         fit.fit()
       } catch {
@@ -151,6 +170,7 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
       try {
         await api.terminal.create({ termId, kind, connectionId, shell, cols: term.cols, rows: term.rows })
         if (!disposed) {
+          void api.terminal.resize(termId, term.cols, term.rows).catch(() => undefined)
           setPhase('ready')
           term.focus()
         }
@@ -212,7 +232,7 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
         </div>
       )}
       <div className="relative min-h-0 flex-1">
-        <div ref={containerRef} className="absolute inset-0" />
+        <div data-font-scope={kind} ref={containerRef} className="absolute inset-0" />
         {phase === 'connecting' && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 bg-black/5 text-[12.5px] text-muted-foreground">
             <Spinner size={14} />  {uiText('Terminal.Starting')}{kind === 'ssh' ? ' SSH ' : uiText('Terminal.Local')}{uiText('Terminal.Session')}</div>

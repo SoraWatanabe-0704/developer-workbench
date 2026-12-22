@@ -1027,6 +1027,11 @@ export interface AppSettings {
   locale: 'zh-CN' | 'en-US'
   editorFontFamily: string
   editorFontSize: number
+  editorFontWeight: number
+  editorLineHeight: number
+  editorLigatures: boolean
+  fontProfiles: import('./fonts').FontProfiles
+  presentationMode: boolean
   uiScale: number
   animations: boolean
   sqlExecutionMode: SqlExecutionMode
@@ -1070,6 +1075,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   locale: 'zh-CN',
   editorFontFamily: '"JetBrains Mono", "SF Mono", Menlo, Consolas, monospace',
   editorFontSize: 13,
+  editorFontWeight: 400,
+  editorLineHeight: 0,
+  editorLigatures: false,
+  fontProfiles: {},
+  presentationMode: false,
   uiScale: 1,
   animations: true,
   sqlExecutionMode: 'mixed',

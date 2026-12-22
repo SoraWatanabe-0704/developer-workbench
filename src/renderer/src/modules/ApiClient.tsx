@@ -1006,9 +1006,9 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               )}
               {response.bodyText ? (
                 bodyView === 'pretty' && !response.error ? (
-                  <pre className="selectable whitespace-pre-wrap break-all rounded-lg border border-border bg-card p-3 font-mono text-[12px] leading-relaxed">{prettyBody}</pre>
+                  <pre data-font-text="default" className="selectable whitespace-pre-wrap break-all rounded-lg border border-border bg-card p-3 font-mono text-[12px] leading-relaxed">{prettyBody}</pre>
                 ) : (
-                  <pre className="selectable whitespace-pre-wrap break-all rounded-lg border border-border bg-card p-3 font-mono text-[12px] leading-relaxed">{response.bodyText}</pre>
+                  <pre data-font-text="default" className="selectable whitespace-pre-wrap break-all rounded-lg border border-border bg-card p-3 font-mono text-[12px] leading-relaxed">{response.bodyText}</pre>
                 )
               ) : (
                 !isImageResponse && <div className="text-[12.5px] text-muted-foreground">{uiText('ApiClient.EmptyBody')}</div>
@@ -1059,7 +1059,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             </div>
           )}
           {!sending && response && respTab === 'logs' && (
-            <pre className="selectable whitespace-pre-wrap break-all rounded-lg border border-border bg-card p-3 font-mono text-[12px] leading-relaxed">
+            <pre data-font-text="default" className="selectable whitespace-pre-wrap break-all rounded-lg border border-border bg-card p-3 font-mono text-[12px] leading-relaxed">
               {response.consoleLogs.length ? response.consoleLogs.join('\n') : uiText('ApiClient.NoConsoleOutput')}
             </pre>
           )}

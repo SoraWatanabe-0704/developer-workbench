@@ -1,3 +1,5 @@
+import { resolveFont } from '@shared/fonts'
+import { useApp } from '../store/appStore'
 import { uiText } from '../lib/i18n'
 import { KeyRound } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -25,7 +27,11 @@ export interface DataGridProps {
 export function DataGrid({ columns, rows, maxRows = 5000, dense, onCellDoubleClick, onRowClick, onCellClick, selectedIndex, selectedRowIndices = [], selectedCell, pkColumns = [], className, footerNote }: DataGridProps): React.JSX.Element {
   const shown = useMemo(() => (rows.length > maxRows ? rows.slice(0, maxRows) : rows), [rows, maxRows])
   const viewport = useRef<HTMLDivElement>(null)
-  const rowHeight = dense ? 24 : 28
+  const font = resolveFont(useApp(s => s.settings), 'grid')
+  const lineHeight = Math.ceil(font.size * (font.lineHeight || 1.4))
+  const rowHeight = lineHeight + (dense ? 6 : 10)
+  const indexWidth = Math.max(52, String(shown.length).length * font.size * 0.7 + 24)
+  const previousHeight = useRef(rowHeight)
   const virtual = shown.length > 100
   const [view, setView] = useState({ scrollTop: 0, height: 400 })
   const { start, end } = gridWindow(shown.length, view.scrollTop, view.height, rowHeight)
@@ -33,6 +39,11 @@ export function DataGrid({ columns, rows, maxRows = 5000, dense, onCellDoubleCli
   useLayoutEffect(() => {
     const element = viewport.current
     if (!element || !virtual) return
+    if (previousHeight.current !== rowHeight) {
+      // After a shrink the browser can clamp scrollTop before this effect runs.
+      element.scrollTop = view.scrollTop * rowHeight / previousHeight.current
+      previousHeight.current = rowHeight
+    }
     const measure = (): void => setView({ scrollTop: element.scrollTop, height: element.clientHeight })
     const observer = new ResizeObserver(measure)
     observer.observe(element)
@@ -42,12 +53,12 @@ export function DataGrid({ columns, rows, maxRows = 5000, dense, onCellDoubleCli
       observer.disconnect()
       element.removeEventListener('scroll', measure)
     }
-  }, [virtual, shown.length, columns.length])
+  }, [virtual, shown.length, columns.length, rowHeight])
   const widths = useMemo(() => !virtual ? [] : columns.map(c => {
-    let width = c.length * 10 + 36
-    for (const row of shown.slice(0, 32)) width = Math.max(width, cellText(row[c]).length * 9 + 26)
+    let width = c.length * font.size * 0.8 + 36
+    for (const row of shown.slice(0, 32)) width = Math.max(width, cellText(row[c]).length * font.size * 0.72 + 26)
     return Math.min(420, Math.max(108, width))
-  }), [virtual, columns, shown])
+  }), [virtual, columns, shown, font.size])
   const spacer = (count: number) => count > 0 && (
     <tr aria-hidden="true"><td colSpan={columns.length + 1} style={{ height: count * rowHeight, padding: 0, border: 0 }} /></tr>
   )
@@ -55,12 +66,16 @@ export function DataGrid({ columns, rows, maxRows = 5000, dense, onCellDoubleCli
     return <div className="flex h-full items-center justify-center p-4 text-[12.5px] text-muted-foreground">{uiText('DataGrid.NoColumns')}</div>
   }
   return (
-    <div ref={viewport} className={cn('h-full min-h-0 overflow-auto [overflow-anchor:none]', className)}>
+    <div ref={viewport} data-font-scope="grid" tabIndex={0} className={cn('h-full min-h-0 overflow-auto [overflow-anchor:none]', className)}>
       <table className="data-grid w-max min-w-full selectable" aria-rowcount={shown.length + 1}
-        style={virtual ? { tableLayout: 'fixed', width: widths.reduce((sum, w) => sum + w, 52) } : undefined}>
-        {virtual && <colgroup><col style={{ width: 52 }} />{widths.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>}
+        style={{
+          fontSize: font.size, lineHeight: lineHeight + 'px', fontFamily: font.family, fontWeight: font.weight,
+          fontFeatureSettings: '"liga" 0, "calt" 0',
+          ...(virtual ? { tableLayout: 'fixed', width: widths.reduce((sum, w) => sum + w, indexWidth) } : {})
+        }}>
+        {virtual && <colgroup><col style={{ width: indexWidth }} />{widths.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>}
         <thead>
-          <tr className="text-left text-[11.5px] font-semibold text-foreground/80">
+          <tr className="text-left font-semibold text-foreground/80">
             <th className="w-[46px] text-center text-muted-foreground">#</th>
             {columns.map((c) => (
               <th key={c} title={c} className={cn(pkColumns.includes(c) && 'text-primary')}>
@@ -80,7 +95,7 @@ export function DataGrid({ columns, rows, maxRows = 5000, dense, onCellDoubleCli
               className={cn('hover:bg-accent/50', (selectedIndex === i || selected.has(i)) && 'bg-accent')}
               onClick={() => onRowClick?.(r, i)}
             >
-              <td className="text-right text-[11px] text-muted-foreground">{i + 1}</td>
+              <td className="text-right text-muted-foreground">{i + 1}</td>
               {columns.map((c) => {
                 const v = r[c]
                 const isNull = v === null || v === undefined
@@ -90,7 +105,6 @@ export function DataGrid({ columns, rows, maxRows = 5000, dense, onCellDoubleCli
                     key={c}
                     title={isNull ? 'NULL' : cellText(v).slice(0, 500)}
                     className={cn(
-                      'font-mono text-[12px]',
                       dense && '!py-[2px]',
                       onCellClick && 'cursor-cell',
                       isNull && 'italic text-muted-foreground/70',

@@ -1,3 +1,4 @@
+import { FontSettingsCard } from './FontSettingsCard'
 import { uiText } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -20,7 +21,7 @@ import {
   Upload,
   XCircle
 } from 'lucide-react'
-import { DEFAULT_REDACTION_RULES, DEFAULT_SHORTCUTS, type AiProvider, type AiProviderInput, type AiProviderType, type AiUsageStats, type AppSettings, type McpServerConfig, type RedactionRule, type ShellDangerRule, type SqlExecutionMode } from '@shared/types'
+import { DEFAULT_SETTINGS, DEFAULT_REDACTION_RULES, DEFAULT_SHORTCUTS, type AiProvider, type AiProviderInput, type AiProviderType, type AiUsageStats, type AppSettings, type McpServerConfig, type RedactionRule, type ShellDangerRule, type SqlExecutionMode } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { useAiStore } from '../store/aiStore'
 import { useApiTree } from '../store/apiTreeStore'
@@ -64,23 +65,6 @@ function Card({ children, className }: { children: React.ReactNode; className?: 
 function GeneralSection(): React.JSX.Element {
   const settings = useApp((s) => s.settings)
   const updateSettings = useApp((s) => s.updateSettings)
-  const toast = useApp((s) => s.toast)
-  const [draft, setDraft] = useState<Pick<AppSettings, 'editorFontFamily' | 'editorFontSize' | 'uiScale'>>({
-    editorFontFamily: settings.editorFontFamily,
-    editorFontSize: settings.editorFontSize,
-    uiScale: settings.uiScale
-  })
-
-  useEffect(() => {
-    setDraft({ editorFontFamily: settings.editorFontFamily, editorFontSize: settings.editorFontSize, uiScale: settings.uiScale })
-  }, [settings.editorFontFamily, settings.editorFontSize, settings.uiScale])
-
-  const saveDraft = async (): Promise<void> => {
-    const size = Math.max(10, Math.min(24, Number(draft.editorFontSize) || 13))
-    const scale = Math.max(0.8, Math.min(1.3, Number(draft.uiScale) || 1))
-    await updateSettings({ editorFontFamily: draft.editorFontFamily.trim() || 'monospace', editorFontSize: size, uiScale: scale })
-    toast('success', uiText('Settings.AppearanceSaved'))
-  }
 
   return (
     <div>
@@ -114,32 +98,7 @@ function GeneralSection(): React.JSX.Element {
           </div>
         </Card>
 
-        <Card>
-          <div className="mb-3 text-[13px] font-semibold">{uiText('Settings.Editor')}</div>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <Field label={uiText('Settings.FontFamilyCss')}>
-              <Input mono value={draft.editorFontFamily} onChange={(e) => setDraft({ ...draft, editorFontFamily: e.target.value })} placeholder={'"JetBrains Mono", Menlo, Consolas, monospace'} />
-            </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label={uiText('Settings.FontSizePx')}>
-                <Input type="number" min={10} max={24} value={draft.editorFontSize} onChange={(e) => setDraft({ ...draft, editorFontSize: Number(e.target.value) })} />
-              </Field>
-              <Field label={uiText('Settings.UiScale')}>
-                <Select value={String(draft.uiScale)} onChange={(e) => setDraft({ ...draft, uiScale: Number(e.target.value) })}>
-                  {[0.85, 0.9, 1, 1.1, 1.2, 1.25].map((v) => (
-                    <option key={v} value={v}>{Math.round(v * 100)}%</option>
-                  ))}
-                </Select>
-              </Field>
-            </div>
-          </div>
-          <div className="mt-3 rounded-lg border border-border bg-panel p-3 font-mono text-[13px] leading-relaxed" style={{ fontFamily: draft.editorFontFamily, fontSize: draft.editorFontSize }}>
-            <span className="text-muted-foreground">{uiText('Settings.Preview')}</span> SELECT id, name FROM users WHERE status = 'active' LIMIT 20;
-          </div>
-          <div className="mt-3 flex justify-end">
-            <Button variant="primary" size="sm" icon={<Save size={13} />} onClick={() => void saveDraft()}>{uiText('Settings.SaveEditorSettings')}</Button>
-          </div>
-        </Card>
+        <FontSettingsCard />
 
         <Card>
           <div className="flex items-center justify-between gap-3">
@@ -1599,7 +1558,12 @@ function AboutSection(): React.JSX.Element {
           onClick={async () => {
             const ok = await useApp.getState().confirm({ title: uiText('Settings.ResetSettings'), message: uiText('Settings.ResetAppearanceSqlModeShortcutsAnd'), tone: 'danger', confirmLabel: uiText('Settings.Reset'), requireCheck: uiText('Settings.IConfirmRestoringDefaults') })
             if (!ok) return
-            await updateSettings({ ...settings, theme: 'light', editorFontFamily: '"JetBrains Mono", "SF Mono", Menlo, Consolas, monospace', editorFontSize: 13, uiScale: 1, animations: true, sqlExecutionMode: 'mixed', shortcuts: { ...DEFAULT_SHORTCUTS } })
+            await updateSettings({
+              theme: 'light', uiScale: 1, animations: true, sqlExecutionMode: 'mixed', shortcuts: { ...DEFAULT_SHORTCUTS },
+              editorFontFamily: DEFAULT_SETTINGS.editorFontFamily, editorFontSize: DEFAULT_SETTINGS.editorFontSize,
+              editorFontWeight: DEFAULT_SETTINGS.editorFontWeight, editorLineHeight: DEFAULT_SETTINGS.editorLineHeight,
+              editorLigatures: DEFAULT_SETTINGS.editorLigatures, fontProfiles: {}, presentationMode: false
+            })
             useApp.getState().toast('success', uiText('Settings.DefaultsRestored'))
           }}
         >

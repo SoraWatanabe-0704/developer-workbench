@@ -242,7 +242,7 @@ export function EsIndex({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                         <IconButton size="sm" title={uiText('EsIndex.ViewEditDocument')} onClick={() => openDoc(h)}><Pencil size={12} /></IconButton>
                         <IconButton size="sm" title={uiText('EsIndex.DeleteDocument')} onClick={() => void deleteDoc(h._id)}><Trash2 size={12} className="text-destructive" /></IconButton>
                       </div>
-                      <pre className="selectable max-h-[170px] cursor-pointer overflow-auto whitespace-pre-wrap break-all px-2.5 py-2 font-mono text-[11.5px] leading-relaxed text-foreground/85" onClick={() => openDoc(h)}>
+                      <pre data-font-text="es" data-font-scope="es" tabIndex={0} className="selectable max-h-[170px] cursor-pointer overflow-auto whitespace-pre-wrap break-all px-2.5 py-2 font-mono text-[11.5px] leading-relaxed text-foreground/85" onClick={() => openDoc(h)}>
                         {JSON.stringify(h._source, null, 2)}
                       </pre>
                     </div>
@@ -252,7 +252,7 @@ export function EsIndex({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                 {result.aggregations && Object.keys(result.aggregations).length > 0 && (
                   <div className="mt-3 rounded-lg border border-border bg-card p-2.5">
                     <div className="mb-1 text-[12px] font-semibold">{uiText('Common.Aggregations')}</div>
-                    <pre className="selectable max-h-[260px] overflow-auto whitespace-pre-wrap break-all font-mono text-[11.5px]">{JSON.stringify(result.aggregations, null, 2)}</pre>
+                    <pre data-font-text="es" data-font-scope="es" tabIndex={0} className="selectable max-h-[260px] overflow-auto whitespace-pre-wrap break-all font-mono text-[11.5px]">{JSON.stringify(result.aggregations, null, 2)}</pre>
                   </div>
                 )}
               </>
@@ -296,18 +296,18 @@ export function EsIndex({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               </div>
               <div>
                 <div className="mb-1 flex items-center gap-1.5 text-[12px] font-semibold"><FileJson size={13} />  {uiText('EsIndex.FullMappingsJson')}</div>
-                <pre className="selectable max-h-[360px] overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-[11.5px] leading-relaxed">{JSON.stringify(detail?.mappings ?? {}, null, 2)}</pre>
+                <pre data-font-text="es" data-font-scope="es" tabIndex={0} className="selectable max-h-[360px] overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-[11.5px] leading-relaxed">{JSON.stringify(detail?.mappings ?? {}, null, 2)}</pre>
               </div>
             </div>
           ) : innerTab === 'settings' ? (
-            <pre className="selectable max-h-full overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-[11.5px] leading-relaxed">{JSON.stringify(indexSettings ?? {}, null, 2)}</pre>
+            <pre data-font-text="es" data-font-scope="es" tabIndex={0} className="selectable max-h-full overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-[11.5px] leading-relaxed">{JSON.stringify(indexSettings ?? {}, null, 2)}</pre>
           ) : (
             <div className="space-y-3">
               {Object.keys(stats).length === 0 && <div className="text-[12.5px] text-muted-foreground">{uiText('EsIndex.RefreshToLoadStatisticsPermissionsMay')}</div>}
               {Object.entries(stats).map(([k, v]) => (
                 <div key={k} className="rounded-lg border border-border bg-card">
                   <div className="border-b border-border px-3 py-1.5 text-[12px] font-semibold">{k}</div>
-                  <pre className="selectable max-h-[300px] overflow-auto whitespace-pre-wrap break-all p-3 font-mono text-[11.5px]">{JSON.stringify(v, null, 2)}</pre>
+                  <pre data-font-text="es" data-font-scope="es" tabIndex={0} className="selectable max-h-[300px] overflow-auto whitespace-pre-wrap break-all p-3 font-mono text-[11.5px]">{JSON.stringify(v, null, 2)}</pre>
                 </div>
               ))}
             </div>
@@ -345,9 +345,9 @@ export function EsIndex({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           <div className="space-y-2">
             {docModal.mode !== 'view' && <div className="text-[11.5px] text-muted-foreground">{uiText('EsIndex.EditSourceAsJsonSavingReplaces')}</div>}
             {docModal.mode === 'view' ? (
-              <pre className="selectable max-h-[60vh] overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-[12px] leading-relaxed">{docModal.text}</pre>
+              <pre data-font-text="es" data-font-scope="es" tabIndex={0} className="selectable max-h-[60vh] overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-[12px] leading-relaxed">{docModal.text}</pre>
             ) : (
-              <Textarea autoFocus className="field-mono h-[52vh] text-[12px] leading-relaxed" spellCheck={false} value={docModal.text} onChange={(e) => setDocModal({ ...docModal, text: e.target.value })} />
+              <Textarea data-font-text="es" data-font-scope="es" autoFocus className="field-mono h-[52vh] text-[12px] leading-relaxed" spellCheck={false} value={docModal.text} onChange={(e) => setDocModal({ ...docModal, text: e.target.value })} />
             )}
           </div>
         )}

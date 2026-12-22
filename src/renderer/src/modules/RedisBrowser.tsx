@@ -347,10 +347,10 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                 </div>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-y-auto p-3">
+              <div data-font-scope="redis" tabIndex={0} className="redis-values min-h-0 flex-1 overflow-y-auto p-3">
                 {value.kind === 'string' && (
                   <div className="flex h-full flex-col gap-2">
-                    <Textarea className="field-mono min-h-[160px] flex-1 text-[12.5px]" value={strVal} onChange={(e) => setStrVal(e.target.value)} spellCheck={false} />
+                    <Textarea data-font-text="redis" data-font-scope="redis" className="field-mono min-h-[160px] flex-1 text-[12.5px]" value={strVal} onChange={(e) => setStrVal(e.target.value)} spellCheck={false} />
                     <div className="flex items-center justify-between">
                       <span className="text-[11.5px] text-muted-foreground">{strVal.length}  {uiText('RedisBrowser.Characters')} {new Blob([strVal]).size}  {uiText('RedisBrowser.Bytes')}</span>
                       <Button
@@ -593,7 +593,7 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                         : uiText('RedisBrowser.StringValue')
               }
             >
-              <Textarea rows={4} className="field-mono text-[12px]" value={newKeyModal.value} disabled={newKeyModal.type === 'stream'} onChange={(e) => setNewKeyModal({ ...newKeyModal, value: e.target.value })} />
+              <Textarea data-font-text="redis" data-font-scope="redis" rows={4} className="field-mono text-[12px]" value={newKeyModal.value} disabled={newKeyModal.type === 'stream'} onChange={(e) => setNewKeyModal({ ...newKeyModal, value: e.target.value })} />
             </Field>
           </div>
         )}
