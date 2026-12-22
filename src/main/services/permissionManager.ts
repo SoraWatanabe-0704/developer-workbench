@@ -189,7 +189,7 @@ export function classifyShellCommand(command: string, opts?: ShellClassifyOption
     try {
       if (new RegExp(rule.pattern, 'i').test(cmd)) {
         reasons.push(`命中自定义危险规则：${rule.name}`)
-        risk = 'confirm'
+        if (risk !== 'danger') risk = 'confirm'
         if (/danger|高危/i.test(rule.name)) risk = 'danger'
       }
     } catch {

@@ -22,10 +22,13 @@ export function ActivityBar(): React.JSX.Element {
   const setActiveModule = useApp((s) => s.setActiveModule)
   const t = useT()
   return (
-    <div className="flex w-[54px] shrink-0 flex-col items-center gap-1 border-r border-border bg-sidebar py-2">
+    <nav className="app-rail flex w-[62px] shrink-0 flex-col items-center gap-1.5 overflow-y-auto py-4">
       {ITEMS.map((it) => (
         <button
           key={it.key}
+          aria-label={t(it.i18n)}
+          aria-current={active === it.key ? 'page' : undefined}
+          data-module={it.key}
           title={t(it.i18n) === it.i18n ? it.fallback : t(it.i18n)}
           onClick={() => {
             if (it.key === 'terminal') {
@@ -38,14 +41,14 @@ export function ActivityBar(): React.JSX.Element {
             setActiveModule(it.key)
           }}
           className={cn(
-            'relative flex h-9 w-9 items-center justify-center rounded-lg transition-colors',
+            'relative flex shrink-0 h-10 w-10 items-center justify-center rounded-lg transition-colors',
             active === it.key ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
           )}
         >
-          {active === it.key && <span className="absolute -left-[7px] top-2 h-5 w-[3px] rounded-r bg-primary" />}
+          {active === it.key && <span className="absolute -left-[11px] top-2.5 h-5 w-[3px] rounded-r bg-indigo-300" />}
           {it.icon}
         </button>
       ))}
-    </div>
+    </nav>
   )
 }

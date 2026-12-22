@@ -14,7 +14,7 @@ import { RedisService } from './services/redisService'
 import { EsService } from './services/esService'
 import { ApiStore } from './services/api/apiStore'
 import { HttpClientService } from './services/api/httpClient'
-import { ApiRunnerService, ApiStreamService } from './services/api/apiStreamService'
+import { ApiRunnerService, WindowStreams } from './services/api/apiStreamService'
 import { AiAssistant } from './services/ai/assistant'
 import { LocalShellService } from './services/localShellService'
 import { BackupService } from './services/backupService'
@@ -48,7 +48,7 @@ export interface AppContext {
   es: EsService
   http: HttpClientService
   apiRunner: ApiRunnerService
-  apiStream: ApiStreamService
+  apiStream: WindowStreams
   ai: AiAssistant
   localShell: LocalShellService
   backups: BackupService
@@ -102,7 +102,7 @@ export function createAppContext(userDataDir: string): AppContext {
   const es = new EsService(conns, tunnels, history, opLog, fileLog)
   const http = new HttpClientService(apiStore, settings, history, opLog)
   const apiRunner = new ApiRunnerService(apiStore, http)
-  const apiStream = new ApiStreamService(apiStore, http)
+  const apiStream = new WindowStreams(apiStore, http)
   const favorites = new FavoritesService(db)
   const dbExtras = new DatabaseExtrasService(dbService, conns, opLog)
   const aiUsage = new AiUsageService(db)

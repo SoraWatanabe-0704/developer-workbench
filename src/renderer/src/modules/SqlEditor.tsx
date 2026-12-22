@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { uiText } from '../lib/i18n'
+import { loadObjects } from '../lib/tableIndex'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { editor as MonacoEditor, IDisposable } from 'monaco-editor'
 import {
   AlertTriangle,
@@ -14,6 +16,7 @@ import {
   History,
   Languages,
   ListTree,
+  MoreHorizontal,
   Play,
   RefreshCw,
   Save,
@@ -30,7 +33,7 @@ import {
 import type { DbDialect, Environment, QueryFavorite, QueryResult, ResultError, SqlConfirmationItem, SqlExecuteResponse, SqlStatementAnalysis, WorkspaceTab } from '@shared/types'
 import { DB_KINDS } from '@shared/types'
 import { useApp } from '../store/appStore'
-import { api, cellText, cn, downloadText, errMsg, fmtDuration, fmtTime, shortcutLabel } from '../lib/utils'
+import { api, cellText, cn, downloadText, errMsg, fmtDuration, fmtTime, matchShortcut, shortcutLabel } from '../lib/utils'
 import { Badge, Button, Checkbox, Empty, IconButton, Modal, Segmented, Select, Spinner, Textarea } from '../components/ui'
 import { CodeEditor } from '../components/CodeEditor'
 import { registerSqlCompletion } from '../lib/sqlCompletion'
@@ -44,6 +47,7 @@ interface SqlTabState {
   database?: string
   aiGenerated: boolean
   running: boolean
+  queryId?: string
   results: QueryResult[]
   analysis: SqlStatementAnalysis[]
   activeIdx: number
@@ -54,12 +58,35 @@ interface SqlTabState {
   showFavorites: boolean
 }
 
-const tabCache = new Map<string, SqlTabState>()
+// The editor unmounts on tab switches. Notify the current subscriber, even for an older execution.
+class SqlTabSession {
+  private listeners = new Set<() => void>()
+  private revision = 0
+  constructor(readonly state: SqlTabState) {}
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+  snapshot = () => this.revision
+  patch = (changes: Partial<SqlTabState>): void => {
+    Object.assign(this.state, changes)
+    this.revision++
+    for (const listener of this.listeners) listener()
+  }
+}
 
-function getState(tab: WorkspaceTab): SqlTabState {
-  let st = tabCache.get(tab.id)
-  if (!st) {
-    st = {
+const tabCache = new Map<string, SqlTabSession>()
+const unsubscribe = useApp.subscribe(({ tabs }, previous) => {
+  if (tabs === previous.tabs || tabs.length > previous.tabs.length) return
+  const open = new Set(tabs.map(t => t.id))
+  for (const id of tabCache.keys()) if (!open.has(id)) tabCache.delete(id)
+})
+if (import.meta.hot) import.meta.hot.dispose(unsubscribe)
+
+function getSession(tab: WorkspaceTab): SqlTabSession {
+  let session = tabCache.get(tab.id)
+  if (!session) {
+    session = new SqlTabSession({
       sql: tab.params.sql ?? '',
       database: tab.params.database,
       aiGenerated: !!tab.params.aiGenerated,
@@ -71,10 +98,10 @@ function getState(tab: WorkspaceTab): SqlTabState {
       message: null,
       showHistory: false,
       showFavorites: false
-    }
-    tabCache.set(tab.id, st)
+    })
+    tabCache.set(tab.id, session)
   }
-  return st
+  return session
 }
 
 function rowsToCsv(columns: string[], rows: Record<string, unknown>[]): string {
@@ -153,11 +180,11 @@ function explainPlanText(r: QueryResult): string {
 }
 
 function formatErrorForPrompt(err: ResultError): string {
-  const parts = [err.message || '执行失败']
-  if (err.code) parts.push(`错误码：${err.code}`)
-  if (err.line !== undefined) parts.push(`行：${err.line}`)
-  if (err.column !== undefined) parts.push(`列：${err.column}`)
-  if (err.position !== undefined) parts.push(`字符偏移：${err.position}`)
+  const parts = [err.message || uiText('RedisCommand.ExecutionFailed')]
+  if (err.code) parts.push(uiText('SqlEditor.ErrorCode2', err.code))
+  if (err.line !== undefined) parts.push(uiText('SqlEditor.Line2', err.line))
+  if (err.column !== undefined) parts.push(uiText('SqlEditor.Column2', err.column))
+  if (err.position !== undefined) parts.push(uiText('SqlEditor.Offset', err.position))
   return parts.join('\n')
 }
 
@@ -185,16 +212,9 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const updateTab = useApp((s) => s.updateTab)
 
   const dbConns = useMemo(() => connections.filter((c) => (DB_KINDS as readonly string[]).includes(c.kind)), [connections])
-  const state = getState(tab)
-  const [, setTick] = useState(0)
-  const rerender = useCallback(() => setTick((t) => t + 1), [])
-  const patch = useCallback(
-    (p: Partial<SqlTabState>) => {
-      Object.assign(state, p)
-      rerender()
-    },
-    [state, rerender]
-  )
+  const session = getSession(tab)
+  useSyncExternalStore(session.subscribe, session.snapshot)
+  const { state, patch } = session
 
   const connectionId = tab.params.connectionId ?? ''
   const conn = connections.find((c) => c.id === connectionId)
@@ -231,6 +251,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const completionCtxRef = useRef({ connectionId: '', database: undefined as string | undefined, databases: [] as string[], tables: [] as string[], views: [] as string[], columns: {} as Record<string, string[]> })
   completionCtxRef.current = { connectionId, database: selectedDb, databases: dbs, tables: schemaMeta.tables, views: schemaMeta.views, columns: schemaMeta.columns }
   const completionRef = useRef<{ dispose: () => void } | null>(null)
+  const [toolsExpanded, setToolsExpanded] = useState(false)
   const [dbLoading, setDbLoading] = useState(false)
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null)
   const [history, setHistory] = useState<{ id: string; sql: string; status: string; durationMs: number | null; rowsAffected: number | null; error: string | null; aiGenerated: boolean; createdAt: number }[]>([])
@@ -308,7 +329,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       setDbs(list)
     } catch (e) {
       setDbs([])
-      toast('error', '获取数据库列表失败：' + errMsg(e))
+      toast('error', uiText('SqlEditor.CannotListDatabases') + errMsg(e))
     } finally {
       setDbLoading(false)
     }
@@ -328,7 +349,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     setSchemaMeta({ tables: [], views: [], columns: {} })
     void (async () => {
       try {
-        const objs = await api.db.listObjects(connectionId, selectedDb)
+        const objs = await loadObjects(connectionId, selectedDb)
         if (!alive) return
         const tables = objs.tables ?? []
         const views = objs.views ?? []
@@ -393,7 +414,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
 
   const openSqlFile = useCallback(async () => {
     try {
-      const path = await api.dialog.pickFile({ title: '打开 SQL 文件', filters: [{ name: 'SQL 文件', extensions: ['sql', 'txt'] }] })
+      const path = await api.dialog.pickFile({ title: uiText('SqlEditor.OpenSqlFile'), filters: [{ name: uiText('SqlEditor.SqlFiles'), extensions: ['sql', 'txt'] }] })
       if (!path) return
       const text = await api.file.readText(path)
       patch({ sql: text, aiGenerated: false, results: [], analysis: [], activeIdx: 0, pinnedResultIdxs: [], message: null })
@@ -401,9 +422,9 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       setSelection(null)
       updateTabParams(tab.id, { filePath: path })
       updateTab(tab.id, { title: path.split(/[\\/]/).pop() || tab.title })
-      toast('success', `已打开 ${path}`)
+      toast('success', uiText('SqlEditor.Opened', path))
     } catch (e) {
-      toast('error', '打开文件失败：' + errMsg(e))
+      toast('error', uiText('SqlEditor.OpenFailed') + errMsg(e))
     }
   }, [patch, tab.id, tab.title, updateTabParams, updateTab, toast])
 
@@ -413,16 +434,16 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         let path = tab.params.filePath
         if (!path || saveAs) {
           const suggested = path?.split(/[\\/]/).pop() || `query-${new Date().toISOString().slice(0, 10)}.sql`
-          const picked = await api.dialog.pickSavePath(suggested, [{ name: 'SQL 文件', extensions: ['sql'] }])
+          const picked = await api.dialog.pickSavePath(suggested, [{ name: uiText('SqlEditor.SqlFiles'), extensions: ['sql'] }])
           if (!picked) return
           path = picked
         }
         await api.file.writeText(path, state.sql)
         updateTabParams(tab.id, { filePath: path })
         updateTab(tab.id, { title: path.split(/[\\/]/).pop() || tab.title })
-        toast('success', `已保存到 ${path}`)
+        toast('success', uiText('SqlEditor.SavedTo', path))
       } catch (e) {
-        toast('error', '保存文件失败：' + errMsg(e))
+        toast('error', uiText('SqlEditor.SaveFailed') + errMsg(e))
       }
     },
     [state.sql, tab.params.filePath, tab.id, tab.title, updateTabParams, updateTab, toast]
@@ -477,44 +498,48 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         pinnedResultIdxs: [],
         durationMs: res.totalDurationMs,
         message: res.cancelled
-          ? { kind: 'warn', text: `查询已取消（已完成 ${res.results?.length ?? 0} 条语句）` }
+          ? { kind: 'warn', text: uiText('SqlEditor.QueryCanceledStatementsCompleted', res.results?.filter(r => !r.error).length ?? 0) }
           : err?.error
             ? { kind: 'error', text: err.error.message }
-            : { kind: 'ok', text: `执行成功 · ${res.results?.length ?? 0} 条语句 · ${fmtDuration(res.totalDurationMs)}` }
+            : { kind: 'ok', text: uiText('SqlEditor.SuccessStatements', res.results?.length ?? 0, fmtDuration(res.totalDurationMs)) }
       })
     } else if (res.status === 'blocked') {
-      patch({ message: { kind: 'error', text: res.error || '该操作被策略禁止执行' } })
-      toast('error', res.error || '该操作被策略禁止执行')
+      patch({ message: { kind: 'error', text: res.error || uiText('SqlEditor.BlockedByPolicy') } })
+      toast('error', res.error || uiText('SqlEditor.BlockedByPolicy'))
     } else if (res.status === 'error') {
-      patch({ message: { kind: 'error', text: res.error || '执行失败' } })
+      patch({ message: { kind: 'error', text: res.error || uiText('RedisCommand.Failed') } })
     }
     if (state.showHistory) void loadHistory()
   }
 
   const cancelSql = async (): Promise<void> => {
-    if (!connectionId) return
+    const id = state.queryId
+    if (!id) return
     try {
-      await api.db.cancelQuery(connectionId)
-      patch({ message: { kind: 'warn', text: '正在取消查询…' } })
+      patch({ message: { kind: 'warn', text: uiText('SqlEditor.CancelingQuery') } })
+      await api.db.cancelQuery(id)
     } catch (e) {
       toast('error', errMsg(e))
     }
   }
 
   const runSql = async (sqlText: string, opts?: { onlyStatementIndex?: number }): Promise<void> => {
+    if (state.running) return
     const text = sqlText.trim()
     if (!text) {
-      toast('warning', '请输入要执行的 SQL')
+      toast('warning', uiText('SqlEditor.EnterSql'))
       return
     }
     if (!connectionId) {
-      toast('warning', '请先在工具栏选择一个数据库连接')
+      toast('warning', uiText('SqlEditor.SelectADatabaseConnectionFirst'))
       return
     }
     const prevRunning = state.running
-    patch({ running: true, message: { kind: 'ok', text: '执行中…' } })
+    const queryId = crypto.randomUUID()
+    patch({ running: true, queryId, message: { kind: 'ok', text: uiText('Common.Running') } })
     try {
       const req = {
+        queryId,
         connectionId,
         sql: text,
         mode: settings.sqlExecutionMode,
@@ -527,7 +552,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       if (res.status === 'awaiting-confirmation') {
         const ok = await new Promise<boolean>((resolve) => setConfirmState({ res, env: envOf(conn?.environmentId ?? null), resolve }))
         if (!ok) {
-          patch({ message: { kind: 'warn', text: '已取消执行' }, running: prevRunning })
+          patch({ message: { kind: 'warn', text: uiText('SqlEditor.Canceled') }, running: prevRunning })
           void api.logs.count()
           return
         }
@@ -537,7 +562,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     } catch (e) {
       patch({ message: { kind: 'error', text: errMsg(e) } })
     } finally {
-      patch({ running: false })
+      patch({ running: false, queryId: undefined })
     }
   }
 
@@ -574,13 +599,13 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     override?: { sql?: string; error?: string; plan?: string; convert?: ConvertOptions }
   ): Promise<void> => {
     const titleMap: Record<SkillName, string> = {
-      'sql-explain': 'AI 解释 SQL',
-      'sql-optimize': 'AI 优化建议',
-      'sql-fix': 'AI 修复 SQL',
-      'sql-convert': override?.convert?.mode === 'rewrite' ? 'AI 等价重写 SQL' : 'AI 方言转换 SQL'
+      'sql-explain': uiText('SqlEditor.ExplainSql'),
+      'sql-optimize': uiText('SqlEditor.OptimizationTips'),
+      'sql-fix': uiText('SqlEditor.FixSql'),
+      'sql-convert': override?.convert?.mode === 'rewrite' ? uiText('SqlEditor.RewriteSql') : uiText('SqlEditor.ConvertSqlDialect')
     }
     const text = (override?.sql ?? effectiveSql()).trim()
-    if (!text) return toast('warning', '请先输入 SQL')
+    if (!text) return toast('warning', uiText('SqlEditor.EnterSqlFirst'))
     const skillParams: Record<string, unknown> = {
       sql: text,
       dialect,
@@ -613,7 +638,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     try {
       const res = await api.ai.skill({ skill, messages: [], skillParams })
       setAiModal({ title, result: res, applyKey })
-      if (!res.ok) toast('error', res.error || 'AI 调用失败')
+      if (!res.ok) toast('error', res.error || uiText('Common.AiRequestFailed'))
     } catch (e) {
       setAiModal({ title, result: { ok: false, text: '', error: errMsg(e) }, applyKey })
     } finally {
@@ -632,7 +657,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   runRef.current = executeFromEditor
   const keyRef = useRef<(e: KeyboardEvent) => boolean>(() => false)
   keyRef.current = (e: KeyboardEvent): boolean => {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+    if (matchShortcut(e, settings.shortcuts.executeSql)) {
       e.preventDefault()
       runRef.current('auto')
       return true
@@ -651,6 +676,8 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   }
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
+      if (e.isComposing || document.querySelector('.dialog-backdrop')) return
+      if (e.target instanceof Element && e.target.closest('.assistant-pane')) return
       if (keyRef.current(e)) e.stopPropagation()
     }
     window.addEventListener('keydown', handler, true)
@@ -677,11 +704,11 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   // ------------------------------- 渲染 -------------------------------
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
+    <div className="sql-workspace flex h-full min-h-0 flex-col bg-background">
       {/* 工具栏 */}
-      <div className="flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border bg-panel px-2.5">
+      <div data-expanded={toolsExpanded} className="work-toolbar sql-toolbar flex min-h-11 shrink-0 items-center gap-1.5 border-b border-border bg-panel px-2.5">
         <Select
-          className="h-7 w-[190px] text-[12px]"
+          disabled={state.running} className="h-7 w-[190px] text-[12px]"
           value={connectionId}
           onChange={(e) => {
             const id = e.target.value
@@ -691,7 +718,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             if (c && tab.title.startsWith('SQL ·')) updateTab(tab.id, { title: `SQL · ${c.name}` })
           }}
         >
-          <option value="">选择数据库连接…</option>
+          <option value="">{uiText('Common.SelectConnection')}</option>
           {dbConns.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name} ({c.kind})
@@ -699,22 +726,21 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           ))}
         </Select>
         {state.aiGenerated && (
-          <Badge color="purple" className="gap-1" title="这条 SQL 由 AI 生成；无论读写，执行前都必须人工确认">
-            <Sparkles size={10} /> AI 生成 · 执行前需确认
-          </Badge>
+          <Badge color="purple" className="gap-1" title={uiText('SqlEditor.AllAiGeneratedSqlRequiresConfirmation')}>
+            <Sparkles size={10} />  {uiText('Common.AiGeneratedVerifyBeforeRunning')}</Badge>
         )}
         {conn?.kind !== 'sqlite' && (
           <Select
             className="h-7 w-[150px] text-[12px]"
             value={tab.params.database ?? state.database ?? ''}
-            disabled={dbLoading}
+            disabled={dbLoading || state.running}
             onChange={(e) => {
               updateTabParams(tab.id, { database: e.target.value || undefined })
               patch({ database: e.target.value || undefined })
             }}
-            title="当前 SQL 默认数据库（执行语句与 AI 上下文都使用此库）"
+            title={uiText('SqlEditor.DefaultDatabaseForExecutionAndAi')}
           >
-            <option value="">{conn ? (conn.config.database || '默认数据库') : '数据库'}</option>
+            <option value="">{conn ? (conn.config.database || uiText('Common.DefaultDatabase')) : uiText('Common.Database')}</option>
             {dbs.map((d) => (
               <option key={d} value={d}>
                 {d}
@@ -730,8 +756,8 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         )}
         <div className="mx-1 h-5 w-px bg-border" />
         {state.running ? (
-          <Button variant="primary" size="sm" icon={<Square size={12} />} onClick={() => void cancelSql()} title="取消正在执行的查询">
-            取消
+          <Button variant="primary" size="sm" disabled={dialect === "sqlite"} icon={<Square size={12} />} onClick={() => void cancelSql()} title={dialect === "sqlite" ? uiText('SqlEditor.SqliteCannotCancelQueries') : uiText('SqlEditor.CancelRunningQuery')}>
+            {dialect === "sqlite" ? uiText('Common.Running') : uiText('Common.Cancel')}
           </Button>
         ) : (
           <Button
@@ -739,20 +765,18 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             size="sm"
             icon={<Play size={13} />}
             onClick={() => executeFromEditor('auto')}
-            title={`执行选中内容或全部 SQL（${shortcutLabel(settings.shortcuts.executeSql)}）`}
+            title={uiText('SqlEditor.RunSelectionOrAllSql', shortcutLabel(settings.shortcuts.executeSql))}
           >
-            执行
-          </Button>
+            {uiText('Common.Run')}</Button>
         )}
-        <Button variant="outline" size="sm" disabled={state.running} onClick={() => executeFromEditor('current')} title="仅执行光标所在的语句">
-          当前语句
-        </Button>
+        <Button variant="outline" size="sm" disabled={state.running} onClick={() => executeFromEditor('current')} title={uiText('SqlEditor.RunStatementAtCursor')}>
+          {uiText('SqlEditor.Current')}</Button>
         <Button variant="ghost" size="sm" icon={<ListTree size={13} />} disabled={!connectionId || !state.sql.trim()} onClick={async () => {
           try {
             const sqlForExplain = effectiveSql()
             const res = await api.db.explain(connectionId, sqlForExplain)
             patch({
-              message: res.ok ? { kind: 'ok', text: `执行计划（原生 EXPLAIN · ${fmtDuration(res.durationMs)}）` } : { kind: 'error', text: res.error || 'EXPLAIN 失败' },
+              message: res.ok ? { kind: 'ok', text: uiText('SqlEditor.ExecutionPlanExplain', fmtDuration(res.durationMs)) } : { kind: 'error', text: res.error || uiText('SqlEditor.ExplainFailed') },
               results: res.ok ? [{ index: 0, statement: sqlForExplain, kind: 'EXPLAIN', columns: res.planRows?.length ? Object.keys(res.planRows[0]) : ['execution plan'], rows: res.planRows?.length ? res.planRows : res.planText.split('\n').map((l) => ({ 'execution plan': l })), rowCount: res.planRows?.length ?? res.planText.split('\n').length, affectedRows: null, durationMs: Math.round(res.durationMs) }] : state.results,
               activeIdx: 0,
               pinnedResultIdxs: [],
@@ -764,66 +788,66 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         }}>
           EXPLAIN
         </Button>
-        <div className="mx-1 h-5 w-px bg-border" />
-        <Button variant="ghost" size="sm" icon={<Sparkles size={13} />} onClick={() => openTab({ type: 'text2sql', title: '自然语言 → SQL', params: { connectionId, database: tab.params.database ?? state.database } })}>
-          AI 生成 SQL
-        </Button>
-        <Button variant="ghost" size="sm" icon={<Bot size={13} />} loading={aiBusy === 'sql-explain'} disabled={!state.sql.trim()} onClick={() => void runSkill('sql-explain')}>
-          解释
-        </Button>
-        <Button variant="ghost" size="sm" icon={<Wrench size={13} />} loading={aiBusy === 'sql-optimize'} disabled={!state.sql.trim()} onClick={() => void runSkill('sql-optimize')}>
-          优化
-        </Button>
-        <Button variant="ghost" size="sm" icon={<Wrench size={13} />} loading={aiBusy === 'sql-fix'} disabled={!state.sql.trim()} onClick={() => void runSkill('sql-fix')}>
-          修复
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={<Languages size={13} />}
-          loading={aiBusy === 'sql-convert'}
-          disabled={!state.sql.trim()}
-          onClick={() =>
-            setConvertModal({
-              mode: 'convert',
-              targetDialect: dialect === 'mysql' ? 'postgres' : 'mysql',
-              instructions: ''
-            })
-          }
-          title="SQL 方言转换 / 等价重写"
-        >
-          转换
-        </Button>
-        <div className="ml-auto flex items-center gap-0.5">
+        <IconButton className="sql-more ml-auto" aria-expanded={toolsExpanded} active={toolsExpanded}
+          title={toolsExpanded ? uiText('SqlEditor.CollapseTools') : uiText('SqlEditor.MoreToolsAiFilesHistoryAnd')} onClick={() => setToolsExpanded(!toolsExpanded)}>
+          <MoreHorizontal size={17} />
+        </IconButton>
+        <div className="sql-ai flex flex-wrap items-center gap-0.5">
+          <Button variant="ghost" size="sm" icon={<Sparkles size={13} />} onClick={() => openTab({ type: 'text2sql', title: uiText('Common.TextToSql'), params: { connectionId, database: tab.params.database ?? state.database } })}>
+            {uiText('SqlEditor.GenerateSql')}</Button>
+          <Button variant="ghost" size="sm" icon={<Bot size={13} />} loading={aiBusy === 'sql-explain'} disabled={!state.sql.trim()} onClick={() => void runSkill('sql-explain')}>
+            {uiText('SqlEditor.Explain')}</Button>
+          <Button variant="ghost" size="sm" icon={<Wrench size={13} />} loading={aiBusy === 'sql-optimize'} disabled={!state.sql.trim()} onClick={() => void runSkill('sql-optimize')}>
+            {uiText('SqlEditor.Optimize')}</Button>
+          <Button variant="ghost" size="sm" icon={<Wrench size={13} />} loading={aiBusy === 'sql-fix'} disabled={!state.sql.trim()} onClick={() => void runSkill('sql-fix')}>
+            {uiText('SqlEditor.Fix')}</Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<Languages size={13} />}
+            loading={aiBusy === 'sql-convert'}
+            disabled={!state.sql.trim()}
+            onClick={() =>
+              setConvertModal({
+                mode: 'convert',
+                targetDialect: dialect === 'mysql' ? 'postgres' : 'mysql',
+                instructions: ''
+              })
+            }
+            title={uiText('SqlEditor.ConvertSqlDialectOrRewrite')}
+          >
+            {uiText('SqlEditor.Convert')}</Button>
+        </div>
+        <div className="sql-files ml-auto flex items-center gap-0.5">
           {tab.params.filePath && (
             <span className="max-w-[160px] truncate px-1 font-mono text-[11px] text-muted-foreground" title={tab.params.filePath}>
               {tab.params.filePath.split(/[\\/]/).pop()}
             </span>
           )}
-          <IconButton size="sm" title="打开本地 .sql 文件" onClick={() => void openSqlFile()}>
+          <IconButton size="sm" title={uiText('SqlEditor.OpenSqlFile2')} onClick={() => void openSqlFile()}>
             <FolderOpen size={14} />
           </IconButton>
-          <IconButton size="sm" title="保存到本地文件（Ctrl/⌘+S）" onClick={() => void saveSqlFile(false)}>
+          <IconButton size="sm" title={uiText('SqlEditor.SaveFileCtrlS')} onClick={() => void saveSqlFile(false)}>
             <Save size={14} />
           </IconButton>
           <IconButton
             size="sm"
-            title="收藏当前 SQL（查询片段库）"
+            title={uiText('SqlEditor.SaveSqlSnippet')}
             disabled={!state.sql.trim()}
             onClick={() => setFavModal({ name: '', content: effectiveSql() })}
           >
             <Star size={14} />
           </IconButton>
-          <IconButton size="sm" title="清空编辑器" onClick={() => { patch({ sql: '', results: [], analysis: [], activeIdx: 0, pinnedResultIdxs: [], message: null, aiGenerated: false }); setSelectedSql(''); setSelection(null) }}>
+          <IconButton size="sm" title={uiText('SqlEditor.ClearEditor')} onClick={() => { patch({ sql: '', results: [], analysis: [], activeIdx: 0, pinnedResultIdxs: [], message: null, aiGenerated: false }); setSelectedSql(''); setSelection(null) }}>
             <Eraser size={14} />
           </IconButton>
-          <IconButton size="sm" title="刷新数据库列表" onClick={() => void reloadDbs()}>
+          <IconButton size="sm" title={uiText('SqlEditor.RefreshDatabases')} onClick={() => void reloadDbs()}>
             <RefreshCw size={14} />
           </IconButton>
-          <IconButton size="sm" title="SQL 历史" active={state.showHistory} onClick={() => patch({ showHistory: !state.showHistory })}>
+          <IconButton size="sm" title={uiText('SqlEditor.SqlHistory')} active={state.showHistory} onClick={() => patch({ showHistory: !state.showHistory })}>
             <History size={14} />
           </IconButton>
-          <IconButton size="sm" title="SQL 收藏 / 片段库" active={state.showFavorites} onClick={() => patch({ showFavorites: !state.showFavorites })}>
+          <IconButton size="sm" title={uiText('SqlEditor.SqlFavoritesAndSnippets')} active={state.showFavorites} onClick={() => patch({ showFavorites: !state.showFavorites })}>
             <Star size={14} />
           </IconButton>
         </div>
@@ -837,11 +861,8 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               value={state.sql}
               language="sql"
               onChange={(v) => patch({ sql: v, aiGenerated: v.trim() ? state.aiGenerated : false })}
-              onMount={(ed, monaco) => {
+              onMount={(ed) => {
                 editorRef.current = ed
-                const ctrlKey = monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter
-                ed.addCommand(ctrlKey, () => runRef.current('auto'))
-                void ctrlKey
                 completionRef.current?.dispose()
                 completionRef.current = registerSqlCompletion(ed, () => completionCtxRef.current)
                 ed.onDidChangeCursorSelection(() => {
@@ -869,8 +890,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             />
             {!state.sql.trim() && (
               <div className="pointer-events-none absolute left-[62px] top-2 font-mono text-[13px] text-muted-foreground/50">
-                -- 在这里输入 SQL（自动提示关键字 / 函数 / 库 / 表 / 列，Tab 带出），Ctrl/⌘ + Enter 执行
-              </div>
+                {uiText('SqlEditor.EnterSqlHereTabAcceptsSuggestions')}{shortcutLabel(settings.shortcuts.executeSql)}  {uiText('Common.Run')}</div>
             )}
           </div>
 
@@ -891,14 +911,14 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                     >
                       <button onClick={() => patch({ activeIdx: i })} className="flex h-6 items-center gap-1.5 px-2">
                         {r.error ? <span className="text-destructive">✕</span> : r.columns.length > 0 ? <Table2 size={11} /> : <span className="text-emerald-600">✓</span>}
-                        结果 {i + 1}
-                        <span className="text-muted-foreground">{r.columns.length > 0 ? `${r.rowCount} 行` : `影响 ${r.affectedRows ?? 0} 行`}</span>
+                        {uiText('Common.Result')} {i + 1}
+                        <span className="text-muted-foreground">{r.columns.length > 0 ? uiText('SqlEditor.Rows', r.rowCount) : uiText('SqlEditor.Affected', r.affectedRows ?? 0)}</span>
                         <span className="rounded bg-muted px-1 text-[10px]">{a?.kind ?? r.kind}</span>
                       </button>
                       {i !== state.activeIdx && (
                         <button
                           className={cn('mr-1 flex h-5 w-5 items-center justify-center rounded hover:bg-muted', pinned ? 'text-primary' : 'text-muted-foreground/70 hover:text-foreground')}
-                          title={pinned ? '取消固定：不额外加入 AI 上下文' : '固定加入 AI 上下文（可多选结果后让 AI 对比）'}
+                          title={pinned ? uiText('SqlEditor.UnpinFromAiContext') : uiText('SqlEditor.PinForAiComparison')}
                           onClick={(e) => {
                             e.stopPropagation()
                             patch({ pinnedResultIdxs: pinned ? state.pinnedResultIdxs.filter((x) => x !== i) : [...state.pinnedResultIdxs, i] })
@@ -910,7 +930,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                     </div>
                   )
                 })}
-                {state.results.length === 0 && <span className="px-1 text-[11.5px] text-muted-foreground">执行结果</span>}
+                {state.results.length === 0 && <span className="px-1 text-[11.5px] text-muted-foreground">{uiText('SqlEditor.Results')}</span>}
               </div>
               {activeResult && (
                 <div className="ml-auto flex shrink-0 items-center gap-1">
@@ -921,28 +941,27 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                         const all = state.results.map((_, i) => i)
                         patch({ pinnedResultIdxs: all })
                         publishSnapshot({ pinnedResultIdxs: all })
-                        void askAiAboutTabContext(tab, '请对比当前上下文中多个结果集的差异（列、行数、值、受影响行数或错误），说明可能原因与下一步建议。')
+                        void askAiAboutTabContext(tab, uiText('SqlEditor.CompareTheseResultsIncludingColumnsRows'))
                       }}
-                      title="把全部结果集加入上下文并让 AI 对比"
+                      title={uiText('SqlEditor.CompareAllResultsWithAi')}
                     >
-                      <ArrowLeftRight size={11} /> AI 对比结果
-                    </button>
+                      <ArrowLeftRight size={11} />  {uiText('SqlEditor.CompareWithAi')}</button>
                   )}
                   <button
                     className="flex h-6 shrink-0 items-center gap-1 rounded-md border border-border bg-card px-2 text-[11px] text-foreground/85 hover:border-primary/50 hover:text-primary"
                     onClick={() => {
                       const prompt = activeResult.error
-                        ? '请结合当前 SQL 与结果区报错，分析错误原因、涉及对象/语法/权限问题，并给出可执行的修复 SQL 与验证步骤。'
+                        ? uiText('SqlEditor.DiagnoseThisSqlErrorCheckSyntax')
                         : isExplainResult(activeResult)
-                          ? '请解读当前 SQL 的数据库原生执行计划（EXPLAIN），说明访问路径、扫描行数、JOIN/排序/聚合代价与优化建议。'
+                          ? uiText('SqlEditor.ExplainTheExecutionPlanAccessPaths')
                           : activeResult.columns.length > 0
-                            ? '请结合当前 SQL 解释结果集的含义、字段特征、数据分布或异常点。'
-                            : '请结合当前 SQL 说明这次写操作的影响范围、结果含义与后续验证建议。'
+                            ? uiText('SqlEditor.ExplainThisResultSetDistributionsAnd')
+                            : uiText('SqlEditor.ExplainTheImpactOfThisWrite')
                       void askAiAboutTabContext(tab, prompt)
                     }}
-                    title="把当前 SQL 与结果区内容加入上下文，并在 AI 面板中解读"
+                    title={uiText('SqlEditor.ShareSqlAndResultsWithThe')}
                   >
-                    <Bot size={11} /> AI 解读{activeResult.error ? '报错' : isExplainResult(activeResult) ? '计划' : '结果'}
+                    <Bot size={11} />  {uiText('SqlEditor.Explain2')}{activeResult.error ? uiText('SqlEditor.Error') : isExplainResult(activeResult) ? uiText('SqlEditor.Plan') : uiText('Common.Result')}
                   </button>
                 </div>
               )}
@@ -957,35 +976,33 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               >
                 {state.message.kind === 'error' ? <AlertTriangle size={12} /> : state.message.kind === 'warn' ? <AlertTriangle size={12} /> : <span>✓</span>}
                 <span className="truncate">{state.message.text}</span>
-                {state.durationMs !== undefined && state.message.kind === 'ok' && <span className="ml-auto text-muted-foreground">总耗时 {fmtDuration(state.durationMs)}</span>}
+                {state.durationMs !== undefined && state.message.kind === 'ok' && <span className="ml-auto text-muted-foreground">{uiText('Common.TotalTime')} {fmtDuration(state.durationMs)}</span>}
               </div>
             )}
 
             <div className="min-h-0 flex-1 overflow-hidden">
               {!activeResult ? (
-                <Empty icon={<Table2 size={26} />} title="暂无结果" desc="执行 SQL 后在此查看结果网格；写操作会显示影响行数。" />
+                <Empty icon={<Table2 size={26} />} title={uiText('SqlEditor.NoResults')} desc={uiText('SqlEditor.RunSqlToViewResultsOr')} />
               ) : activeResult.error ? (
                 <div className="flex h-full flex-col overflow-auto p-3 font-mono text-[12px] leading-relaxed text-destructive">
                   <div className="selectable min-h-0 flex-1">
                     <div className="mb-1 font-semibold">✕ {activeResult.error.message}</div>
-                    {activeResult.error.code && <div>错误码：{activeResult.error.code}</div>}
-                    {activeResult.error.line !== undefined && <div>行：{activeResult.error.line}{activeResult.error.column !== undefined ? `，列：${activeResult.error.column}` : ''}</div>}
-                    {activeResult.error.position !== undefined && <div>位置：{activeResult.error.position}</div>}
-                    <div className="mt-2 text-muted-foreground">语句：{activeResult.statement.slice(0, 1000)}</div>
+                    {activeResult.error.code && <div>{uiText('SqlEditor.ErrorCode')}{activeResult.error.code}</div>}
+                    {activeResult.error.line !== undefined && <div>{uiText('SqlEditor.Line')}{activeResult.error.line}{activeResult.error.column !== undefined ? uiText('SqlEditor.Column', activeResult.error.column) : ''}</div>}
+                    {activeResult.error.position !== undefined && <div>{uiText('SqlEditor.Position')}{activeResult.error.position}</div>}
+                    <div className="mt-2 text-muted-foreground">{uiText('SqlEditor.Statement')}{activeResult.statement.slice(0, 1000)}</div>
                   </div>
                   <div className="mt-3 flex shrink-0 flex-wrap items-center gap-2 border-t border-destructive/20 pt-2.5">
                     <Button variant="primary" size="xs" icon={<Sparkles size={11} />} loading={aiBusy === 'sql-fix'} onClick={runErrorFix}>
-                      AI 一键修复
-                    </Button>
+                      {uiText('SqlEditor.FixWithAi')}</Button>
                     <Button
                       variant="outline"
                       size="xs"
                       icon={<Bot size={11} />}
-                      onClick={() => void askAiAboutTabContext(tab, '请结合当前 SQL 与结果区报错，分析错误原因、涉及对象/语法/权限问题，并给出可执行的修复 SQL 与验证步骤。')}
+                      onClick={() => void askAiAboutTabContext(tab, uiText('SqlEditor.DiagnoseThisSqlErrorCheckSyntax'))}
                     >
-                      AI 助手解答
-                    </Button>
-                    <span className="font-sans text-[11px] text-muted-foreground">修复结果会先填入编辑器，仍需你确认后执行</span>
+                      {uiText('SqlEditor.AskAi')}</Button>
+                    <span className="font-sans text-[11px] text-muted-foreground">{uiText('SqlEditor.ReviewTheSuggestedFixInThe')}</span>
                   </div>
                 </div>
               ) : activeResult.columns.length > 0 ? (
@@ -998,36 +1015,33 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                       onCellClick={handleCellClick}
                       selectedRowIndices={selection?.rowIndices ?? []}
                       selectedCell={selection && selection.rowIndices.length === 1 && selection.column ? { rowIndex: selection.rowIndex, column: selection.column } : null}
-                      footerNote={<span>点击单元格选中；按住 Ctrl/⌘ 或 Shift 点击可多选行</span>}
+                      footerNote={<span>{uiText('SqlEditor.ClickACellToSelectUse')}</span>}
                     />
                   </div>
                   <div className="flex h-7 shrink-0 items-center gap-3 overflow-x-auto whitespace-nowrap border-t border-border bg-panel px-3 text-[11.5px] text-muted-foreground">
-                    <span>{activeResult.rowCount} 行</span>
-                    <span>耗时 {fmtDuration(activeResult.durationMs)}</span>
-                    {activeResult.truncated && <span className="text-amber-600">结果已截断</span>}
+                    <span>{activeResult.rowCount}  {uiText('Common.Rows')}</span>
+                    <span>{uiText('Common.Duration')} {fmtDuration(activeResult.durationMs)}</span>
+                    {activeResult.truncated && <span className="text-amber-600">{uiText('SqlEditor.Truncated')}</span>}
                     {selection && selection.rowIndices.length > 0 && (
                       <>
                         <span className="text-primary">
-                          已选 {selection.rowIndices.length} 行{selection.rowIndices.length === 1 && selection.column ? ` · ${selection.column}` : ''}
+                          {uiText('SqlEditor.Selected')} {selection.rowIndices.length}  {uiText('Common.Rows')}{selection.rowIndices.length === 1 && selection.column ? ` · ${selection.column}` : ''}
                         </span>
                         <button className="flex shrink-0 items-center gap-1 text-primary hover:underline" onClick={() => void askAiAboutSelection(tab)}>
-                          <Send size={12} /> 发送选中给 AI
-                        </button>
+                          <Send size={12} />  {uiText('SqlEditor.SendSelectionToAi')}</button>
                       </>
                     )}
                     <button className="ml-auto flex shrink-0 items-center gap-1 hover:text-foreground" onClick={() => downloadText(`query-result-${Date.now()}.csv`, rowsToCsv(activeResult.columns, activeResult.rows), 'text/csv')}>
-                      <Download size={12} /> 导出 CSV
-                    </button>
+                      <Download size={12} />  {uiText('Common.ExportCsv')}</button>
                     <button className="flex shrink-0 items-center gap-1 hover:text-foreground" onClick={() => downloadText(`query-result-${Date.now()}.json`, JSON.stringify(activeResult.rows, null, 2), 'application/json')}>
-                      <Download size={12} /> 导出 JSON
-                    </button>
+                      <Download size={12} />  {uiText('Common.ExportJson')}</button>
                   </div>
                 </div>
               ) : (
                 <div className="flex h-full flex-col items-center justify-center gap-1.5 text-[13px]">
-                  <div className="text-emerald-600 dark:text-emerald-400">✓ 执行成功</div>
-                  <div className="text-foreground/80">影响 {activeResult.affectedRows ?? 0} 行</div>
-                  <div className="text-[12px] text-muted-foreground">耗时 {fmtDuration(activeResult.durationMs)}</div>
+                  <div className="text-emerald-600 dark:text-emerald-400">{uiText('SqlEditor.Success')}</div>
+                  <div className="text-foreground/80">{uiText('SqlEditor.Affected2')} {activeResult.affectedRows ?? 0}  {uiText('Common.Rows')}</div>
+                  <div className="text-[12px] text-muted-foreground">{uiText('Common.Duration')} {fmtDuration(activeResult.durationMs)}</div>
                 </div>
               )}
             </div>
@@ -1038,24 +1052,23 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         {state.showFavorites && (
           <div className="flex w-[320px] shrink-0 flex-col border-l border-border bg-panel">
             <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-3">
-              <span className="flex items-center gap-1.5 text-[12px] font-semibold"><Star size={13} /> SQL 收藏 / 片段</span>
+              <span className="flex items-center gap-1.5 text-[12px] font-semibold"><Star size={13} />  {uiText('SqlEditor.SqlSnippets')}</span>
               <div className="flex items-center gap-1">
                 <button className="text-[11px] text-primary hover:underline" disabled={!state.sql.trim()} onClick={() => setFavModal({ name: '', content: effectiveSql() })}>
-                  + 收藏当前
-                </button>
-                <IconButton size="sm" title="关闭" onClick={() => patch({ showFavorites: false })}>
+                  {uiText('SqlEditor.Favorite')}</button>
+                <IconButton size="sm" title={uiText('Common.Close')} onClick={() => patch({ showFavorites: false })}>
                   <X size={14} />
                 </IconButton>
               </div>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
-              {favorites.length === 0 && <div className="p-3 text-center text-[12px] text-muted-foreground">还没有收藏。把常用 SQL 收藏起来，随时一键载入编辑器。</div>}
+              {favorites.length === 0 && <div className="p-3 text-center text-[12px] text-muted-foreground">{uiText('SqlEditor.SaveFrequentlyUsedSqlAndLoad')}</div>}
               {favorites.map((f) => (
                 <div key={f.id} className="mb-1.5 rounded-lg border border-border bg-card p-2 hover:border-primary/40">
                   <div className="flex items-center gap-1.5">
                     <button
                       className="min-w-0 flex-1 truncate text-left text-[12px] font-medium hover:text-primary"
-                      title="点击载入到编辑器"
+                      title={uiText('SqlEditor.LoadInEditor')}
                       onClick={() => {
                         patch({ sql: f.content, aiGenerated: false })
                         setSelectedSql('')
@@ -1065,12 +1078,12 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                     >
                       {f.name}
                     </button>
-                    <IconButton size="sm" title="编辑收藏名称" onClick={() => setFavModal({ id: f.id, name: f.name, content: f.content })}>
+                    <IconButton size="sm" title={uiText('SqlEditor.RenameFavorite')} onClick={() => setFavModal({ id: f.id, name: f.name, content: f.content })}>
                       <Wrench size={12} />
                     </IconButton>
                     <IconButton
                       size="sm"
-                      title="删除收藏"
+                      title={uiText('Common.RemoveFavorite')}
                       onClick={async () => {
                         await api.favorites.remove(f.id).catch(() => undefined)
                         void loadFavorites()
@@ -1090,7 +1103,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         {state.showHistory && (
           <div className="flex w-[320px] shrink-0 flex-col border-l border-border bg-panel">
             <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-3">
-              <span className="flex items-center gap-1.5 text-[12px] font-semibold"><Clock size={13} /> SQL 执行历史</span>
+              <span className="flex items-center gap-1.5 text-[12px] font-semibold"><Clock size={13} />  {uiText('SqlEditor.SqlHistory2')}</span>
               <div className="flex items-center gap-1">
                 <button
                   className="text-[11px] text-muted-foreground hover:text-destructive"
@@ -1099,15 +1112,14 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                     void loadHistory()
                   }}
                 >
-                  清空
-                </button>
-                <IconButton size="sm" title="关闭" onClick={() => patch({ showHistory: false })}>
+                  {uiText('Common.Clear')}</button>
+                <IconButton size="sm" title={uiText('Common.Close')} onClick={() => patch({ showHistory: false })}>
                   <X size={14} />
                 </IconButton>
               </div>
             </div>
             <div className="p-2">
-              <input className="field-sm w-full" placeholder="过滤 SQL…" value={historyKw} onChange={(e) => setHistoryKw(e.target.value)} />
+              <input className="field-sm w-full" placeholder={uiText('SqlEditor.FilterSql')} value={historyKw} onChange={(e) => setHistoryKw(e.target.value)} />
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
               {history
@@ -1122,20 +1134,20 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                       setSelection(null)
                       focusEditor()
                     }}
-                    title="点击载入到编辑器"
+                    title={uiText('SqlEditor.LoadInEditor')}
                   >
                     <div className="selectable line-clamp-3 font-mono text-[11.5px] leading-snug text-foreground/90">{h.sql}</div>
                     <div className="mt-1 flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
-                      <span className={h.status === 'success' ? 'text-emerald-600' : 'text-destructive'}>{h.status === 'success' ? '成功' : '失败'}</span>
+                      <span className={h.status === 'success' ? 'text-emerald-600' : 'text-destructive'}>{h.status === 'success' ? uiText('Common.Success') : uiText('Common.Failed')}</span>
                       {h.durationMs !== null && <span>{fmtDuration(h.durationMs)}</span>}
-                      {h.rowsAffected !== null && <span>{h.rowsAffected} 行</span>}
+                      {h.rowsAffected !== null && <span>{h.rowsAffected}  {uiText('Common.Rows')}</span>}
                       {h.aiGenerated && <Badge color="purple" className="!py-0 !text-[9.5px]">AI</Badge>}
                       <span className="ml-auto">{fmtTime(h.createdAt).slice(5, 16)}</span>
                     </div>
                     {h.error && <div className="mt-1 truncate text-[11px] text-destructive">{h.error}</div>}
                   </button>
                 ))}
-              {history.length === 0 && <div className="p-3 text-center text-[12px] text-muted-foreground">暂无历史记录</div>}
+              {history.length === 0 && <div className="p-3 text-center text-[12px] text-muted-foreground">{uiText('SqlEditor.NoHistory')}</div>}
             </div>
           </div>
         )}
@@ -1145,21 +1157,21 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       <Modal
         open={!!favModal}
         onClose={() => setFavModal(null)}
-        title={favModal?.id ? '编辑 SQL 收藏' : '收藏当前 SQL'}
+        title={favModal?.id ? uiText('SqlEditor.EditFavorite') : uiText('SqlEditor.SaveSql')}
         width={560}
         footer={
           <>
-            <Button variant="ghost" size="md" onClick={() => setFavModal(null)}>取消</Button>
+            <Button variant="ghost" size="md" onClick={() => setFavModal(null)}>{uiText('Common.Cancel')}</Button>
             <Button
               variant="primary"
               size="md"
               onClick={async () => {
                 if (!favModal) return
-                if (!favModal.name.trim()) return toast('warning', '请输入收藏名称')
-                if (!favModal.content.trim()) return toast('warning', '收藏内容不能为空')
+                if (!favModal.name.trim()) return toast('warning', uiText('SqlEditor.EnterAName'))
+                if (!favModal.content.trim()) return toast('warning', uiText('SqlEditor.SqlCannotBeEmpty'))
                 try {
                   await api.favorites.save({ id: favModal.id, module: 'sql', connectionId: connectionId || null, name: favModal.name.trim(), content: favModal.content })
-                  toast('success', favModal.id ? '收藏已更新' : '已收藏')
+                  toast('success', favModal.id ? uiText('SqlEditor.FavoriteUpdated') : uiText('SqlEditor.Saved'))
                   setFavModal(null)
                   void loadFavorites()
                 } catch (e) {
@@ -1167,19 +1179,18 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                 }
               }}
             >
-              保存
-            </Button>
+              {uiText('Common.Save')}</Button>
           </>
         }
       >
         {favModal && (
           <div className="space-y-3">
             <div>
-              <div className="mb-1 text-[12px] font-medium text-foreground/80">收藏名称</div>
-              <input className="field-sm w-full" autoFocus placeholder="如：最近 7 天订单统计" value={favModal.name} onChange={(e) => setFavModal({ ...favModal, name: e.target.value })} />
+              <div className="mb-1 text-[12px] font-medium text-foreground/80">{uiText('SqlEditor.Name')}</div>
+              <input className="field-sm w-full" autoFocus placeholder={uiText('SqlEditor.OrdersInTheLastDays')} value={favModal.name} onChange={(e) => setFavModal({ ...favModal, name: e.target.value })} />
             </div>
             <div>
-              <div className="mb-1 text-[12px] font-medium text-foreground/80">SQL 内容</div>
+              <div className="mb-1 text-[12px] font-medium text-foreground/80">{uiText('SqlEditor.Sql')}</div>
               <Textarea rows={10} className="font-mono" value={favModal.content} onChange={(e) => setFavModal({ ...favModal, content: e.target.value })} />
             </div>
           </div>
@@ -1208,14 +1219,13 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         onClose={() => setConvertModal(null)}
         title={
           <span className="flex items-center gap-2">
-            <Languages size={15} className="text-primary" /> SQL 方言转换 / 等价重写
-            <Badge color="gray">当前方言：{dialect}</Badge>
+            <Languages size={15} className="text-primary" />  {uiText('SqlEditor.ConvertSqlDialectOrRewrite')} <Badge color="gray">{uiText('SqlEditor.CurrentDialect')}{dialect}</Badge>
           </span>
         }
         width={540}
         footer={
           <>
-            <Button variant="ghost" size="md" onClick={() => setConvertModal(null)}>取消</Button>
+            <Button variant="ghost" size="md" onClick={() => setConvertModal(null)}>{uiText('Common.Cancel')}</Button>
             <Button
               variant="primary"
               size="md"
@@ -1227,28 +1237,27 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                 void runSkill('sql-convert', { convert: opt })
               }}
             >
-              开始生成
-            </Button>
+              {uiText('SqlEditor.Generate')}</Button>
           </>
         }
       >
         {convertModal && (
           <div className="space-y-3">
             <div>
-              <div className="mb-1.5 text-[12px] font-medium text-foreground/80">模式</div>
+              <div className="mb-1.5 text-[12px] font-medium text-foreground/80">{uiText('Common.Mode')}</div>
               <Segmented
                 size="sm"
                 value={convertModal.mode}
                 onChange={(v) => setConvertModal({ ...convertModal, mode: v })}
                 items={[
-                  { key: 'convert', label: '方言转换', title: '转换为另一种数据库方言的等价 SQL' },
-                  { key: 'rewrite', label: '等价重写', title: '不改变结果语义，重写 SQL 结构（如子查询改 JOIN）' }
+                  { key: 'convert', label: uiText('SqlEditor.ConvertDialect'), title: uiText('SqlEditor.ConvertToAnotherSqlDialect') },
+                  { key: 'rewrite', label: uiText('SqlEditor.Rewrite'), title: uiText('SqlEditor.RewriteTheQueryWithoutChangingIts') }
                 ]}
               />
             </div>
             {convertModal.mode === 'convert' ? (
               <div>
-                <div className="mb-1.5 text-[12px] font-medium text-foreground/80">目标方言</div>
+                <div className="mb-1.5 text-[12px] font-medium text-foreground/80">{uiText('SqlEditor.TargetDialect')}</div>
                 <Select
                   className="h-8 text-[12.5px]"
                   value={convertModal.targetDialect}
@@ -1258,26 +1267,24 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                     <option key={d} value={d}>{d}</option>
                   ))}
                 </Select>
-                <div className="mt-1 text-[11px] text-muted-foreground">会保留原业务语义，并说明无法直接等价转换的方言差异。</div>
+                <div className="mt-1 text-[11px] text-muted-foreground">{uiText('SqlEditor.PreserveBusinessLogicAndFlagIncompatible')}</div>
               </div>
             ) : (
               <div className="rounded-lg border border-border bg-panel px-3 py-2 text-[11.5px] leading-relaxed text-muted-foreground">
-                在当前 {dialect} 方言内做等价重写，不改变筛选条件、JOIN 类型、去重/排序/分页和 NULL 语义。
-              </div>
+                {uiText('SqlEditor.Current2')} {dialect}  {uiText('SqlEditor.KeepFiltersAndResultsUnchanged')}</div>
             )}
             <div>
-              <div className="mb-1.5 text-[12px] font-medium text-foreground/80">额外要求（可选）</div>
+              <div className="mb-1.5 text-[12px] font-medium text-foreground/80">{uiText('SqlEditor.RequirementsOptional')}</div>
               <Textarea
                 rows={3}
                 className="font-mono text-[12px]"
-                placeholder={convertModal.mode === 'convert' ? '例如：保留原有分页逻辑，并说明 LIMIT/OFFSET 的差异' : '例如：把相关子查询改成 LEFT JOIN，并保留去重逻辑'}
+                placeholder={convertModal.mode === 'convert' ? uiText('SqlEditor.EGKeepPaginationAndExplain') : uiText('SqlEditor.EGUseALeftJoin')}
                 value={convertModal.instructions}
                 onChange={(e) => setConvertModal({ ...convertModal, instructions: e.target.value })}
               />
             </div>
             <div className="rounded-lg bg-muted/50 px-3 py-2 text-[11.5px] text-muted-foreground">
-              生成结果会先展示在弹窗中，点击「替换编辑器内容」后才会写入编辑器并标记为 AI 生成；执行前仍需人工确认。
-            </div>
+              {uiText('SqlEditor.ReviewTheResultBeforeApplyingIt')}</div>
           </div>
         )}
       </Modal>
@@ -1295,10 +1302,9 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         width={680}
         footer={
           <>
-            {aiModal?.result?.model && <span className="mr-auto text-[11.5px] text-muted-foreground">耗时 {fmtDuration(aiModal.result.durationMs)} · AI 输出仅供参考，执行前请确认</span>}
+            {aiModal?.result?.model && <span className="mr-auto text-[11.5px] text-muted-foreground">{uiText('Common.Duration')} {fmtDuration(aiModal.result.durationMs)}  {uiText('SqlEditor.ReviewAiSuggestionsBeforeExecuting')}</span>}
             <Button variant="ghost" size="md" onClick={() => setAiModal(null)}>
-              关闭
-            </Button>
+              {uiText('Common.Close')}</Button>
             {aiModalApplyText && (
               <Button
                 variant="primary"
@@ -1316,22 +1322,20 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                   })
                   setSelection(null)
                   setSelectedSql('')
-                  toast('info', '已填入编辑器（AI 生成 SQL，将在执行时要求确认）')
+                  toast('info', uiText('SqlEditor.ApplySqlToEditorConfirmationRequired'))
                   setAiModal(null)
                 }}
               >
-                替换编辑器内容
-              </Button>
+                {uiText('SqlEditor.ReplaceEditorContents')}</Button>
             )}
           </>
         }
       >
         {!aiModal?.result ? (
           <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-muted-foreground">
-            <Spinner size={15} /> AI 正在分析 SQL…
-          </div>
+            <Spinner size={15} />  {uiText('SqlEditor.AnalyzingSql')}</div>
         ) : !aiModal.result.ok ? (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/8 p-3 text-[12.5px] text-destructive">{aiModal.result.error || '调用失败'}</div>
+          <div className="rounded-lg border border-destructive/30 bg-destructive/8 p-3 text-[12.5px] text-destructive">{aiModal.result.error || uiText('SqlEditor.RequestFailed')}</div>
         ) : (
           <div className="space-y-3">
             {typeof aiModal.result.data?.explanation === 'string' && aiModal.result.data.explanation && (
@@ -1340,12 +1344,12 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             {aiModalApplyText && (
               <div className="overflow-hidden rounded-lg border border-border">
                 <div className="flex items-center justify-between bg-panel px-3 py-1.5 text-[11px] text-muted-foreground">
-                  <span>生成的 SQL</span>
+                  <span>{uiText('SqlEditor.GeneratedSql')}</span>
                 </div>
                 <pre className="selectable overflow-auto bg-[#0f172a] p-3 font-mono text-[12px] leading-relaxed text-slate-100">{aiModalApplyText}</pre>
               </div>
             )}
-            <SimpleMarkdown text={aiModal.result.text || '（空响应）'} />
+            <SimpleMarkdown text={aiModal.result.text || uiText('SqlEditor.EmptyResponse')} />
           </div>
         )}
       </Modal>
@@ -1378,17 +1382,16 @@ export function SqlConfirmModal({ res, env, onCancel, onConfirm }: { res: SqlExe
       title={
         <span className="flex items-center gap-2">
           <AlertTriangle size={16} className={hasDanger ? 'text-destructive' : 'text-amber-500'} />
-          {hasDanger ? '危险操作确认' : hasAi ? '确认执行 AI 生成的 SQL' : '确认执行 SQL'}
-          {hasAi && <Badge color="purple">AI 生成</Badge>}
+          {hasDanger ? uiText('SqlEditor.ConfirmRiskyOperation') : hasAi ? uiText('SqlEditor.ConfirmAiGeneratedSql') : uiText('SqlEditor.ConfirmSqlExecution')}
+          {hasAi && <Badge color="purple">{uiText('Common.AiGenerated')}</Badge>}
         </span>
       }
       footer={
         <>
           <Button variant="ghost" size="md" onClick={onCancel}>
-            取消
-          </Button>
+            {uiText('Common.Cancel')}</Button>
           <Button variant={hasDanger ? 'danger' : 'primary'} size="md" disabled={blocked} onClick={onConfirm}>
-            {hasDanger ? '我已知晓风险，确认执行' : '确认执行'}
+            {hasDanger ? uiText('SqlEditor.IUnderstandTheRiskRun') : uiText('SqlEditor.ConfirmExecution')}
           </Button>
         </>
       }
@@ -1397,30 +1400,28 @@ export function SqlConfirmModal({ res, env, onCancel, onConfirm }: { res: SqlExe
         {isProd && (
           <div className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/8 px-3 py-2 text-[12.5px] font-medium text-destructive">
             <ShieldAlert size={15} />
-            当前为生产环境{env ? `（${env.name}）` : ''}：此操作将直接作用于生产数据，请务必核对语句与目标对象。
-          </div>
+            {uiText('SqlEditor.ProductionEnvironment')}{env ? `（${env.name}）` : ''}{uiText('SqlEditor.ThisAffectsProductionDataReviewEach')}</div>
         )}
-        <div className="text-[12.5px] text-muted-foreground">以下 {items.length} 条语句需要你确认后才会执行：</div>
+        <div className="text-[12.5px] text-muted-foreground">{uiText('SqlEditor.TheFollowing')} {items.length}  {uiText('SqlEditor.StatementsRequireYourApproval')}</div>
         <div className="space-y-2">
           {items.map((c) => (
             <div key={c.index} className={cn('rounded-lg border p-3', c.doubleConfirm ? 'border-destructive/40 bg-destructive/5' : 'border-border bg-panel')}>
               <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                <Badge color={c.doubleConfirm ? 'red' : 'amber'}>{c.doubleConfirm ? '危险 · 需二次确认' : '需确认'}</Badge>
+                <Badge color={c.doubleConfirm ? 'red' : 'amber'}>{c.doubleConfirm ? uiText('SqlEditor.HighRiskConfirmAgain') : uiText('Common.Confirm')}</Badge>
                 <Badge color="blue">{c.kind}</Badge>
-                {c.crossDatabase && <Badge color="purple">跨库操作</Badge>}
-                {c.targets.length > 0 && <span className="text-[11.5px] text-muted-foreground">目标：{c.targets.join(', ')}</span>}
+                {c.crossDatabase && <Badge color="purple">{uiText('SqlEditor.CrossDatabase')}</Badge>}
+                {c.targets.length > 0 && <span className="text-[11.5px] text-muted-foreground">{uiText('SqlEditor.Target')}{c.targets.join(', ')}</span>}
               </div>
               <pre className="selectable max-h-[120px] overflow-auto rounded bg-card p-2 font-mono text-[12px] leading-relaxed">{c.statement}</pre>
-              <div className="mt-1.5 text-[12px] text-amber-700 dark:text-amber-400">风险说明：{c.reason}</div>
+              <div className="mt-1.5 text-[12px] text-amber-700 dark:text-amber-400">{uiText('SqlEditor.Risk')}{c.reason}</div>
             </div>
           ))}
         </div>
-        {hasDanger && <Checkbox checked={checked} onChange={setChecked} label="我已核对上述语句的影响范围，理解此操作可能无法撤销" />}
+        {hasDanger && <Checkbox checked={checked} onChange={setChecked} label={uiText('SqlEditor.IHaveReviewedTheImpactAnd')} />}
         {needType !== '' && (
           <div>
             <div className="mb-1 text-[12px] text-muted-foreground">
-              请输入 <span className="font-mono font-semibold text-destructive">{needType}</span> 以确认执行：
-            </div>
+              {uiText('ui.Type')} <span className="font-mono font-semibold text-destructive">{needType}</span>  {uiText('SqlEditor.ToConfirm')}</div>
             <input autoFocus className="field field-mono" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={needType} />
           </div>
         )}

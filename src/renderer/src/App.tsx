@@ -1,8 +1,9 @@
+import { uiText } from './lib/i18n'
 import React, { useEffect } from 'react'
 import { AlertTriangle, RotateCcw } from 'lucide-react'
 import { useApp, isWorkspaceModule } from './store/appStore'
 import { useAiStore } from './store/aiStore'
-import { api, matchShortcut } from './lib/utils'
+import { api, matchShortcut, shortcutLabel } from './lib/utils'
 import { TitleBar } from './components/TitleBar'
 import { ActivityBar } from './components/ActivityBar'
 import { Sidebar } from './components/Sidebar'
@@ -14,23 +15,24 @@ import { CommandPalette } from './components/CommandPalette'
 import { ConfirmHost, ToastHost } from './components/ui'
 import { OnboardingWizard } from './components/Onboarding'
 import { Dashboard } from './modules/Dashboard'
-import { SqlEditor } from './modules/SqlEditor'
-import { TableData } from './modules/TableData'
-import { TableStructure } from './modules/TableStructure'
-import { Text2Sql } from './modules/Text2Sql'
-import { TerminalView } from './modules/Terminal'
-import { SftpBrowser } from './modules/SftpBrowser'
-import { FileEditor } from './modules/FileEditor'
-import { RedisBrowser } from './modules/RedisBrowser'
-import { RedisCommand } from './modules/RedisCommand'
-import { EsIndex } from './modules/EsIndex'
-import { EsDsl } from './modules/EsDsl'
-import { ApiClient } from './modules/ApiClient'
-import { Connections } from './modules/Connections'
-import { Environments } from './modules/Environments'
-import { Logs } from './modules/Logs'
-import { Settings } from './modules/Settings'
 import type { WorkspaceTab } from '@shared/types'
+
+const SqlEditor = React.lazy(() => import('./modules/SqlEditor').then(m => ({ default: m.SqlEditor })))
+const TableData = React.lazy(() => import('./modules/TableData').then(m => ({ default: m.TableData })))
+const TableStructure = React.lazy(() => import('./modules/TableStructure').then(m => ({ default: m.TableStructure })))
+const Text2Sql = React.lazy(() => import('./modules/Text2Sql').then(m => ({ default: m.Text2Sql })))
+const TerminalView = React.lazy(() => import('./modules/Terminal').then(m => ({ default: m.TerminalView })))
+const SftpBrowser = React.lazy(() => import('./modules/SftpBrowser').then(m => ({ default: m.SftpBrowser })))
+const FileEditor = React.lazy(() => import('./modules/FileEditor').then(m => ({ default: m.FileEditor })))
+const RedisBrowser = React.lazy(() => import('./modules/RedisBrowser').then(m => ({ default: m.RedisBrowser })))
+const RedisCommand = React.lazy(() => import('./modules/RedisCommand').then(m => ({ default: m.RedisCommand })))
+const EsIndex = React.lazy(() => import('./modules/EsIndex').then(m => ({ default: m.EsIndex })))
+const EsDsl = React.lazy(() => import('./modules/EsDsl').then(m => ({ default: m.EsDsl })))
+const ApiClient = React.lazy(() => import('./modules/ApiClient').then(m => ({ default: m.ApiClient })))
+const Connections = React.lazy(() => import('./modules/Connections').then(m => ({ default: m.Connections })))
+const Environments = React.lazy(() => import('./modules/Environments').then(m => ({ default: m.Environments })))
+const Logs = React.lazy(() => import('./modules/Logs').then(m => ({ default: m.Logs })))
+const Settings = React.lazy(() => import('./modules/Settings').then(m => ({ default: m.Settings })))
 
 // ------------------------------ 错误边界 ------------------------------
 
@@ -53,12 +55,11 @@ class ModuleErrorBoundary extends React.Component<{ tabKey: string; children: Re
       return (
         <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
           <AlertTriangle size={28} className="text-amber-500" />
-          <div className="text-[14px] font-semibold">该模块渲染出错了</div>
+          <div className="text-[14px] font-semibold">{uiText('App.ModuleFailedToRender')}</div>
           <div className="max-w-[560px] break-all rounded-lg border border-destructive/30 bg-destructive/8 p-3 font-mono text-[11.5px] text-destructive">{this.state.error.message || String(this.state.error)}</div>
           <button className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-[12.5px] hover:border-primary/50" onClick={() => this.setState({ error: null })}>
-            <RotateCcw size={13} /> 重试渲染
-          </button>
-          <div className="text-[11.5px] text-muted-foreground">可以关闭该标签页重新打开；若问题持续存在，请查看操作日志或主进程日志。</div>
+            <RotateCcw size={13} />  {uiText('App.Retry')}</button>
+          <div className="text-[11.5px] text-muted-foreground">{uiText('App.ReopenTheTabIfTheProblem')}</div>
         </div>
       )
     }
@@ -108,7 +109,7 @@ function renderTab(tab: WorkspaceTab): React.JSX.Element {
     default:
       return (
         <div className="flex h-full items-center justify-center text-[12.5px] text-muted-foreground">
-          不支持的标签页类型：{String((tab as WorkspaceTab).type)}
+          {uiText('App.UnsupportedTabType')}{String((tab as WorkspaceTab).type)}
         </div>
       )
   }
@@ -194,9 +195,8 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
       const st = useApp.getState()
-      if (!st.ready) return
+      if (!st.ready || e.isComposing || document.querySelector('.dialog-surface')) return
       const sc = st.settings.shortcuts
-      const mod = e.ctrlKey || e.metaKey
       // Esc 关闭命令面板
       if (e.key === 'Escape' && st.paletteOpen) {
         st.setPalette(false)
@@ -212,6 +212,7 @@ export function App(): React.JSX.Element {
         st.setPalette(!st.paletteOpen || st.paletteMode !== 'commands' ? true : false, 'commands')
         return
       }
+      if (st.paletteOpen) return
       if (matchShortcut(e, sc.openSettings || 'Mod+,')) {
         e.preventDefault()
         st.setActiveModule('settings')
@@ -230,22 +231,20 @@ export function App(): React.JSX.Element {
       if (matchShortcut(e, sc.newTab || 'Mod+T')) {
         e.preventDefault()
         // 新建 SQL 编辑器标签页（未选择连接时可在编辑器内选择）
-        st.openTab({ type: 'sql', title: 'SQL 编辑器', params: {} })
+        st.openTab({ type: 'sql', title: uiText('Common.SqlEditor'), params: {} })
         return
       }
-      if (mod && e.key.toLowerCase() === 'w' && !e.shiftKey && !e.altKey) {
+      if (matchShortcut(e, sc.closeTab || 'Mod+W')) {
         // 关闭当前标签页（固定标签不随快捷键关闭）；首页模式下不关闭后台标签
         if (!isWorkspaceModule(st.activeModule)) return
         const cur = st.tabs.find((t) => t.id === st.activeTabId)
         if (cur) {
           e.preventDefault()
-          if (cur.pinned) st.toast('info', '固定标签页不可通过快捷键关闭')
+          if (cur.pinned) st.toast('info', uiText('App.PinnedTabsCannotBeClosedBy'))
           else st.closeTab(cur.id)
         }
         return
       }
-      // 防止某些输入法/浏览器默认行为干扰：面板打开时不响应其他快捷键
-      if (st.paletteOpen) return
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
@@ -258,16 +257,16 @@ export function App(): React.JSX.Element {
 
   if (!ready) {
     return (
-      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-background text-foreground">
+      <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-background text-foreground">
         <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-[18px] font-bold text-primary-foreground shadow-sm">DW</div>
         <div className="text-[13px] font-medium">Developer Workbench</div>
-        <div className="text-[11.5px] text-muted-foreground">正在加载工作台…</div>
+        <div className="text-[11.5px] text-muted-foreground">{uiText('App.LoadingWorkbench')}</div>
       </div>
     )
   }
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-[13px] text-foreground">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-background text-[13px] text-foreground">
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <ActivityBar />
@@ -281,6 +280,7 @@ export function App(): React.JSX.Element {
           <div className="flex min-h-0 flex-1">
             <div className="flex min-w-0 flex-1 flex-col">
               <div className="relative min-h-0 flex-1 overflow-hidden">
+                <React.Suspense fallback={<div role="status" className="grid h-full place-items-center text-muted-foreground">{uiText('Common.Loading')}</div>}>
                 {activeModule === 'dashboard' ? (
                   <ModuleErrorBoundary key="home" tabKey="home">
                     <Dashboard />
@@ -307,10 +307,13 @@ export function App(): React.JSX.Element {
                   </ModuleErrorBoundary>
                 ) : (
                   <div className="flex h-full flex-col items-center justify-center gap-2 text-muted-foreground">
-                    <div className="text-[13.5px] font-medium text-foreground">没有打开的标签页</div>
-                    <div className="text-[12px]">从左侧选择一个连接开始，或按 <span className="kbd">Ctrl</span> + <span className="kbd">P</span> 搜索连接 / 表 / API 请求</div>
+                    <div className="text-[13.5px] font-medium text-foreground">{uiText('App.NoOpenTabs')}</div>
+                    <button className="mt-2 flex items-center gap-3 rounded-lg border bg-card px-4 py-2 text-xs shadow-sm hover:border-primary hover:text-primary" onClick={() => useApp.getState().setPalette(true, 'search')}>
+                      {uiText('App.SearchConnectionsTablesOrApiRequests')} <span className="kbd">{shortcutLabel(settings.shortcuts.globalSearch)}</span>
+                    </button>
                   </div>
                 )}
+                </React.Suspense>
                 {/* 所有终端标签常驻挂载：切换标签或切换模块只隐藏，不清空会话；关闭标签卸载时才销毁 PTY */}
                 {tabs
                   .filter((t) => t.type === 'terminal')
@@ -319,7 +322,7 @@ export function App(): React.JSX.Element {
                     return (
                       <div key={t.id} className={visible ? 'absolute inset-0 z-10' : 'hidden'}>
                         <ModuleErrorBoundary tabKey={t.id + ':' + t.type}>
-                          <TerminalView tab={t} active={visible} />
+                          <React.Suspense fallback={null}><TerminalView tab={t} active={visible} /></React.Suspense>
                         </ModuleErrorBoundary>
                       </div>
                     )

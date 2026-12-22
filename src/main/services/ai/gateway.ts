@@ -1,10 +1,12 @@
-import type { AiMessage, AiProvider } from '../../../shared/types'
+import { outboundMessages, outboundTools } from './outbound'
+import type { AiMessage, AiProvider, RedactionSettings } from '../../../shared/types'
 
 // ============================================================================
 // AI Gateway — Provider Adapter（OpenAI 兼容接口 + Ollama 本地模型）
 // ============================================================================
 
 export interface ChatOptions {
+  redaction?: RedactionSettings
   temperature?: number
   maxTokens?: number
   timeoutMs?: number
@@ -31,6 +33,7 @@ function resolveEndpoint(provider: AiProvider): { url: string; kind: 'openai' | 
 }
 
 function buildBody(provider: AiProvider, messages: AiMessage[], opts: ChatOptions, stream: boolean): Record<string, unknown> {
+  messages = outboundMessages(messages, opts.redaction)
   const temperature = opts.temperature ?? provider.temperature ?? 0.2
   const maxTokens = opts.maxTokens ?? provider.maxTokens ?? 4096
   if (provider.type === 'ollama') {
@@ -278,6 +281,8 @@ export async function chatCompletionTools(
   opts: ChatOptions = {}
 ): Promise<GatewayToolResult> {
   const { url, kind } = resolveEndpoint(provider)
+  messages = outboundMessages(messages, opts.redaction)
+  tools = outboundTools(tools, opts.redaction)
   const ctrl = new AbortController()
   const timeoutMs = opts.timeoutMs ?? Math.max(provider.timeoutMs || 0, 120000)
   const timer = setTimeout(() => ctrl.abort(), timeoutMs)

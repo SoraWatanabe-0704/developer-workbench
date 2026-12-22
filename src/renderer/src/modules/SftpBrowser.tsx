@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowDownToLine,
@@ -29,6 +30,7 @@ function baseName(p: string): string {
 }
 
 interface PaneProps {
+  home: '~' | '/'
   title: string
   icon: React.ReactNode
   data: SftpListResult | null
@@ -52,16 +54,16 @@ function FilePane(p: PaneProps): React.JSX.Element {
         <span style={{ color: p.accent }}>{p.icon}</span>
         <span className="text-[12.5px] font-semibold">{p.title}</span>
         <div className="ml-auto flex items-center gap-0.5">
-          <IconButton size="sm" title="上级目录" disabled={!p.data?.parent} onClick={() => p.data?.parent && p.onGo(p.data.parent)}>
+          <IconButton size="sm" title={uiText('SftpBrowser.Parent')} disabled={!p.data?.parent} onClick={() => p.data?.parent && p.onGo(p.data.parent)}>
             <ArrowUp size={13} />
           </IconButton>
-          <IconButton size="sm" title="刷新" onClick={p.onRefresh}>
+          <IconButton size="sm" title={uiText('Common.Refresh')} onClick={p.onRefresh}>
             <RefreshCw size={13} />
           </IconButton>
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
-        <IconButton size="sm" title="回到根目录/主目录" onClick={() => p.onGo(p.title.includes('本地') ? '~' : '/')}>
+        <IconButton size="sm" title={uiText('SftpBrowser.HomeRoot')} onClick={() => p.onGo(p.home)}>
           <HardDrive size={13} />
         </IconButton>
         <input
@@ -69,12 +71,12 @@ function FilePane(p: PaneProps): React.JSX.Element {
           value={p.pathInput}
           onChange={(e) => p.setPathInput(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && p.onGo(p.pathInput)}
-          placeholder="输入路径后回车"
+          placeholder={uiText('SftpBrowser.EnterPathAndPressEnter')}
         />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {p.loading && !p.data ? (
-          <div className="flex items-center justify-center gap-2 py-8 text-[12px] text-muted-foreground"><Spinner size={12} /> 加载中…</div>
+          <div className="flex items-center justify-center gap-2 py-8 text-[12px] text-muted-foreground"><Spinner size={12} />  {uiText('Common.Loading')}</div>
         ) : p.error ? (
           <div className="p-3 text-[12px] text-destructive break-all">{p.error}</div>
         ) : (
@@ -101,7 +103,7 @@ function FilePane(p: PaneProps): React.JSX.Element {
                 </div>
               )
             })}
-            {p.data && p.data.entries.length === 0 && <div className="py-6 text-center text-[12px] text-muted-foreground">（空目录）</div>}
+            {p.data && p.data.entries.length === 0 && <div className="py-6 text-center text-[12px] text-muted-foreground">{uiText('SftpBrowser.EmptyFolder')}</div>}
           </div>
         )}
       </div>
@@ -210,27 +212,27 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       if (direction === 'upload') await api.sftp.upload(connectionId, localPath, remotePath, id)
       else await api.sftp.download(connectionId, remotePath, localPath, id)
       setTransfers((l) => l.map((t) => (t.id === id ? { ...t, status: 'done', percent: 100 } : t)))
-      toast('success', `${direction === 'upload' ? '上传' : '下载'}完成：${base.fileName}`)
+      toast('success', uiText('SftpBrowser.Completed', direction === 'upload' ? uiText('SftpBrowser.Upload2') : uiText('SftpBrowser.Download2'), base.fileName))
       void loadRemote(rPath)
       void loadLocal(lPath || '~')
     } catch (e) {
       const msg = errMsg(e)
       setTransfers((l) => l.map((t) => (t.id === id ? { ...t, status: /cancel/i.test(msg) ? 'cancelled' : 'error', error: msg } : t)))
-      if (!/cancel/i.test(msg)) toast('error', `${direction === 'upload' ? '上传' : '下载'}失败：${msg}`)
-      else toast('info', '传输已取消')
+      if (!/cancel/i.test(msg)) toast('error', uiText('SftpBrowser.Failed', direction === 'upload' ? uiText('SftpBrowser.Upload2') : uiText('SftpBrowser.Download2'), msg))
+      else toast('info', uiText('SftpBrowser.TransferCanceled'))
     }
   }
 
   const uploadSelected = async (): Promise<void> => {
     const files = (lData?.entries ?? []).filter((e) => lSel.has(e.path) && e.type !== 'directory')
-    if (files.length === 0) return toast('info', '请先在本地（左侧）选择要上传的文件')
+    if (files.length === 0) return toast('info', uiText('SftpBrowser.SelectLocalFilesToUpload'))
     for (const f of files) await startTransfer('upload', f.path, joinRemote(rPath, f.name))
   }
 
   const downloadSelected = async (): Promise<void> => {
     const files = (rData?.entries ?? []).filter((e) => rSel.has(e.path) && e.type !== 'directory')
-    if (files.length === 0) return toast('info', '请先在远程（右侧）选择要下载的文件')
-    const dir = await api.dialog.pickDirectory('选择下载保存目录')
+    if (files.length === 0) return toast('info', uiText('SftpBrowser.SelectRemoteFilesToDownload'))
+    const dir = await api.dialog.pickDirectory(uiText('SftpBrowser.SelectDownloadDirectory'))
     if (!dir) return
     for (const f of files) await startTransfer('download', `${dir.replace(/[\\/]+$/, '')}/${f.name}`, f.path)
   }
@@ -239,22 +241,22 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     const items = (rData?.entries ?? []).filter((e) => rSel.has(e.path))
     if (items.length === 0) return
     const ok = await confirm({
-      title: '删除远程文件',
-      message: `确定删除远程的 ${items.length} 项吗？目录会递归删除，此操作不可撤销。`,
+      title: uiText('SftpBrowser.DeleteRemoteFiles'),
+      message: uiText('SftpBrowser.DeleteRemoteItemsFoldersAreDeleted', items.length),
       details: items.map((i) => i.path),
       tone: 'danger',
-      confirmLabel: '删除',
-      requireCheck: '我确认要删除以上远程文件/目录'
+      confirmLabel: uiText('Common.Delete'),
+      requireCheck: uiText('SftpBrowser.DeleteTheSelectedRemoteFilesAnd')
     })
     if (!ok) return
     for (const it of items) {
       try {
         await api.sftp.delete(connectionId, it.path, true)
       } catch (e) {
-        toast('error', `删除 ${it.name} 失败：${errMsg(e)}`)
+        toast('error', uiText('SftpBrowser.CannotDelete', it.name, errMsg(e)))
       }
     }
-    toast('success', '删除完成')
+    toast('success', uiText('SftpBrowser.Deleted'))
     void loadRemote(rPath)
   }
 
@@ -263,12 +265,12 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     try {
       if (inputModal.type === 'mkdir') {
         await api.sftp.mkdir(connectionId, joinRemote(rPath, inputModal.value.trim()))
-        toast('success', '目录已创建')
+        toast('success', uiText('SftpBrowser.FolderCreated'))
       } else {
         const sel = [...rSel][0]
         if (sel) {
           await api.sftp.rename(connectionId, sel, joinRemote(rPath, inputModal.value.trim()))
-          toast('success', '重命名成功')
+          toast('success', uiText('SftpBrowser.Renamed'))
         }
       }
       setInputModal(null)
@@ -285,7 +287,7 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       const results = await api.sftp.search(connectionId, rPath, kw)
       setSearch({ kw, results })
     } catch (e) {
-      toast('error', '搜索失败：' + errMsg(e))
+      toast('error', uiText('SftpBrowser.SearchFailed') + errMsg(e))
     }
   }
 
@@ -298,36 +300,30 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 text-[12.5px] text-muted-foreground">
         <Server size={26} />
-        该标签页缺少 SSH 连接信息
-      </div>
+        {uiText('SftpBrowser.MissingSshConnection')}</div>
     )
   }
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       {/* 工具栏 */}
-      <div className="flex h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-panel px-2.5">
+      <div className="work-toolbar flex min-h-11 shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-panel px-2.5">
         <FolderOpen size={14} className="text-indigo-500" />
         <span className="text-[13px] font-semibold">SFTP</span>
         <span className="text-[11.5px] text-muted-foreground">{conn.name} · {conn.config.username}@{conn.config.host}</span>
-        <Badge color={rErr ? 'red' : 'green'}>{rErr ? '未连接' : 'SFTP 就绪'}</Badge>
+        <Badge color={rErr ? 'red' : 'green'}>{rErr ? uiText('Common.Disconnected') : uiText('SftpBrowser.SftpReady')}</Badge>
         <div className="mx-1 h-5 w-px bg-border" />
         <Button variant="outline" size="sm" icon={<FolderPlus size={13} />} onClick={() => setInputModal({ type: 'mkdir', value: '' })}>
-          新建文件夹
-        </Button>
+          {uiText('Common.NewFolder')}</Button>
         <Button variant="outline" size="sm" icon={<Pencil size={13} />} disabled={rSel.size !== 1} onClick={() => setInputModal({ type: 'rename', value: baseName([...rSel][0] ?? '') })}>
-          重命名
-        </Button>
+          {uiText('Common.Rename')}</Button>
         <Button variant="ghost" size="sm" icon={<Trash2 size={13} />} disabled={rSel.size === 0} onClick={() => void deleteSelectedRemote()}>
-          删除远程
-        </Button>
+          {uiText('SftpBrowser.DeleteRemote')}</Button>
         <div className="mx-1 h-5 w-px bg-border" />
-        <Button variant="ghost" size="sm" icon={<ArrowUpFromLine size={13} />} disabled={lSel.size === 0} onClick={() => void uploadSelected()} title="把左侧本地选中的文件上传到右侧当前目录">
-          上传 →
-        </Button>
-        <Button variant="ghost" size="sm" icon={<ArrowDownToLine size={13} />} disabled={rSel.size === 0} onClick={() => void downloadSelected()} title="把右侧远程选中的文件下载到本地">
-          ← 下载
-        </Button>
+        <Button variant="ghost" size="sm" icon={<ArrowUpFromLine size={13} />} disabled={lSel.size === 0} onClick={() => void uploadSelected()} title={uiText('SftpBrowser.UploadSelectedFilesToTheRemote')}>
+          {uiText('SftpBrowser.Upload')}</Button>
+        <Button variant="ghost" size="sm" icon={<ArrowDownToLine size={13} />} disabled={rSel.size === 0} onClick={() => void downloadSelected()} title={uiText('SftpBrowser.DownloadSelectedFilesToTheLocal')}>
+          {uiText('SftpBrowser.Download')}</Button>
         <div className="ml-auto flex items-center gap-1">
           <Search size={13} className="text-muted-foreground" />
           <input
@@ -335,7 +331,7 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               promptSearch.current = el
             }}
             className="field-sm w-[160px] text-[11.5px]"
-            placeholder="搜索远程文件（Enter）"
+            placeholder={uiText('SftpBrowser.SearchRemoteFilesEnter')}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void runSearch()
             }}
@@ -347,8 +343,8 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       {search && (
         <div className="shrink-0 border-b border-border bg-panel px-3 py-2">
           <div className="mb-1 flex items-center gap-2 text-[12px]">
-            <span className="font-medium">在 {rPath} 下搜索「{search.kw}」</span>
-            {search.results === null ? <Spinner size={12} /> : <span className="text-muted-foreground">{search.results.length} 个结果</span>}
+            <span className="font-medium">{uiText('SftpBrowser.In')} {rPath}  {uiText('SftpBrowser.SearchingFor')}{search.kw}」</span>
+            {search.results === null ? <Spinner size={12} /> : <span className="text-muted-foreground">{search.results.length}  {uiText('SftpBrowser.Results')}</span>}
             <button className="ml-auto text-muted-foreground hover:text-foreground" onClick={() => setSearch(null)}>
               <X size={13} />
             </button>
@@ -366,16 +362,14 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                       void loadRemote(dir)
                     }}
                   >
-                    打开目录
-                  </button>
+                    {uiText('SftpBrowser.OpenFolder')}</button>
                   {r.type !== 'directory' && (
                     <button className="text-[11px] text-primary hover:underline" onClick={() => setEditFile({ connectionId, path: r.path })}>
-                      编辑
-                    </button>
+                      {uiText('Common.Edit')}</button>
                   )}
                 </div>
               ))}
-              {search.results.length === 0 && <div className="text-[12px] text-muted-foreground">没有匹配的文件</div>}
+              {search.results.length === 0 && <div className="text-[12px] text-muted-foreground">{uiText('SftpBrowser.NoMatchingFiles')}</div>}
             </div>
           )}
         </div>
@@ -384,7 +378,8 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       {/* 双栏 */}
       <div className="flex min-h-0 flex-1">
         <FilePane
-          title="本地文件"
+          home="~"
+          title={uiText('SftpBrowser.LocalFiles')}
           icon={<HardDrive size={14} />}
           accent="#0f766e"
           data={lData}
@@ -400,7 +395,8 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           onOpenFile={(e) => setEditFile({ connectionId: undefined, path: e.path })}
         />
         <FilePane
-          title="远程文件"
+          home="/"
+          title={uiText('SftpBrowser.RemoteFiles')}
           icon={<Server size={14} />}
           accent="#4f46e5"
           data={rData}
@@ -421,10 +417,9 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       {transfers.length > 0 && (
         <div className="max-h-[130px] shrink-0 overflow-y-auto border-t border-border bg-panel px-3 py-2">
           <div className="mb-1 flex items-center justify-between text-[11.5px] text-muted-foreground">
-            <span>传输列表（{activeTransfers.length} 进行中 / 共 {transfers.length}）</span>
+            <span>{uiText('SftpBrowser.Transfers')}{activeTransfers.length}  {uiText('SftpBrowser.Active')} {transfers.length}）</span>
             <button className="hover:text-foreground" onClick={() => setTransfers((l) => l.filter((t) => t.status === 'running'))}>
-              清除已完成
-            </button>
+              {uiText('SftpBrowser.ClearCompleted')}</button>
           </div>
           <div className="space-y-1">
             {transfers.slice(-6).map((t) => (
@@ -435,17 +430,15 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                   <div className={cn('h-full rounded-full transition-all', t.status === 'error' ? 'bg-destructive' : t.status === 'done' ? 'bg-emerald-500' : t.status === 'cancelled' ? 'bg-amber-500' : 'bg-primary')} style={{ width: `${t.status === 'done' ? 100 : Math.max(2, t.percent)}%` }} />
                 </div>
                 <span className="w-[120px] text-right text-muted-foreground">
-                  {t.status === 'running' ? `${fmtBytes(t.transferred)}${t.total ? ' / ' + fmtBytes(t.total) : ''}` : t.status === 'done' ? '完成' : t.status === 'cancelled' ? '已取消' : '失败'}
+                  {t.status === 'running' ? `${fmtBytes(t.transferred)}${t.total ? ' / ' + fmtBytes(t.total) : ''}` : t.status === 'done' ? uiText('SftpBrowser.Done') : t.status === 'cancelled' ? uiText('Common.Canceled') : uiText('Common.Failed')}
                 </span>
                 {t.status === 'running' && (
                   <button className="text-[11px] text-muted-foreground hover:text-destructive" onClick={() => void api.sftp.cancelTransfer(t.id)}>
-                    取消
-                  </button>
+                    {uiText('Common.Cancel')}</button>
                 )}
                 {t.status === 'error' && (
                   <button className="text-[11px] text-primary hover:underline" onClick={() => void startTransfer(t.direction, t.localPath, t.remotePath)}>
-                    重试
-                  </button>
+                    {uiText('Common.Retry')}</button>
                 )}
                 {t.error && <span className="max-w-[180px] truncate text-destructive" title={t.error}>{t.error}</span>}
               </div>
@@ -455,25 +448,25 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       )}
 
       <div className="flex h-7 shrink-0 items-center gap-3 border-t border-border bg-panel px-3 text-[11px] text-muted-foreground">
-        <span>双击目录进入 / 双击文件在编辑器中打开（远程保存会检测外部变更）</span>
-        <span className="ml-auto">本地已选 {lSel.size} · 远程已选 {rSel.size}</span>
+        <span>{uiText('SftpBrowser.DoubleClickToOpenFoldersOr')}</span>
+        <span className="ml-auto">{uiText('SftpBrowser.LocalSelection')} {lSel.size}  {uiText('SftpBrowser.RemoteSelection')} {rSel.size}</span>
       </div>
 
       {/* 新建文件夹 / 重命名 */}
       <Modal
         open={!!inputModal}
         onClose={() => setInputModal(null)}
-        title={inputModal?.type === 'mkdir' ? '新建远程文件夹' : '重命名远程文件/目录'}
+        title={inputModal?.type === 'mkdir' ? uiText('SftpBrowser.NewRemoteFolder') : uiText('SftpBrowser.RenameRemoteItem')}
         width={420}
         footer={
           <>
-            <Button variant="ghost" size="md" onClick={() => setInputModal(null)}>取消</Button>
-            <Button variant="primary" size="md" onClick={() => void doInputModal()}>确定</Button>
+            <Button variant="ghost" size="md" onClick={() => setInputModal(null)}>{uiText('Common.Cancel')}</Button>
+            <Button variant="primary" size="md" onClick={() => void doInputModal()}>{uiText('Common.Ok')}</Button>
           </>
         }
       >
-        <Field label={inputModal?.type === 'mkdir' ? `将在 ${rPath} 下创建` : '新名称'}>
-          <Input autoFocus mono value={inputModal?.value ?? ''} onChange={(e) => setInputModal((m) => (m ? { ...m, value: e.target.value } : m))} onKeyDown={(e) => e.key === 'Enter' && void doInputModal()} placeholder={inputModal?.type === 'mkdir' ? '例如：logs' : ''} />
+        <Field label={inputModal?.type === 'mkdir' ? uiText('SftpBrowser.CreateIn', rPath) : uiText('SftpBrowser.NewName')}>
+          <Input autoFocus mono value={inputModal?.value ?? ''} onChange={(e) => setInputModal((m) => (m ? { ...m, value: e.target.value } : m))} onKeyDown={(e) => e.key === 'Enter' && void doInputModal()} placeholder={inputModal?.type === 'mkdir' ? uiText('SftpBrowser.EGLogs') : ''} />
         </Field>
       </Modal>
 
@@ -481,7 +474,7 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       <Modal
         open={!!editFile}
         onClose={() => setEditFile(null)}
-        title={<span className="font-mono text-[12.5px]">{editFile?.connectionId ? '远程文件' : '本地文件'} · {editFile?.path}</span>}
+        title={<span className="font-mono text-[12.5px]">{editFile?.connectionId ? uiText('SftpBrowser.RemoteFiles') : uiText('SftpBrowser.LocalFiles')} · {editFile?.path}</span>}
         width="min(1080px, 92vw)"
         bodyClassName="!p-0 h-[68vh]"
       >

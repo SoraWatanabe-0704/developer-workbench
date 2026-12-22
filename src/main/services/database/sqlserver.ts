@@ -27,7 +27,6 @@ import type { DbAdapter, QueryOptions, RawQueryResult } from './types'
 export class SqlServerAdapter implements DbAdapter {
   readonly dialect = 'sqlserver' as const
   private pool: mssql.ConnectionPool | null = null
-  private activeRequest: mssql.Request | null = null
 
   constructor(
     readonly connectionId: string,
@@ -94,7 +93,7 @@ export class SqlServerAdapter implements DbAdapter {
     const start = performance.now()
     try {
       const request = this.ensure().request()
-      this.activeRequest = request
+      opts?.control?.attach(async () => { request.cancel() })
       ;(request as unknown as { requestTimeout: number }).requestTimeout = opts?.timeoutMs ?? 60000
       params.forEach((v, i) => {
         if (v === null || v === undefined) request.input(`p${i + 1}`, mssql.NVarChar, null)
@@ -134,15 +133,7 @@ export class SqlServerAdapter implements DbAdapter {
     } catch (e) {
       return { columns: [], rows: [], rowCount: 0, affectedRows: null, durationMs: performance.now() - start, error: errorToFields(e) }
     } finally {
-      this.activeRequest = null
-    }
-  }
-
-  async cancelQuery(): Promise<void> {
-    try {
-      await (this.activeRequest as unknown as { cancel(): Promise<void> } | null)?.cancel()
-    } catch {
-      /* ignore */
+      await opts?.control?.detach()
     }
   }
 

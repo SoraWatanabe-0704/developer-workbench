@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
@@ -32,7 +33,7 @@ export function Settings(): React.JSX.Element {
   return (
     <div className="flex h-full min-h-0 bg-background">
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[880px] px-6 py-5">
+        <div className="settings-content mx-auto max-w-[880px] px-6 py-5">
           {section === 'general' && <GeneralSection />}
           {section === 'ai' && <AiSection />}
           {section === 'sql' && <SqlSection />}
@@ -78,21 +79,21 @@ function GeneralSection(): React.JSX.Element {
     const size = Math.max(10, Math.min(24, Number(draft.editorFontSize) || 13))
     const scale = Math.max(0.8, Math.min(1.3, Number(draft.uiScale) || 1))
     await updateSettings({ editorFontFamily: draft.editorFontFamily.trim() || 'monospace', editorFontSize: size, uiScale: scale })
-    toast('success', '外观设置已保存')
+    toast('success', uiText('Settings.AppearanceSaved'))
   }
 
   return (
     <div>
-      <SectionTitle title="通用与外观" desc="主题、编辑器字体与界面缩放。设置会自动保存到本机。" />
+      <SectionTitle title={uiText('Common.GeneralAppearance')} desc={uiText('Settings.ThemeEditorFontAndScaleAre')} />
       <div className="space-y-4">
         <Card>
-          <div className="mb-2 text-[13px] font-semibold">主题</div>
+          <div className="mb-2 text-[13px] font-semibold">{uiText('Settings.Theme')}</div>
           <div className="grid grid-cols-3 gap-2">
             {(
               [
-                ['light', '浅色', '#ffffff', '#f6f7f9'],
-                ['dark', '深色', '#1e293b', '#0f172a'],
-                ['system', '跟随系统', '#94a3b8', '#475569']
+                ['light', uiText('Settings.Light'), '#ffffff', '#f6f7f9'],
+                ['dark', uiText('Settings.Dark'), '#1e293b', '#0f172a'],
+                ['system', uiText('Settings.System'), '#94a3b8', '#475569']
               ] as [AppSettings['theme'], string, string, string][]
             ).map(([k, label, c1, c2]) => (
               <button
@@ -114,16 +115,16 @@ function GeneralSection(): React.JSX.Element {
         </Card>
 
         <Card>
-          <div className="mb-3 text-[13px] font-semibold">编辑器</div>
+          <div className="mb-3 text-[13px] font-semibold">{uiText('Settings.Editor')}</div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <Field label="字体（CSS font-family）">
+            <Field label={uiText('Settings.FontFamilyCss')}>
               <Input mono value={draft.editorFontFamily} onChange={(e) => setDraft({ ...draft, editorFontFamily: e.target.value })} placeholder={'"JetBrains Mono", Menlo, Consolas, monospace'} />
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="字号（px）">
+              <Field label={uiText('Settings.FontSizePx')}>
                 <Input type="number" min={10} max={24} value={draft.editorFontSize} onChange={(e) => setDraft({ ...draft, editorFontSize: Number(e.target.value) })} />
               </Field>
-              <Field label="界面缩放">
+              <Field label={uiText('Settings.UiScale')}>
                 <Select value={String(draft.uiScale)} onChange={(e) => setDraft({ ...draft, uiScale: Number(e.target.value) })}>
                   {[0.85, 0.9, 1, 1.1, 1.2, 1.25].map((v) => (
                     <option key={v} value={v}>{Math.round(v * 100)}%</option>
@@ -133,21 +134,21 @@ function GeneralSection(): React.JSX.Element {
             </div>
           </div>
           <div className="mt-3 rounded-lg border border-border bg-panel p-3 font-mono text-[13px] leading-relaxed" style={{ fontFamily: draft.editorFontFamily, fontSize: draft.editorFontSize }}>
-            <span className="text-muted-foreground">-- 预览：</span> SELECT id, name FROM users WHERE status = 'active' LIMIT 20;
+            <span className="text-muted-foreground">{uiText('Settings.Preview')}</span> SELECT id, name FROM users WHERE status = 'active' LIMIT 20;
           </div>
           <div className="mt-3 flex justify-end">
-            <Button variant="primary" size="sm" icon={<Save size={13} />} onClick={() => void saveDraft()}>保存编辑器设置</Button>
+            <Button variant="primary" size="sm" icon={<Save size={13} />} onClick={() => void saveDraft()}>{uiText('Settings.SaveEditorSettings')}</Button>
           </div>
         </Card>
 
         <Card>
           <div className="flex items-center justify-between gap-3">
             <div>
-              <div className="text-[13px] font-semibold">界面语言</div>
-              <div className="mt-0.5 text-[12px] text-muted-foreground">切换界面语言（核心导航与首页已支持中 / 英，其余模块将逐步补齐翻译）。</div>
+              <div className="text-[13px] font-semibold">{uiText('Settings.Language')}</div>
+              <div className="mt-0.5 text-[12px] text-muted-foreground">{uiText('Settings.ChooseTheInterfaceLanguage')}</div>
             </div>
             <Select className="w-[160px]" value={settings.locale ?? 'zh-CN'} onChange={(e) => void updateSettings({ locale: e.target.value as AppSettings['locale'] })}>
-              <option value="zh-CN">简体中文</option>
+              <option value="zh-CN">{uiText('Settings.Label')}</option>
               <option value="en-US">English</option>
             </Select>
           </div>
@@ -156,8 +157,8 @@ function GeneralSection(): React.JSX.Element {
         <Card>
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-[13px] font-semibold">界面动画</div>
-              <div className="mt-0.5 text-[12px] text-muted-foreground">关闭后禁用过渡与动效，适合追求极致响应或远程桌面环境。</div>
+              <div className="text-[13px] font-semibold">{uiText('Settings.Animations')}</div>
+              <div className="mt-0.5 text-[12px] text-muted-foreground">{uiText('Settings.DisableTransitionsAndAnimationsForA')}</div>
             </div>
             <Toggle checked={settings.animations} onChange={(v) => void updateSettings({ animations: v })} />
           </div>
@@ -235,7 +236,7 @@ function AiSection(): React.JSX.Element {
 
   const testForm = async (): Promise<void> => {
     if (!form) return
-    if (!form.baseUrl.trim() || !form.model.trim()) return toast('warning', '请先填写 Base URL 与模型名称')
+    if (!form.baseUrl.trim() || !form.model.trim()) return toast('warning', uiText('Settings.EnterTheBaseUrlAndModel'))
     setTesting(true)
     setTestResult(null)
     try {
@@ -250,18 +251,18 @@ function AiSection(): React.JSX.Element {
 
   const saveForm = async (): Promise<void> => {
     if (!form) return
-    if (!form.name.trim()) return toast('warning', '请输入配置名称')
-    if (!form.baseUrl.trim()) return toast('warning', '请输入 Base URL')
-    if (!form.model.trim()) return toast('warning', '请输入模型名称')
+    if (!form.name.trim()) return toast('warning', uiText('Settings.EnterAName'))
+    if (!form.baseUrl.trim()) return toast('warning', uiText('Settings.EnterTheBaseUrl'))
+    if (!form.model.trim()) return toast('warning', uiText('Settings.EnterAModelName'))
     setSaving(true)
     try {
       if (form.id) await api.ai.updateProvider({ ...toInput(form), id: form.id })
       else await api.ai.createProvider(toInput(form))
-      toast('success', form.id ? '模型配置已更新' : '模型配置已添加')
+      toast('success', form.id ? uiText('Settings.ModelUpdated') : uiText('Settings.ModelAdded'))
       setForm(null)
       await refresh()
     } catch (e) {
-      toast('error', '保存失败：' + errMsg(e))
+      toast('error', uiText('Common.SaveFailed') + errMsg(e))
     } finally {
       setSaving(false)
     }
@@ -271,8 +272,8 @@ function AiSection(): React.JSX.Element {
     setRowTesting((t) => ({ ...t, [p.id]: true }))
     try {
       const res = await api.ai.testProvider({ id: p.id, name: p.name, type: p.type, baseUrl: p.baseUrl, model: p.model, temperature: p.temperature, maxTokens: p.maxTokens, timeoutMs: p.timeoutMs })
-      if (res.ok) toast('success', `「${p.name}」可用：${res.message}`)
-      else toast('error', `「${p.name}」不可用：${res.message}`)
+      if (res.ok) toast('success', uiText('Settings.Available', p.name, res.message))
+      else toast('error', uiText('Settings.Unavailable', p.name, res.message))
     } catch (e) {
       toast('error', errMsg(e))
     } finally {
@@ -281,11 +282,11 @@ function AiSection(): React.JSX.Element {
   }
 
   const removeRow = async (p: AiProvider): Promise<void> => {
-    const ok = await confirm({ title: '删除模型配置', message: `确定删除「${p.name}」吗？保存的 API Key 会一并从安全存储中删除。`, tone: 'danger', confirmLabel: '删除', requireCheck: '我确认删除该模型配置' })
+    const ok = await confirm({ title: uiText('Settings.DeleteModel'), message: uiText('Settings.RemoveAndDeleteItsApiKey', p.name), tone: 'danger', confirmLabel: uiText('Common.Delete'), requireCheck: uiText('Settings.IConfirmDeletionOfThisModel') })
     if (!ok) return
     try {
       await api.ai.removeProvider(p.id)
-      toast('success', '已删除')
+      toast('success', uiText('Settings.Deleted'))
       await refresh()
     } catch (e) {
       toast('error', errMsg(e))
@@ -294,19 +295,18 @@ function AiSection(): React.JSX.Element {
 
   return (
     <div>
-      <SectionTitle title="AI 模型" desc="配置 OpenAI 兼容接口、Ollama 本地模型或任意自定义端点。API Key 通过系统安全存储（Keychain / libsecret）加密保存，不会写入配置文件或日志。未配置模型时，Text2SQL、SQL 优化、AI 助手等能力不可用。" />
+      <SectionTitle title={uiText('Common.AiModels')} desc={uiText('Settings.ConfigureAnOpenaiCompatibleEndpointOr')} />
       <div className="mb-3 flex justify-end">
         <Button variant="primary" size="sm" icon={<Plus size={13} />} onClick={() => { setTestResult(null); setForm({ ...emptyProviderForm }) }}>
-          添加模型配置
-        </Button>
+          {uiText('Settings.AddModel')}</Button>
       </div>
       {providers === null ? (
-        <div className="flex items-center justify-center gap-2 py-10 text-[12.5px] text-muted-foreground"><Spinner /> 加载中…</div>
+        <div className="flex items-center justify-center gap-2 py-10 text-[12.5px] text-muted-foreground"><Spinner />  {uiText('Common.Loading')}</div>
       ) : providers.length === 0 ? (
         <Card className="flex flex-col items-center gap-2 py-10 text-center">
           <Bot size={28} className="text-muted-foreground" />
-          <div className="text-[13px] font-medium">尚未配置 AI 模型</div>
-          <div className="max-w-[460px] text-[12px] leading-relaxed text-muted-foreground">支持：OpenAI 兼容（DeepSeek / 通义千问 / Moonshot / 智谱 / OpenAI 等，填写 Base URL + 模型名即可）、Ollama（如 http://localhost:11434/v1，模型如 qwen2.5-coder）。</div>
+          <div className="text-[13px] font-medium">{uiText('Settings.NoModelsConfigured')}</div>
+          <div className="max-w-[460px] text-[12px] leading-relaxed text-muted-foreground">{uiText('Settings.AddABaseUrlAndModel')}</div>
         </Card>
       ) : (
         <div className="space-y-2.5">
@@ -316,20 +316,20 @@ function AiSection(): React.JSX.Element {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[13.5px] font-semibold">{p.name}</span>
-                  <Badge color="blue">{p.type === 'openai' ? 'OpenAI 兼容' : p.type === 'ollama' ? 'Ollama' : '自定义'}</Badge>
-                  {idx === 0 && <Badge color="green">默认</Badge>}
-                  {p.secretKeys.includes('apiKey') ? <Badge color="gray">已保存 API Key</Badge> : <Badge color="amber">未设置 API Key</Badge>}
+                  <Badge color="blue">{p.type === 'openai' ? uiText('Settings.OpenaiCompatible') : p.type === 'ollama' ? 'Ollama' : uiText('Settings.Custom')}</Badge>
+                  {idx === 0 && <Badge color="green">{uiText('Settings.Default')}</Badge>}
+                  {p.secretKeys.includes('apiKey') ? <Badge color="gray">{uiText('Settings.ApiKeySaved')}</Badge> : <Badge color="amber">{uiText('Settings.NoApiKey')}</Badge>}
                 </div>
-                <div className="mt-1 break-all font-mono text-[11.5px] text-muted-foreground">{p.baseUrl} · 模型 {p.model}</div>
-                <div className="mt-0.5 text-[11px] text-muted-foreground">温度 {p.temperature} · 最大输出 {p.maxTokens} tokens · 超时 {p.timeoutMs}ms · 更新于 {fmtTime(p.updatedAt)}</div>
+                <div className="mt-1 break-all font-mono text-[11.5px] text-muted-foreground">{p.baseUrl}  {uiText('Settings.Model')} {p.model}</div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground">{uiText('Settings.Temperature')} {p.temperature}  {uiText('Settings.MaxOutput')} {p.maxTokens}  {uiText('Settings.TokensTimeout')} {p.timeoutMs}{uiText('Settings.MsUpdated')} {fmtTime(p.updatedAt)}</div>
                 {(p.inputPricePer1M > 0 || p.outputPricePer1M > 0) && (
-                  <div className="mt-0.5 text-[11px] text-muted-foreground">计费：输入 ${p.inputPricePer1M}/1M · 输出 ${p.outputPricePer1M}/1M Token</div>
+                  <div className="mt-0.5 text-[11px] text-muted-foreground">{uiText('Settings.Input')}{p.inputPricePer1M}{uiText('Settings.MOutput')}{p.outputPricePer1M}/1M Token</div>
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <Button variant="outline" size="xs" loading={!!rowTesting[p.id]} onClick={() => void testRow(p)}>测试</Button>
-                <IconButton size="sm" title="编辑" onClick={() => openEdit(p)}><Pencil size={13} /></IconButton>
-                <IconButton size="sm" title="删除" onClick={() => void removeRow(p)}><Trash2 size={13} className="text-destructive" /></IconButton>
+                <Button variant="outline" size="xs" loading={!!rowTesting[p.id]} onClick={() => void testRow(p)}>{uiText('Common.Test')}</Button>
+                <IconButton size="sm" title={uiText('Common.Edit')} onClick={() => openEdit(p)}><Pencil size={13} /></IconButton>
+                <IconButton size="sm" title={uiText('Common.Delete')} onClick={() => void removeRow(p)}><Trash2 size={13} className="text-destructive" /></IconButton>
               </div>
             </Card>
           ))}
@@ -339,23 +339,23 @@ function AiSection(): React.JSX.Element {
       <Modal
         open={!!form}
         onClose={() => setForm(null)}
-        title={form?.id ? '编辑模型配置' : '添加模型配置'}
+        title={form?.id ? uiText('Settings.EditModel') : uiText('Settings.AddModel')}
         width={560}
         footer={
           <>
-            <Button variant="ghost" size="md" onClick={() => setForm(null)}>取消</Button>
-            <Button variant="outline" size="md" loading={testing} onClick={() => void testForm()}>测试连接</Button>
-            <Button variant="primary" size="md" loading={saving} onClick={() => void saveForm()}>保存</Button>
+            <Button variant="ghost" size="md" onClick={() => setForm(null)}>{uiText('Common.Cancel')}</Button>
+            <Button variant="outline" size="md" loading={testing} onClick={() => void testForm()}>{uiText('Common.TestConnection')}</Button>
+            <Button variant="primary" size="md" loading={saving} onClick={() => void saveForm()}>{uiText('Common.Save')}</Button>
           </>
         }
       >
         {form && (
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <Field label="配置名称" required>
-                <Input autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="如：DeepSeek / 本地 Qwen" />
+              <Field label={uiText('Settings.ConfigurationName')} required>
+                <Input autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={uiText('Settings.EGDeepseekOrLocalQwen')} />
               </Field>
-              <Field label="接口类型">
+              <Field label={uiText('Settings.ApiType')}>
                 <Select
                   value={form.type}
                   onChange={(e) => {
@@ -366,39 +366,38 @@ function AiSection(): React.JSX.Element {
                     setForm({ ...form, type: t, baseUrl })
                   }}
                 >
-                  <option value="openai">OpenAI 兼容（OpenAI / DeepSeek / 通义 / Moonshot…）</option>
-                  <option value="ollama">Ollama（本地模型）</option>
-                  <option value="custom">自定义</option>
+                  <option value="openai">{uiText('Settings.OpenaiCompatible2')}</option>
+                  <option value="ollama">{uiText('Settings.OllamaLocal')}</option>
+                  <option value="custom">{uiText('Settings.Custom')}</option>
                 </Select>
               </Field>
             </div>
-            <Field label="Base URL（含 /v1）" required hint={form.type === 'ollama' ? 'Ollama 默认：http://localhost:11434/v1' : '如 https://api.deepseek.com/v1 或 https://dashscope.aliyuncs.com/compatible-mode/v1'}>
+            <Field label={uiText('Settings.BaseUrlIncludeV')} required hint={form.type === 'ollama' ? uiText('Settings.OllamaDefaultHttpLocalhostV') : uiText('Settings.EGHttpsApiDeepseekCom')}>
               <Input mono value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} placeholder="https://api.openai.com/v1" />
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="模型名称" required hint={form.type === 'ollama' ? '如 qwen2.5-coder:7b' : '如 deepseek-chat / gpt-4o-mini / qwen-plus'}>
+              <Field label={uiText('Settings.ModelName')} required hint={form.type === 'ollama' ? uiText('Settings.QwenCoderB') : uiText('Settings.EGDeepseekChatOrGpt')}>
                 <Input mono value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
               </Field>
-              <Field label="API Key" hint={form.id ? (form.hasKey ? '已安全保存；留空保持不变，勾选下方可清除' : '尚未设置') : '将写入系统安全存储'}>
-                <Input mono type="password" value={form.apiKey} disabled={form.removeApiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} placeholder={form.id && form.hasKey ? '••••••••（留空不修改）' : 'sk-...'} />
+              <Field label="API Key" hint={form.id ? (form.hasKey ? uiText('Settings.LeaveBlankToKeepTheSaved') : uiText('Settings.NotSet')) : uiText('Settings.StoredInTheSystemKeychain')}>
+                <Input mono type="password" value={form.apiKey} disabled={form.removeApiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} placeholder={form.id && form.hasKey ? uiText('Settings.LeaveBlankToKeep') : 'sk-...'} />
               </Field>
             </div>
             {form.id && form.hasKey && (
               <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
                 <input type="checkbox" className="accent-[var(--primary)]" checked={form.removeApiKey} onChange={(e) => setForm({ ...form, removeApiKey: e.target.checked, apiKey: e.target.checked ? '' : form.apiKey })} />
-                清除已保存的 API Key
-              </label>
+                {uiText('Settings.ClearStoredApiKey')}</label>
             )}
             <div className="grid grid-cols-3 gap-3">
               <Field label="Temperature"><Input mono value={form.temperature} onChange={(e) => setForm({ ...form, temperature: e.target.value })} /></Field>
               <Field label="Max Tokens"><Input mono value={form.maxTokens} onChange={(e) => setForm({ ...form, maxTokens: e.target.value })} /></Field>
-              <Field label="超时（ms）"><Input mono value={form.timeoutMs} onChange={(e) => setForm({ ...form, timeoutMs: e.target.value })} /></Field>
+              <Field label={uiText('Settings.TimeoutMs')}><Input mono value={form.timeoutMs} onChange={(e) => setForm({ ...form, timeoutMs: e.target.value })} /></Field>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="输入单价（美元 / 百万 Token）" hint="可选，用于费用估算；0 表示不计算费用">
+              <Field label={uiText('Settings.InputPriceUsdPerMillionTokens')} hint={uiText('Settings.OptionalSetToToDisableCost')}>
                 <Input mono value={form.inputPricePer1M} onChange={(e) => setForm({ ...form, inputPricePer1M: e.target.value })} placeholder="0" />
               </Field>
-              <Field label="输出单价（美元 / 百万 Token）" hint="例如 DeepSeek：输入 0.27 / 输出 1.10">
+              <Field label={uiText('Settings.OutputPriceUsdPerMillionTokens')} hint={uiText('Settings.ExampleInputOutput')}>
                 <Input mono value={form.outputPricePer1M} onChange={(e) => setForm({ ...form, outputPricePer1M: e.target.value })} placeholder="0" />
               </Field>
             </div>
@@ -448,7 +447,7 @@ function AiUsageCard(): React.JSX.Element {
   const saveBudget = async (): Promise<void> => {
     const n = Math.max(0, Math.round(Number(budget) || 0))
     await updateSettings({ aiMonthlyTokenBudget: n })
-    toast('success', n > 0 ? `月度 Token 预算已设置为 ${n.toLocaleString()}` : '已取消月度预算限制')
+    toast('success', n > 0 ? uiText('Settings.MonthlyBudgetSetToTokens', n.toLocaleString()) : uiText('Settings.MonthlyLimitRemoved'))
     void refresh()
   }
 
@@ -458,37 +457,37 @@ function AiUsageCard(): React.JSX.Element {
   return (
     <Card>
       <div className="mb-3 flex items-center justify-between">
-        <div className="flex items-center gap-2 text-[13px] font-semibold"><Bot size={15} className="text-primary" /> Token 用量与月度预算</div>
-        <Button variant="ghost" size="xs" icon={<RefreshCw size={12} />} onClick={() => void refresh()}>刷新</Button>
+        <div className="flex items-center gap-2 text-[13px] font-semibold"><Bot size={15} className="text-primary" />  {uiText('Settings.TokenUsageBudget')}</div>
+        <Button variant="ghost" size="xs" icon={<RefreshCw size={12} />} onClick={() => void refresh()}>{uiText('Common.Refresh')}</Button>
       </div>
       {!usage ? (
-        <div className="flex items-center gap-2 text-[12px] text-muted-foreground"><Spinner size={12} /> 加载中…</div>
+        <div className="flex items-center gap-2 text-[12px] text-muted-foreground"><Spinner size={12} />  {uiText('Common.Loading')}</div>
       ) : (
         <>
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="usage-summary grid grid-cols-3 gap-2.5">
             <div className="rounded-lg border border-border bg-panel p-3">
-              <div className="text-[11px] text-muted-foreground">本月 Token</div>
+              <div className="text-[11px] text-muted-foreground">{uiText('Settings.ThisMonth')}</div>
               <div className="mt-0.5 text-[18px] font-semibold">{usage.monthTokens.toLocaleString()}</div>
-              <div className="text-[10.5px] text-muted-foreground">输入 {usage.monthPromptTokens.toLocaleString()} · 输出 {usage.monthCompletionTokens.toLocaleString()}</div>
+              <div className="text-[10.5px] text-muted-foreground">{uiText('Settings.Input2')} {usage.monthPromptTokens.toLocaleString()}  {uiText('Settings.Output')} {usage.monthCompletionTokens.toLocaleString()}</div>
             </div>
             <div className="rounded-lg border border-border bg-panel p-3">
-              <div className="text-[11px] text-muted-foreground">本月估算费用</div>
+              <div className="text-[11px] text-muted-foreground">{uiText('Settings.EstimatedCost')}</div>
               <div className="mt-0.5 text-[18px] font-semibold">${usage.monthCostUsd.toFixed(4)}</div>
-              <div className="text-[10.5px] text-muted-foreground">{usage.monthRequests} 次请求 · 累计 ${usage.totalCostUsd.toFixed(4)}</div>
+              <div className="text-[10.5px] text-muted-foreground">{usage.monthRequests}  {uiText('Settings.RequestsTotal')}{usage.totalCostUsd.toFixed(4)}</div>
             </div>
             <div className="rounded-lg border border-border bg-panel p-3">
-              <div className="text-[11px] text-muted-foreground">月度预算（Token）</div>
+              <div className="text-[11px] text-muted-foreground">{uiText('Settings.MonthlyBudgetTokens')}</div>
               <div className="mt-1 flex items-center gap-1.5">
-                <Input className="h-7 w-[110px] text-[12px]" type="number" min={0} value={budget} onChange={(e) => setBudget(e.target.value)} />
-                <Button variant="outline" size="xs" icon={<Save size={11} />} onClick={() => void saveBudget()}>保存</Button>
+                <Input className="h-7 min-w-0 flex-1 text-[12px]" type="number" min={0} value={budget} onChange={(e) => setBudget(e.target.value)} />
+                <Button variant="outline" size="xs" icon={<Save size={11} />} onClick={() => void saveBudget()}>{uiText('Common.Save')}</Button>
               </div>
-              <div className="text-[10.5px] text-muted-foreground">0 = 不限制；超出预算后 AI 调用会被阻止</div>
+              <div className="text-[10.5px] text-muted-foreground">{uiText('Settings.UnlimitedRequestsStopAtTheLimit')}</div>
             </div>
           </div>
           {usage.budgetTokens > 0 && (
             <div className="mt-3">
               <div className="mb-1 flex items-center justify-between text-[11.5px] text-muted-foreground">
-                <span>本月预算使用进度</span>
+                <span>{uiText('Settings.BudgetUsed')}</span>
                 <span className={pct >= 90 ? 'text-destructive' : pct >= 70 ? 'text-amber-600' : ''}>{pct}%</span>
               </div>
               <div className="h-2 overflow-hidden rounded-full bg-muted">
@@ -498,7 +497,7 @@ function AiUsageCard(): React.JSX.Element {
           )}
           {usage.days.length > 0 && (
             <div className="mt-3">
-              <div className="mb-1 text-[11.5px] text-muted-foreground">近 30 天每日 Token</div>
+              <div className="mb-1 text-[11.5px] text-muted-foreground">{uiText('Settings.DailyTokensOverTheLastDays')}</div>
               <div className="flex h-12 items-end gap-[3px]">
                 {usage.days.map((d) => (
                   <div key={d.date} title={`${d.date}：${d.tokens.toLocaleString()} tokens · $${d.costUsd.toFixed(4)}`} className="min-w-[4px] flex-1 rounded-t bg-primary/50 hover:bg-primary" style={{ height: `${Math.max(2, Math.round((d.tokens / maxDay) * 100))}%` }} />
@@ -509,7 +508,7 @@ function AiUsageCard(): React.JSX.Element {
           {usage.byModel.length > 0 && (
             <div className="mt-3 overflow-hidden rounded-lg border border-border">
               <table className="w-full text-[11.5px]">
-                <thead className="bg-panel text-muted-foreground"><tr><th className="px-2.5 py-1.5 text-left font-medium">模型</th><th className="px-2.5 py-1.5 text-right font-medium">请求</th><th className="px-2.5 py-1.5 text-right font-medium">输入</th><th className="px-2.5 py-1.5 text-right font-medium">输出</th><th className="px-2.5 py-1.5 text-right font-medium">费用（$）</th></tr></thead>
+                <thead className="bg-panel text-muted-foreground"><tr><th className="px-2.5 py-1.5 text-left font-medium">{uiText('Settings.Model2')}</th><th className="px-2.5 py-1.5 text-right font-medium">{uiText('Settings.Requests')}</th><th className="px-2.5 py-1.5 text-right font-medium">{uiText('Settings.Input2')}</th><th className="px-2.5 py-1.5 text-right font-medium">{uiText('Common.Output')}</th><th className="px-2.5 py-1.5 text-right font-medium">{uiText('Settings.Cost')}</th></tr></thead>
                 <tbody>
                   {usage.byModel.map((m) => (
                     <tr key={m.providerName + m.model} className="border-t border-border">
@@ -525,21 +524,20 @@ function AiUsageCard(): React.JSX.Element {
             </div>
           )}
           <div className="mt-3 flex items-center justify-between">
-            <span className="text-[11px] text-muted-foreground">费用按各模型配置的「美元 / 百万 Token」单价估算；未配置单价的模型费用记为 0。</span>
+            <span className="text-[11px] text-muted-foreground">{uiText('Settings.EstimatesUseTheConfiguredInputAnd')}</span>
             <Button
               variant="ghost"
               size="xs"
               icon={<Trash2 size={11} />}
               onClick={async () => {
-                const ok = await confirm({ title: '清空 AI 用量统计', message: '将删除所有历史 Token 用量与费用记录（不影响对话记录与模型配置）。', tone: 'danger', confirmLabel: '清空' })
+                const ok = await confirm({ title: uiText('Settings.ClearAiUsage'), message: uiText('Settings.DeleteAllUsageAndCostRecords'), tone: 'danger', confirmLabel: uiText('Common.Clear') })
                 if (!ok) return
                 await api.ai.clearUsage()
-                toast('success', '用量统计已清空')
+                toast('success', uiText('Settings.UsageCleared'))
                 void refresh()
               }}
             >
-              清空统计
-            </Button>
+              {uiText('Settings.ClearUsage')}</Button>
           </div>
         </>
       )}
@@ -564,17 +562,17 @@ function RedactionCard(): React.JSX.Element {
 
   const save = async (nextRules = rules, nextEnabled = enabled): Promise<void> => {
     for (const r of nextRules) {
-      if (!r.pattern.trim()) return toast('warning', `规则「${r.name}」的正则表达式不能为空`)
+      if (!r.pattern.trim()) return toast('warning', uiText('Settings.EnterAPatternFor', r.name))
       try {
         new RegExp(r.pattern, 'g')
       } catch (e) {
-        return toast('error', `规则「${r.name}」的正则无效：${(e as Error).message}`)
+        return toast('error', uiText('Settings.InvalidRegexIn', r.name, (e as Error).message))
       }
     }
     setSaving(true)
     try {
       await updateSettings({ aiRedaction: { enabled: nextEnabled, rules: nextRules } })
-      toast('success', 'AI 脱敏规则已保存')
+      toast('success', uiText('Settings.RedactionRulesSaved'))
     } finally {
       setSaving(false)
     }
@@ -583,7 +581,7 @@ function RedactionCard(): React.JSX.Element {
   return (
     <Card>
       <div className="mb-2 flex items-center justify-between">
-        <div className="flex items-center gap-2 text-[13px] font-semibold"><ShieldCheck size={15} className="text-emerald-600" /> AI 发送前脱敏</div>
+        <div className="flex items-center gap-2 text-[13px] font-semibold"><ShieldCheck size={15} className="text-emerald-600" />  {uiText('Settings.RedactBeforeSending')}</div>
         <Toggle
           checked={enabled}
           onChange={(v) => {
@@ -593,16 +591,15 @@ function RedactionCard(): React.JSX.Element {
         />
       </div>
       <p className="mb-3 text-[12px] leading-relaxed text-muted-foreground">
-        开启后，所有发给 AI 模型的内容（对话、授权上下文、SQL / Redis / ES / API 等 AI 技能）在发送前都会按下方规则自动遮盖敏感信息；AI 面板的上下文卡片会显示「脱敏 N 处」并支持预览原文与遮盖效果。
-      </p>
+        {uiText('Settings.RedactMatchesInChatsContextSkills')}</p>
       <div className="mb-2 overflow-hidden rounded-lg border border-border">
         <table className="w-full text-[11.5px]">
           <thead className="bg-panel text-muted-foreground">
             <tr>
-              <th className="w-[42px] px-2 py-1.5 text-left font-medium">启用</th>
-              <th className="w-[110px] px-2 py-1.5 text-left font-medium">名称</th>
-              <th className="px-2 py-1.5 text-left font-medium">正则表达式（JS）</th>
-              <th className="w-[110px] px-2 py-1.5 text-left font-medium">替换为</th>
+              <th className="w-[42px] px-2 py-1.5 text-left font-medium">{uiText('Settings.Enable')}</th>
+              <th className="w-[110px] px-2 py-1.5 text-left font-medium">{uiText('Common.Name')}</th>
+              <th className="px-2 py-1.5 text-left font-medium">{uiText('Settings.RegexJs')}</th>
+              <th className="w-[110px] px-2 py-1.5 text-left font-medium">{uiText('Settings.ReplaceWith')}</th>
               <th className="w-[36px] px-2 py-1.5"></th>
             </tr>
           </thead>
@@ -622,7 +619,7 @@ function RedactionCard(): React.JSX.Element {
                   <input className="field-sm w-full" value={r.replacement} onChange={(e) => setRules(rules.map((x, idx) => (idx === i ? { ...x, replacement: e.target.value } : x)))} />
                 </td>
                 <td className="px-1 py-1.5">
-                  <IconButton size="sm" title="删除规则" onClick={() => setRules(rules.filter((_, idx) => idx !== i))}>
+                  <IconButton size="sm" title={uiText('Settings.DeleteRule')} onClick={() => setRules(rules.filter((_, idx) => idx !== i))}>
                     <Trash2 size={12} className="text-destructive" />
                   </IconButton>
                 </td>
@@ -636,13 +633,11 @@ function RedactionCard(): React.JSX.Element {
           variant="outline"
           size="xs"
           icon={<Plus size={12} />}
-          onClick={() => setRules([...rules, { id: `rule_${Date.now()}`, name: '自定义规则', pattern: '', replacement: '[已脱敏]', enabled: true }])}
+          onClick={() => setRules([...rules, { id: `rule_${Date.now()}`, name: uiText('Settings.CustomRule'), pattern: '', replacement: uiText('Settings.Redacted'), enabled: true }])}
         >
-          添加规则
-        </Button>
+          {uiText('Settings.AddRule')}</Button>
         <Button variant="primary" size="xs" icon={<Save size={12} />} loading={saving} onClick={() => void save()}>
-          保存脱敏规则
-        </Button>
+          {uiText('Settings.SaveRules')}</Button>
         <Button
           variant="ghost"
           size="xs"
@@ -653,8 +648,7 @@ function RedactionCard(): React.JSX.Element {
             void save(DEFAULT_REDACTION_RULES, true)
           }}
         >
-          恢复默认规则
-        </Button>
+          {uiText('Settings.RestoreDefaults')}</Button>
       </div>
     </Card>
   )
@@ -718,18 +712,18 @@ function McpCard(): React.JSX.Element {
 
   const saveForm = async (): Promise<void> => {
     if (!form) return
-    if (!form.name.trim()) return toast('warning', '请输入服务器名称')
+    if (!form.name.trim()) return toast('warning', uiText('Settings.EnterServerName'))
     let env: Record<string, string> = {}
     let headers: Record<string, string> = {}
     try {
       if (form.envText.trim()) env = JSON.parse(form.envText) as Record<string, string>
     } catch (e) {
-      return toast('error', '环境变量不是合法 JSON：' + (e as Error).message)
+      return toast('error', uiText('Settings.InvalidEnvironmentVariablesJson') + (e as Error).message)
     }
     try {
       if (form.headersText.trim()) headers = JSON.parse(form.headersText) as Record<string, string>
     } catch (e) {
-      return toast('error', 'Headers 不是合法 JSON：' + (e as Error).message)
+      return toast('error', uiText('Settings.InvalidHeadersJson') + (e as Error).message)
     }
     setSaving(true)
     try {
@@ -744,7 +738,7 @@ function McpCard(): React.JSX.Element {
         headers: form.transport === 'http' && Object.keys(headers).length ? headers : undefined,
         enabled: form.enabled
       })
-      toast('success', form.id ? 'MCP 服务器已更新' : 'MCP 服务器已添加')
+      toast('success', form.id ? uiText('Settings.McpServerUpdated') : uiText('Settings.McpServerAdded'))
       setForm(null)
       void refresh()
     } catch (e) {
@@ -759,7 +753,7 @@ function McpCard(): React.JSX.Element {
     try {
       const res = await api.ai.testMcpServer(srv.id)
       if (res.ok) toast('success', `「${srv.name}」${res.message}`)
-      else toast('error', `「${srv.name}」连接失败：${res.message}`)
+      else toast('error', uiText('Connections.Failed', srv.name, res.message))
     } finally {
       setTesting((t) => ({ ...t, [srv.id]: false }))
     }
@@ -784,17 +778,15 @@ function McpCard(): React.JSX.Element {
 
   return (
     <Card>
-      <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold"><Bot size={15} className="text-primary" /> MCP 集成（Client / Server）</div>
+      <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold"><Bot size={15} className="text-primary" />  {uiText('Settings.McpIntegration')}</div>
       <p className="mb-3 text-[12px] leading-relaxed text-muted-foreground">
-        MCP（Model Context Protocol）让工作台与外部 AI 工具互通：作为 <b>Client</b> 连接外部 MCP Server 并把工具提供给全局 Agent；作为 <b>Server</b> 把工作台的只读查询能力暴露给 Claude Code / Cursor 等支持 MCP 的工具。
-      </p>
+        {uiText('Settings.UseModelContextProtocolToConnect')} <b>Client</b>  {uiText('Settings.ConnectExternalServersToAgentMode')} <b>Server</b>  {uiText('Settings.ProvideReadOnlyQueriesToClients')}</p>
 
       {/* 内置 MCP Server */}
       <div className="mb-4 rounded-lg border border-border bg-panel p-3">
         <div className="mb-2 flex items-center justify-between">
           <div className="flex items-center gap-2 text-[12.5px] font-semibold">
-            内置 MCP Server
-            <Badge color={status?.running ? 'green' : 'gray'}>{status?.running ? `运行中 · 127.0.0.1:${status.port}` : '未启动'}</Badge>
+            {uiText('Settings.BuiltInMcpServer')} <Badge color={status?.running ? 'green' : 'gray'}>{status?.running ? uiText('Settings.ListeningOn', status.port) : uiText('Settings.Stopped')}</Badge>
             {status?.error && <span className="text-[11px] text-destructive">{status.error}</span>}
           </div>
           <Toggle checked={settings.mcpServerEnabled} onChange={(v) => void updateSettings({ mcpServerEnabled: v })} />
@@ -802,7 +794,7 @@ function McpCard(): React.JSX.Element {
         {settings.mcpServerEnabled && (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2 text-[12px]">
-              <span className="text-muted-foreground">监听端口</span>
+              <span className="text-muted-foreground">{uiText('Settings.ListeningPort')}</span>
               <Input className="h-7 w-[90px] text-[12px]" value={portDraft} onChange={(e) => setPortDraft(e.target.value)} />
               <Button
                 variant="outline"
@@ -810,24 +802,22 @@ function McpCard(): React.JSX.Element {
                 icon={<Save size={11} />}
                 onClick={async () => {
                   const n = Number(portDraft)
-                  if (!Number.isInteger(n) || n < 1024 || n > 65535) return toast('warning', '端口需在 1024-65535 之间')
+                  if (!Number.isInteger(n) || n < 1024 || n > 65535) return toast('warning', uiText('Settings.ChooseAPortFromTo'))
                   await updateSettings({ mcpServerPort: n })
                   setTimeout(() => void refresh(), 400)
-                  toast('success', 'MCP Server 端口已更新并重新应用')
+                  toast('success', uiText('Settings.McpServerPortUpdated'))
                 }}
               >
-                保存端口
-              </Button>
-              <span className="text-muted-foreground">访问 Token（Bearer）</span>
-              <code className="max-w-[220px] truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">{status?.token || '（自动生成中…）'}</code>
-              <Button variant="ghost" size="xs" onClick={() => { if (status?.token) { void navigator.clipboard.writeText(status.token); toast('success', '已复制 Token') } }}>复制 Token</Button>
-              <Button variant="ghost" size="xs" onClick={() => { void updateSettings({ mcpServerToken: '' }).then(() => setTimeout(() => void refresh(), 400)); toast('info', '将重新生成 Token') }}>重置 Token</Button>
+                {uiText('Settings.SavePort')}</Button>
+              <span className="text-muted-foreground">{uiText('Settings.AccessTokenBearer')}</span>
+              <code className="max-w-[220px] truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">{status?.token || uiText('Settings.Generating')}</code>
+              <Button variant="ghost" size="xs" onClick={() => { if (status?.token) { void navigator.clipboard.writeText(status.token); toast('success', uiText('Settings.TokenCopied')) } }}>{uiText('Settings.CopyToken')}</Button>
+              <Button variant="ghost" size="xs" onClick={() => { void updateSettings({ mcpServerToken: '' }).then(() => setTimeout(() => void refresh(), 400)); toast('info', uiText('Settings.GenerateANewToken')) }}>{uiText('Settings.ResetToken')}</Button>
             </div>
             <div className="text-[11.5px] leading-relaxed text-muted-foreground">
-              提供只读工具：db_list_connections / db_schema / db_query / redis_command（仅安全命令）/ es_search / recent_logs / http_get。仅监听本机 127.0.0.1，并通过 Bearer Token 鉴权。
-            </div>
+              {uiText('Settings.ReadOnlyToolsForDatabaseMetadata')}</div>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="xs" onClick={() => { void navigator.clipboard.writeText(serverConfigSnippet()); toast('success', '已复制 MCP 客户端配置 JSON') }}>复制 MCP 配置 JSON</Button>
+              <Button variant="outline" size="xs" onClick={() => { void navigator.clipboard.writeText(serverConfigSnippet()); toast('success', uiText('Settings.McpConfigurationCopied')) }}>{uiText('Settings.CopyMcpConfiguration')}</Button>
               <span className="font-mono text-[10.5px] text-muted-foreground">{status?.url || `http://127.0.0.1:${settings.mcpServerPort}/mcp`}</span>
             </div>
             <pre className="selectable max-h-[130px] overflow-auto rounded-md border border-border bg-card p-2 font-mono text-[10.5px] leading-relaxed">{serverConfigSnippet()}</pre>
@@ -837,18 +827,17 @@ function McpCard(): React.JSX.Element {
 
       {/* 外部 MCP Servers */}
       <div className="mb-2 flex items-center justify-between">
-        <div className="text-[12.5px] font-semibold">外部 MCP Server（Client，{servers.length}）</div>
+        <div className="text-[12.5px] font-semibold">{uiText('Settings.ExternalMcpServers')}{servers.length}）</div>
         <Button
           variant="outline"
           size="xs"
           icon={<Plus size={12} />}
           onClick={() => setForm({ name: '', transport: 'stdio', command: '', argsText: '', envText: '', url: '', headersText: '', enabled: true })}
         >
-          添加 MCP Server
-        </Button>
+          {uiText('Settings.AddMcpServer')}</Button>
       </div>
       {servers.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border p-3 text-[12px] text-muted-foreground">还没有外部 MCP Server。添加后，其工具会在「Agent 模式」中可用（每次调用仍需确认）。</div>
+        <div className="rounded-lg border border-dashed border-border p-3 text-[12px] text-muted-foreground">{uiText('Settings.AddAnExternalServerToMake')}</div>
       ) : (
         <div className="space-y-1.5">
           {servers.map((srv) => (
@@ -856,8 +845,8 @@ function McpCard(): React.JSX.Element {
               <Badge color={srv.transport === 'http' ? 'purple' : 'blue'}>{srv.transport}</Badge>
               <span className="min-w-0 shrink-0 max-w-[160px] truncate font-medium">{srv.name}</span>
               <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">{srv.transport === 'http' ? srv.url : [srv.command, ...(srv.args ?? [])].join(' ')}</span>
-              <Badge color={srv.enabled ? 'green' : 'gray'}>{srv.enabled ? '已启用' : '已停用'}</Badge>
-              <Button variant="ghost" size="xs" loading={!!testing[srv.id]} onClick={() => void testServer(srv)}>测试</Button>
+              <Badge color={srv.enabled ? 'green' : 'gray'}>{srv.enabled ? uiText('Common.Enabled') : uiText('Settings.Disabled')}</Badge>
+              <Button variant="ghost" size="xs" loading={!!testing[srv.id]} onClick={() => void testServer(srv)}>{uiText('Common.Test')}</Button>
               <Button
                 variant="ghost"
                 size="xs"
@@ -870,14 +859,14 @@ function McpCard(): React.JSX.Element {
                   }
                 }}
               >
-                {srv.enabled ? '停用' : '启用'}
+                {srv.enabled ? uiText('Settings.Disable') : uiText('Settings.Enable')}
               </Button>
-              <IconButton size="sm" title="编辑" onClick={() => openEdit(srv)}><Pencil size={12} /></IconButton>
+              <IconButton size="sm" title={uiText('Common.Edit')} onClick={() => openEdit(srv)}><Pencil size={12} /></IconButton>
               <IconButton
                 size="sm"
-                title="删除"
+                title={uiText('Common.Delete')}
                 onClick={async () => {
-                  const ok = await confirm({ title: '删除 MCP Server', message: `确定删除「${srv.name}」的 MCP 配置吗？`, tone: 'danger', confirmLabel: '删除' })
+                  const ok = await confirm({ title: uiText('Settings.DeleteMcpServer'), message: uiText('Settings.RemoveMcpConfiguration', srv.name), tone: 'danger', confirmLabel: uiText('Common.Delete') })
                   if (!ok) return
                   await api.ai.deleteMcpServer(srv.id).catch(() => undefined)
                   void refresh()
@@ -893,12 +882,12 @@ function McpCard(): React.JSX.Element {
       <Modal
         open={!!form}
         onClose={() => setForm(null)}
-        title={form?.id ? '编辑 MCP Server' : '添加 MCP Server'}
+        title={form?.id ? uiText('Settings.EditMcpServer') : uiText('Settings.AddMcpServer')}
         width={600}
         footer={
           <>
-            <Button variant="ghost" size="md" onClick={() => setForm(null)}>取消</Button>
-            <Button variant="primary" size="md" loading={saving} onClick={() => void saveForm()}>保存</Button>
+            <Button variant="ghost" size="md" onClick={() => setForm(null)}>{uiText('Common.Cancel')}</Button>
+            <Button variant="primary" size="md" loading={saving} onClick={() => void saveForm()}>{uiText('Common.Save')}</Button>
           </>
         }
       >
@@ -906,13 +895,13 @@ function McpCard(): React.JSX.Element {
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <div className="mb-1 text-[12px] font-medium">名称</div>
-                <Input autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="如 filesystem / github" />
+                <div className="mb-1 text-[12px] font-medium">{uiText('Common.Name')}</div>
+                <Input autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={uiText('Settings.EGFilesystemOrGithub')} />
               </div>
               <div>
-                <div className="mb-1 text-[12px] font-medium">传输方式</div>
+                <div className="mb-1 text-[12px] font-medium">{uiText('Settings.Transport')}</div>
                 <Select value={form.transport} onChange={(e) => setForm({ ...form, transport: e.target.value as 'stdio' | 'http' })}>
-                  <option value="stdio">stdio（本地命令）</option>
+                  <option value="stdio">{uiText('Settings.StdioLocalCommand')}</option>
                   <option value="http">Streamable HTTP</option>
                 </Select>
               </div>
@@ -920,15 +909,15 @@ function McpCard(): React.JSX.Element {
             {form.transport === 'stdio' ? (
               <>
                 <div>
-                  <div className="mb-1 text-[12px] font-medium">启动命令</div>
-                  <Input mono value={form.command} onChange={(e) => setForm({ ...form, command: e.target.value })} placeholder="如 npx" />
+                  <div className="mb-1 text-[12px] font-medium">{uiText('Settings.Command')}</div>
+                  <Input mono value={form.command} onChange={(e) => setForm({ ...form, command: e.target.value })} placeholder={uiText('Settings.EGNpx')} />
                 </div>
                 <div>
-                  <div className="mb-1 text-[12px] font-medium">参数（每行一个）</div>
+                  <div className="mb-1 text-[12px] font-medium">{uiText('Settings.ArgumentsOnePerLine')}</div>
                   <textarea className="field h-[84px] resize-none py-2 font-mono text-[11.5px]" value={form.argsText} onChange={(e) => setForm({ ...form, argsText: e.target.value })} placeholder={'-y\n@modelcontextprotocol/server-filesystem\n/tmp'} />
                 </div>
                 <div>
-                  <div className="mb-1 text-[12px] font-medium">环境变量（JSON，可选）</div>
+                  <div className="mb-1 text-[12px] font-medium">{uiText('Settings.EnvironmentVariablesJsonOptional')}</div>
                   <textarea className="field h-[64px] resize-none py-2 font-mono text-[11.5px]" value={form.envText} onChange={(e) => setForm({ ...form, envText: e.target.value })} placeholder={'{ "GITHUB_TOKEN": "..." }'} />
                 </div>
               </>
@@ -939,15 +928,14 @@ function McpCard(): React.JSX.Element {
                   <Input mono value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="http://127.0.0.1:3000/mcp" />
                 </div>
                 <div>
-                  <div className="mb-1 text-[12px] font-medium">Headers（JSON，可选）</div>
+                  <div className="mb-1 text-[12px] font-medium">{uiText('Settings.HeadersOptionalJson')}</div>
                   <textarea className="field h-[64px] resize-none py-2 font-mono text-[11.5px]" value={form.headersText} onChange={(e) => setForm({ ...form, headersText: e.target.value })} placeholder={'{ "Authorization": "Bearer ..." }'} />
                 </div>
               </>
             )}
             <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
               <input type="checkbox" className="accent-[var(--primary)]" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
-              启用（工具会提供给全局 Agent）
-            </label>
+              {uiText('Settings.EnableToolsInAgentMode')}</label>
           </div>
         )}
       </Modal>
@@ -968,19 +956,19 @@ function SqlSection(): React.JSX.Element {
   }, [])
 
   const modes: { key: SqlExecutionMode; title: string; desc: string }[] = [
-    { key: 'auto', title: '自动模式（auto）', desc: '只读语句（SELECT / SHOW / EXPLAIN / DESCRIBE）自动执行；写操作（INSERT / UPDATE / DELETE）与 DDL、危险语句执行前要求确认。' },
-    { key: 'mixed', title: '混合模式（mixed，默认）', desc: '逐条分类判断：手写只读安全语句自动执行；写操作、DDL、无 WHERE 的 DELETE/UPDATE、跨库语句、生产环境下的语句逐条确认；AI 生成的 SQL 不论读写一律确认；DROP / TRUNCATE 等需要勾选+输入确认词的双重确认。' },
-    { key: 'manual', title: '手动模式（manual）', desc: '任何 SQL 语句（包括 SELECT）执行前都需要确认，适合生产环境或审慎操作习惯。' }
+    { key: 'auto', title: uiText('Settings.Automatic'), desc: uiText('Settings.RunReadOnlyStatementsAutomaticallyConfirm') },
+    { key: 'mixed', title: uiText('Settings.MixedDefault'), desc: uiText('Settings.AssessEachStatementRunSafeReads') },
+    { key: 'manual', title: uiText('Settings.Manual'), desc: uiText('Settings.ConfirmEveryStatementIncludingSelect') }
   ]
 
   const setMode = async (m: SqlExecutionMode): Promise<void> => {
     await updateSettings({ sqlExecutionMode: m })
-    toast('success', `SQL 执行模式已切换为：${modes.find((x) => x.key === m)?.title}`)
+    toast('success', uiText('Settings.SqlModeChangedTo', modes.find((x) => x.key === m)?.title))
   }
 
   return (
     <div>
-      <SectionTitle title="SQL 执行与安全" desc="控制 SQL 编辑器中语句执行前的确认策略；生产环境的连接始终比普通环境更严格。" />
+      <SectionTitle title={uiText('Common.SqlSafety')} desc={uiText('Settings.ChooseWhenToConfirmSqlStatements')} />
       <div className="space-y-2.5">
         {modes.map((m) => (
           <button key={m.key} className={cn('flex w-full items-start gap-3 rounded-xl border p-4 text-left transition-colors', settings.sqlExecutionMode === m.key ? 'border-primary bg-primary/5 ring-1 ring-primary/25' : 'border-border bg-card hover:border-primary/40')} onClick={() => void setMode(m.key)}>
@@ -996,29 +984,29 @@ function SqlSection(): React.JSX.Element {
       </div>
 
       <Card className="mt-4">
-        <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold"><ShieldCheck size={15} className="text-emerald-600" /> 安全策略说明（始终生效）</div>
+        <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold"><ShieldCheck size={15} className="text-emerald-600" />  {uiText('Settings.AlwaysOnSafeguards')}</div>
         <ul className="list-disc space-y-1 pl-5 text-[12px] leading-relaxed text-muted-foreground">
-          <li>AI 生成的 SQL 永远不能绕过确认：在 SQL 编辑器中标记为「AI 生成」的语句（无论 SELECT 还是写操作）执行前一律弹窗人工确认；内部 AI 只读查询工具经主进程独立只读校验后执行；所有 AI 生成并执行的操作都会在日志中标记「AI 生成」。</li>
-          <li>生产环境（环境管理中标记为生产、类型为 production 或名称含 prod 的环境）默认关闭 AI 自动执行，写操作一律确认。</li>
-          <li>危险语句（DROP / TRUNCATE / 无 WHERE 的 UPDATE/DELETE、EXPLAIN ANALYZE 写语句、数据修改 CTE、SELECT INTO 建表等）按高危处理，需要额外勾选，必要时输入确认词。</li>
-          <li>每个 SQL 执行在提交前都会先做静态分类（类型、风险等级、目标表、是否跨库），并写入操作日志。</li>
+          <li>{uiText('Settings.AiGeneratedSqlRequiresConfirmationEven')}</li>
+          <li>{uiText('Settings.CheckTheTargetEnvironmentCarefullyBefore')}</li>
+          <li>{uiText('Settings.DestructiveOperationsAndUnfilteredUpdatesOr')}</li>
+          <li>{uiText('Settings.EachStatementIsClassifiedByType')}</li>
         </ul>
       </Card>
 
       <Card className="mt-4">
         <div className="mb-2 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-[13px] font-semibold"><ShieldCheck size={15} className="text-primary" /> 已信任的 SSH 主机指纹（known_hosts）</div>
-          <Badge color="gray">{knownHosts ? Object.keys(knownHosts).length : 0} 个</Badge>
+          <div className="flex items-center gap-2 text-[13px] font-semibold"><ShieldCheck size={15} className="text-primary" />  {uiText('Settings.TrustedSshHostKeys')}</div>
+          <Badge color="gray">{knownHosts ? Object.keys(knownHosts).length : 0}  {uiText('Common.Items')}</Badge>
         </div>
-        <div className="mb-2 text-[12px] text-muted-foreground">首次连接 SSH 服务器时会展示指纹并要求信任（TOFU）。如果服务器重装或指纹变化，连接会被拒绝，需要先在此删除旧指纹后重新信任。</div>
+        <div className="mb-2 text-[12px] text-muted-foreground">{uiText('Settings.VerifyTheFingerprintOnFirstConnection')}</div>
         {knownHosts === null ? (
-          <div className="flex items-center gap-2 text-[12px] text-muted-foreground"><Spinner size={12} /> 加载中…</div>
+          <div className="flex items-center gap-2 text-[12px] text-muted-foreground"><Spinner size={12} />  {uiText('Common.Loading')}</div>
         ) : Object.keys(knownHosts).length === 0 ? (
-          <div className="text-[12px] text-muted-foreground">暂无已信任主机</div>
+          <div className="text-[12px] text-muted-foreground">{uiText('Settings.NoTrustedHosts')}</div>
         ) : (
           <div className="overflow-hidden rounded-lg border border-border">
             <table className="w-full text-[12px]">
-              <thead className="bg-panel text-[11px] text-muted-foreground"><tr><th className="px-2.5 py-1.5 text-left font-medium">host:port</th><th className="px-2.5 py-1.5 text-left font-medium">指纹</th><th className="w-[70px] px-2 py-1.5"></th></tr></thead>
+              <thead className="bg-panel text-[11px] text-muted-foreground"><tr><th className="px-2.5 py-1.5 text-left font-medium">host:port</th><th className="px-2.5 py-1.5 text-left font-medium">{uiText('Settings.Fingerprint')}</th><th className="w-[70px] px-2 py-1.5"></th></tr></thead>
               <tbody>
                 {Object.entries(knownHosts).map(([k, v]) => (
                   <tr key={k} className="border-t border-border">
@@ -1027,9 +1015,9 @@ function SqlSection(): React.JSX.Element {
                     <td className="px-2 py-1.5 text-right">
                       <IconButton
                         size="sm"
-                        title="删除该指纹"
+                        title={uiText('Settings.RemoveFingerprint')}
                         onClick={async () => {
-                          const ok = await useApp.getState().confirm({ title: '删除已信任指纹', message: `确定删除 ${k} 的主机指纹吗？下次连接时会重新要求信任新指纹。`, tone: 'danger', confirmLabel: '删除' })
+                          const ok = await useApp.getState().confirm({ title: uiText('Settings.RemoveTrustedFingerprint'), message: uiText('Settings.RemoveTheFingerprintForYouWill', k), tone: 'danger', confirmLabel: uiText('Common.Delete') })
                           if (!ok) return
                           await api.connections.removeKnownHost(k)
                           setKnownHosts(await api.connections.knownHosts())
@@ -1067,17 +1055,17 @@ function ShellRulesCard(): React.JSX.Element {
 
   const save = async (next = rules): Promise<void> => {
     for (const r of next) {
-      if (!r.pattern.trim()) return toast('warning', `规则「${r.name}」的正则不能为空`)
+      if (!r.pattern.trim()) return toast('warning', uiText('Settings.EnterAPatternFor2', r.name))
       try {
         new RegExp(r.pattern, 'i')
       } catch (e) {
-        return toast('error', `规则「${r.name}」的正则无效：${(e as Error).message}`)
+        return toast('error', uiText('Settings.InvalidRegexIn', r.name, (e as Error).message))
       }
     }
     setSaving(true)
     try {
       await updateSettings({ shellDangerRules: next })
-      toast('success', 'Shell 危险命令规则已保存')
+      toast('success', uiText('Settings.ShellRulesSaved'))
     } finally {
       setSaving(false)
     }
@@ -1086,22 +1074,20 @@ function ShellRulesCard(): React.JSX.Element {
   return (
     <Card className="mt-4">
       <div className="mb-2 flex items-center justify-between">
-        <div className="flex items-center gap-2 text-[13px] font-semibold"><ShieldCheck size={15} className="text-amber-600" /> Shell 危险命令规则</div>
+        <div className="flex items-center gap-2 text-[13px] font-semibold"><ShieldCheck size={15} className="text-amber-600" />  {uiText('Settings.ShellCommandRules')}</div>
         <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
-          生产环境拒绝执行高危命令
-          <Toggle checked={settings.shellDenyHighRiskInProduction} onChange={(v) => void updateSettings({ shellDenyHighRiskInProduction: v })} />
+          {uiText('Settings.BlockHighRiskCommandsInProduction')} <Toggle checked={settings.shellDenyHighRiskInProduction} onChange={(v) => void updateSettings({ shellDenyHighRiskInProduction: v })} />
         </label>
       </div>
       <p className="mb-2 text-[12px] leading-relaxed text-muted-foreground">
-        用于 AI 生成的 Shell 命令与 SSH 运维 Agent 的风险识别。可添加自定义正则规则（名称包含「高危」时按高危处理）；开启「生产环境拒绝执行高危命令」后，生产环境连接上的高危命令会被直接拦截。
-      </p>
+        {uiText('Settings.RulesHelpDetectRiskyCommandsIn')}</p>
       <div className="overflow-hidden rounded-lg border border-border">
         <table className="w-full text-[11.5px]">
           <thead className="bg-panel text-muted-foreground">
             <tr>
-              <th className="w-[42px] px-2 py-1.5 text-left font-medium">启用</th>
-              <th className="w-[170px] px-2 py-1.5 text-left font-medium">规则名称</th>
-              <th className="px-2 py-1.5 text-left font-medium">正则表达式（不区分大小写）</th>
+              <th className="w-[42px] px-2 py-1.5 text-left font-medium">{uiText('Settings.Enable')}</th>
+              <th className="w-[170px] px-2 py-1.5 text-left font-medium">{uiText('Settings.RuleName')}</th>
+              <th className="px-2 py-1.5 text-left font-medium">{uiText('Settings.RegexCaseInsensitive')}</th>
               <th className="w-[36px] px-2 py-1.5"></th>
             </tr>
           </thead>
@@ -1111,15 +1097,15 @@ function ShellRulesCard(): React.JSX.Element {
                 <td className="px-2 py-1.5"><input type="checkbox" className="accent-[var(--primary)]" checked={r.enabled} onChange={(e) => setRules(rules.map((x, idx) => (idx === i ? { ...x, enabled: e.target.checked } : x)))} /></td>
                 <td className="px-2 py-1.5"><input className="field-sm w-full" value={r.name} onChange={(e) => setRules(rules.map((x, idx) => (idx === i ? { ...x, name: e.target.value } : x)))} /></td>
                 <td className="px-2 py-1.5"><input className="field-sm w-full font-mono text-[11px]" value={r.pattern} onChange={(e) => setRules(rules.map((x, idx) => (idx === i ? { ...x, pattern: e.target.value } : x)))} /></td>
-                <td className="px-1 py-1.5"><IconButton size="sm" title="删除规则" onClick={() => setRules(rules.filter((_, idx) => idx !== i))}><Trash2 size={12} className="text-destructive" /></IconButton></td>
+                <td className="px-1 py-1.5"><IconButton size="sm" title={uiText('Settings.DeleteRule')} onClick={() => setRules(rules.filter((_, idx) => idx !== i))}><Trash2 size={12} className="text-destructive" /></IconButton></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <div className="mt-2 flex items-center gap-2">
-        <Button variant="outline" size="xs" icon={<Plus size={12} />} onClick={() => setRules([...rules, { id: `shell_${Date.now()}`, name: '自定义危险规则', pattern: '', enabled: true }])}>添加规则</Button>
-        <Button variant="primary" size="xs" icon={<Save size={12} />} loading={saving} onClick={() => void save()}>保存规则</Button>
+        <Button variant="outline" size="xs" icon={<Plus size={12} />} onClick={() => setRules([...rules, { id: `shell_${Date.now()}`, name: uiText('Settings.CustomHighRiskRule'), pattern: '', enabled: true }])}>{uiText('Settings.AddRule')}</Button>
+        <Button variant="primary" size="xs" icon={<Save size={12} />} loading={saving} onClick={() => void save()}>{uiText('Settings.SaveRules2')}</Button>
       </div>
     </Card>
   )
@@ -1132,7 +1118,7 @@ function NetworkApiCard(): React.JSX.Element {
   const updateSettings = useApp((s) => s.updateSettings)
   const toast = useApp((s) => s.toast)
   const [proxy, setProxy] = useState(settings.apiProxyUrl ?? '')
-  const [cookies, setCookies] = useState<{ domain: string; name: string; value: string }[]>([])
+  const [cookies, setCookies] = useState<Awaited<ReturnType<typeof api.api.listCookies>>>([])
 
   const loadCookies = async (): Promise<void> => {
     try {
@@ -1152,40 +1138,39 @@ function NetworkApiCard(): React.JSX.Element {
 
   return (
     <Card className="mt-4">
-      <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold"><Globe size={15} className="text-primary" /> API 调试网络</div>
+      <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold"><Globe size={15} className="text-primary" />  {uiText('Settings.ApiNetworkSettings')}</div>
       <div className="space-y-3">
         <div>
-          <div className="mb-1 text-[12px] font-medium text-foreground/80">HTTP / HTTPS 代理</div>
+          <div className="mb-1 text-[12px] font-medium text-foreground/80">{uiText('Settings.HttpHttpsProxy')}</div>
           <div className="flex items-center gap-2">
-            <Input mono className="max-w-[360px]" value={proxy} onChange={(e) => setProxy(e.target.value)} placeholder="如 http://127.0.0.1:7890，留空使用系统网络设置" />
+            <Input mono className="max-w-[360px]" value={proxy} onChange={(e) => setProxy(e.target.value)} placeholder={uiText('Settings.EGHttpBlankForSystem')} />
             <Button
               variant="primary"
               size="sm"
               icon={<Save size={12} />}
               onClick={async () => {
                 await updateSettings({ apiProxyUrl: proxy.trim() })
-                toast('success', proxy.trim() ? 'API 代理已设置（对 API Client 请求生效）' : '已恢复为系统网络设置')
+                toast('success', proxy.trim() ? uiText('Settings.ApiProxySaved') : uiText('Settings.SystemNetworkRestored'))
               }}
             >
-              保存代理
-            </Button>
+              {uiText('Settings.SaveProxy')}</Button>
           </div>
-          <div className="mt-1 text-[11.5px] text-muted-foreground">配置后，API Client 的 HTTP 请求与 SSE / WebSocket 连接会走该代理。</div>
+          <div className="mt-1 text-[11.5px] text-muted-foreground">{uiText('Settings.ConfigureTheHttpProxyForApi')}</div>
         </div>
 
         <div className="flex items-center justify-between border-t border-border pt-3">
           <div>
-            <div className="text-[12.5px] font-medium">自动保存并发送 Cookie</div>
-            <div className="mt-0.5 text-[11.5px] text-muted-foreground">开启后，响应中的 Set-Cookie 会按域名保存，后续请求自动附带 Cookie Header（会话级，重启清空）。</div>
+            <div className="text-[12.5px] font-medium">{uiText('Settings.SaveAndSendCookies')}</div>
+            <div className="mt-0.5 text-[11.5px] text-muted-foreground">{uiText('Settings.ApplyDomainPathExpiryAndSecure')}</div>
           </div>
           <Toggle checked={settings.apiUseCookies} onChange={(v) => void updateSettings({ apiUseCookies: v })} />
         </div>
 
         <div className="border-t border-border pt-3">
           <div className="mb-1.5 flex items-center justify-between">
-            <div className="text-[12px] font-medium text-foreground/80">已保存 Cookie（{cookies.length}）</div>
+            <div className="text-[12px] font-medium text-foreground/80">{uiText('Settings.Cookies')}{cookies.length}）</div>
             <div className="flex items-center gap-1.5">
-              <Button variant="ghost" size="xs" icon={<RefreshCw size={11} />} onClick={() => void loadCookies()}>刷新</Button>
+              <Button variant="ghost" size="xs" icon={<RefreshCw size={11} />} onClick={() => void loadCookies()}>{uiText('Common.Refresh')}</Button>
               <Button
                 variant="ghost"
                 size="xs"
@@ -1196,22 +1181,32 @@ function NetworkApiCard(): React.JSX.Element {
                   setCookies([])
                 }}
               >
-                清空 Cookie
-              </Button>
+                {uiText('Settings.ClearCookies')}</Button>
             </div>
           </div>
           {cookies.length === 0 ? (
-            <div className="text-[11.5px] text-muted-foreground">暂无 Cookie</div>
+            <div className="text-[11.5px] text-muted-foreground">{uiText('Settings.NoCookies')}</div>
           ) : (
             <div className="max-h-[160px] overflow-auto rounded-lg border border-border">
               <table className="w-full text-[11.5px]">
-                <thead className="bg-panel text-muted-foreground"><tr><th className="px-2 py-1 text-left font-medium">域名</th><th className="px-2 py-1 text-left font-medium">名称</th><th className="px-2 py-1 text-left font-medium">值</th></tr></thead>
+                <thead className="bg-panel text-muted-foreground">
+                  <tr>
+                    <th className="px-2 py-1 text-left font-medium">{uiText('Settings.Domain')}</th>
+                    <th className="px-2 py-1 text-left font-medium">{uiText('Common.Name')}</th>
+                    <th className="px-2 py-1 text-left font-medium">{uiText('Common.Value')}</th>
+                    <th className="px-2 py-1 text-left font-medium">{uiText('Settings.CookieExpires')}</th>
+                  </tr>
+                </thead>
                 <tbody>
                   {cookies.map((c, i) => (
                     <tr key={i} className="border-t border-border">
-                      <td className="px-2 py-1 font-mono">{c.domain}</td>
+                      <td className="px-2 py-1 font-mono">
+                        {c.domain}{c.path}
+                        <div className="text-muted-foreground">{[c.secure && 'Secure', c.httpOnly && 'HttpOnly'].filter(Boolean).join(' · ')}</div>
+                      </td>
                       <td className="px-2 py-1 font-mono">{c.name}</td>
                       <td className="max-w-[280px] truncate px-2 py-1 font-mono text-muted-foreground" title={c.value}>{c.value}</td>
+                      <td className="whitespace-nowrap px-2 py-1">{c.expires ? fmtTime(c.expires) : uiText('Settings.CookieSession')}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1227,14 +1222,14 @@ function NetworkApiCard(): React.JSX.Element {
 // ------------------------------ 快捷键 ------------------------------
 
 const SHORTCUT_META: { key: string; label: string; desc: string }[] = [
-  { key: 'globalSearch', label: '全局搜索', desc: '快速搜索连接、数据库表、API 请求并打开' },
-  { key: 'commandPalette', label: '命令面板', desc: '执行任意命令（打开模块、新建终端、切换主题等）' },
-  { key: 'newTab', label: '新建标签页', desc: '打开 SQL 编辑器 / 终端等新标签页的选择器' },
-  { key: 'newWindow', label: '新建窗口', desc: '打开一个独立的新窗口（共享连接与数据，可把标签页拖到不同窗口并行工作）' },
-  { key: 'closeTab', label: '关闭当前标签页', desc: '关闭当前激活的标签页' },
-  { key: 'executeSql', label: '执行 SQL（SQL 编辑器内）', desc: '执行当前语句 / 选中语句' },
-  { key: 'toggleAi', label: '显示 / 隐藏 AI 助手面板', desc: '切换右侧统一 AI 助手' },
-  { key: 'openSettings', label: '打开设置', desc: '跳转到设置模块' }
+  { key: 'globalSearch', get label() { return uiText('Settings.GlobalSearch') }, get desc() { return uiText('Settings.FindConnectionsTablesAndApiRequests') } },
+  { key: 'commandPalette', get label() { return uiText('Settings.CommandPalette') }, get desc() { return uiText('Settings.RunCommandsOpenModulesAndChange') } },
+  { key: 'newTab', get label() { return uiText('Settings.NewTab') }, get desc() { return uiText('Settings.NewSqlEditorTab') } },
+  { key: 'newWindow', get label() { return uiText('Common.NewWindow') }, get desc() { return uiText('Settings.OpenASeparateWindowWithShared') } },
+  { key: 'closeTab', get label() { return uiText('Settings.CloseTab') }, get desc() { return uiText('Settings.CloseActiveTab') } },
+  { key: 'executeSql', get label() { return uiText('Settings.ExecuteSqlInTheEditor') }, get desc() { return uiText('Settings.RunCurrentOrSelectedStatement') } },
+  { key: 'toggleAi', get label() { return uiText('Settings.ToggleAiAssistant') }, get desc() { return uiText('Settings.ToggleAiPanel') } },
+  { key: 'openSettings', get label() { return uiText('Settings.OpenSettings') }, get desc() { return uiText('Settings.GoToSettings') } }
 ]
 
 function comboFromEvent(e: KeyboardEvent): string | null {
@@ -1274,10 +1269,10 @@ function ShortcutsSection(): React.JSX.Element {
       const conflict = Object.entries(settings.shortcuts).find(([k, v]) => k !== cur && v === combo)
       if (conflict) {
         const label = SHORTCUT_META.find((m) => m.key === conflict[0])?.label ?? conflict[0]
-        toast('warning', `组合键 ${shortcutLabel(combo)} 已被「${label}」占用，请换一个`)
+        toast('warning', uiText('Settings.IsAssignedToChooseAnotherShortcut', shortcutLabel(combo), label))
         return
       }
-      void updateSettings({ shortcuts: { ...settings.shortcuts, [cur]: combo } }).then(() => toast('success', `快捷键已更新为 ${shortcutLabel(combo)}`))
+      void updateSettings({ shortcuts: { ...settings.shortcuts, [cur]: combo } }).then(() => toast('success', uiText('Settings.ShortcutUpdatedTo', shortcutLabel(combo))))
       setRecording(null)
     }
     window.addEventListener('keydown', handler, true)
@@ -1286,10 +1281,10 @@ function ShortcutsSection(): React.JSX.Element {
 
   return (
     <div>
-      <SectionTitle title="快捷键" desc="点击右侧组合键后按下新的按键组合即可修改（Esc 取消）。快捷键在全局生效（输入框内打字时不会触发单键或普通组合键，带 Mod 的组合键除外）。" />
+      <SectionTitle title={uiText('Common.Shortcuts')} desc={uiText('Settings.ClickAShortcutAndPressThe')} />
       <Card className="!p-0">
         <table className="w-full text-[12.5px]">
-          <thead className="bg-panel text-[11.5px] text-muted-foreground"><tr><th className="px-4 py-2 text-left font-medium">功能</th><th className="px-4 py-2 text-left font-medium">说明</th><th className="w-[180px] px-4 py-2 text-left font-medium">快捷键</th></tr></thead>
+          <thead className="bg-panel text-[11.5px] text-muted-foreground"><tr><th className="px-4 py-2 text-left font-medium">{uiText('Settings.Action')}</th><th className="px-4 py-2 text-left font-medium">{uiText('Common.Description')}</th><th className="w-[180px] px-4 py-2 text-left font-medium">{uiText('Common.Shortcuts')}</th></tr></thead>
           <tbody>
             {SHORTCUT_META.map((m) => {
               const combo = settings.shortcuts[m.key] ?? DEFAULT_SHORTCUTS[m.key] ?? ''
@@ -1304,12 +1299,12 @@ function ShortcutsSection(): React.JSX.Element {
                       <button
                         className={cn('min-w-[110px] rounded-md border px-2 py-1 font-mono text-[12px] transition-colors', isRec ? 'animate-pulse border-primary bg-primary/10 text-primary' : 'border-border bg-panel hover:border-primary/50')}
                         onClick={() => setRecording(isRec ? null : m.key)}
-                        title="点击后按下新的组合键"
+                        title={uiText('Settings.ClickAndPressNewKeys')}
                       >
-                        {isRec ? '请按下组合键…' : shortcutLabel(combo)}
+                        {isRec ? uiText('Settings.PressKeys') : shortcutLabel(combo)}
                       </button>
                       {!isDefault && (
-                        <IconButton size="sm" title="恢复默认" onClick={() => void updateSettings({ shortcuts: { ...settings.shortcuts, [m.key]: DEFAULT_SHORTCUTS[m.key] } })}>
+                        <IconButton size="sm" title={uiText('Settings.Reset')} onClick={() => void updateSettings({ shortcuts: { ...settings.shortcuts, [m.key]: DEFAULT_SHORTCUTS[m.key] } })}>
                           <RotateCcw size={12} />
                         </IconButton>
                       )}
@@ -1322,18 +1317,17 @@ function ShortcutsSection(): React.JSX.Element {
         </table>
       </Card>
       <div className="mt-3 flex items-center justify-between">
-        <span className="text-[11.5px] text-muted-foreground">组合键写法：Mod = macOS 的 ⌘ / Windows/Linux 的 Ctrl；可叠加 Shift、Alt。</span>
+        <span className="text-[11.5px] text-muted-foreground">{uiText('Settings.ModUsesCommandOnMacosOr')}</span>
         <Button
           variant="outline"
           size="sm"
           icon={<RotateCcw size={13} />}
           onClick={async () => {
             await updateSettings({ shortcuts: { ...DEFAULT_SHORTCUTS } })
-            toast('success', '已恢复全部默认快捷键')
+            toast('success', uiText('Settings.DefaultShortcutsRestored'))
           }}
         >
-          全部恢复默认
-        </Button>
+          {uiText('Settings.ResetAll')}</Button>
       </div>
     </div>
   )
@@ -1376,9 +1370,9 @@ function BackupSection(): React.JSX.Element {
     setBusy(kind)
     try {
       const res = await api.backup.exportToFile(kind, includeSecrets)
-      if (res) toast('success', `已导出（${fmtBytes(res.size)}）：${res.path}`)
+      if (res) toast('success', uiText('Settings.ExportedTo', fmtBytes(res.size), res.path))
     } catch (e) {
-      toast('error', '导出失败：' + errMsg(e))
+      toast('error', uiText('Common.ExportFailed') + errMsg(e))
     } finally {
       setBusy(null)
     }
@@ -1389,9 +1383,9 @@ function BackupSection(): React.JSX.Element {
     try {
       const text = await api.backup.exportAll(includeSecrets)
       setExported(text)
-      toast('success', `已生成完整备份（${fmtBytes(new Blob([text]).size)}），可复制保存`)
+      toast('success', uiText('Settings.BackupGeneratedCopyAndSaveIt', fmtBytes(new Blob([text]).size)))
     } catch (e) {
-      toast('error', '导出失败：' + errMsg(e))
+      toast('error', uiText('Common.ExportFailed') + errMsg(e))
     } finally {
       setBusy(null)
     }
@@ -1399,16 +1393,16 @@ function BackupSection(): React.JSX.Element {
 
   const confirmRestore = async (): Promise<boolean> => {
     return confirm({
-      title: '恢复备份',
-      message: '恢复会按所选范围导入备份中的配置，同 ID 的现有连接/环境/集合等会被覆盖或合并。',
-      details: ['AES 加密保存的凭据（密码、私钥、API Key）不会包含在导出文件中，恢复后需要重新填写。', '建议恢复前先导出一份当前配置作为备份。'],
+      title: uiText('Settings.RestoreBackup'),
+      message: uiText('Settings.RestoreTheSelectedDataExistingConfiguration'),
+      details: [uiText('Settings.ReEnterAnyCredentialsOmittedFrom'), uiText('Settings.BackUpTheCurrentConfigurationFirst')],
       tone: 'danger',
-      confirmLabel: '确认恢复',
-      requireCheck: '我已知晓恢复会覆盖同 ID 的现有配置'
+      confirmLabel: uiText('Settings.ConfirmRestore'),
+      requireCheck: uiText('Settings.IUnderstandThatMatchingIdsWill')
     })
   }
 
-  const describe = (r: RestoreResult): string => `恢复完成：连接 ${r.connections} 个、环境 ${r.environments} 个、AI 模型 ${r.aiProviders} 个、API 集合 ${r.collections} 个 / 请求 ${r.items} 条、API 环境 ${r.apiEnvironments} 个${r.settings ? '、设置已恢复' : ''}。`
+  const describe = (r: RestoreResult): string => uiText('Settings.RestoredConnectionsEnvironmentsModelsCollectionsRequests', r.connections, r.environments, r.aiProviders, r.collections, r.items, r.apiEnvironments, r.settings ? uiText('Settings.SettingsRestored') : '')
 
   const doRestoreFile = async (): Promise<void> => {
     setBusy('restore-file')
@@ -1422,14 +1416,14 @@ function BackupSection(): React.JSX.Element {
         await afterRestore()
       }
     } catch (e) {
-      toast('error', '恢复失败：' + errMsg(e))
+      toast('error', uiText('Common.RestoreFailed') + errMsg(e))
     } finally {
       setBusy(null)
     }
   }
 
   const doRestoreText = async (): Promise<void> => {
-    if (!restoreText.trim()) return toast('warning', '请先粘贴备份 JSON')
+    if (!restoreText.trim()) return toast('warning', uiText('Settings.PasteBackupJsonFirst'))
     setBusy('restore-text')
     try {
       const ok = await confirmRestore()
@@ -1440,7 +1434,7 @@ function BackupSection(): React.JSX.Element {
       setRestoreText('')
       await afterRestore()
     } catch (e) {
-      toast('error', '恢复失败：' + errMsg(e))
+      toast('error', uiText('Common.RestoreFailed') + errMsg(e))
     } finally {
       setBusy(null)
     }
@@ -1448,31 +1442,30 @@ function BackupSection(): React.JSX.Element {
 
   return (
     <div>
-      <SectionTitle title="数据与备份" desc="导出/恢复工作台的连接、环境、AI 模型配置、API 集合与环境变量、界面布局与设置。导出文件为 JSON 格式。" />
+      <SectionTitle title={uiText('Common.DataBackup')} desc={uiText('Settings.BackUpOrRestoreConnectionsEnvironments')} />
 
       <Card>
-        <div className="mb-3 text-[13px] font-semibold">导出</div>
+        <div className="mb-3 text-[13px] font-semibold">{uiText('Common.Export')}</div>
         <label className="mb-3 flex items-start gap-2 rounded-lg border border-border bg-panel p-3 text-[12px] leading-relaxed text-muted-foreground">
           <input type="checkbox" className="mt-[3px] accent-[var(--primary)]" checked={includeSecrets} onChange={(e) => setIncludeSecrets(e.target.checked)} />
           <span>
-            <b className={includeSecrets ? 'text-destructive' : ''}>包含敏感凭据（不推荐）</b>：勾选后导出的 JSON 中会包含连接密码 / 私钥 / API Key 的加密密文（不导出明文），恢复时需在同一台设备 / 同一数据目录下才能解密使用；请妥善保管文件，不要上传到公共位置或提交到代码仓库。
-          </span>
+            <b className={includeSecrets ? 'text-destructive' : ''}>{uiText('Settings.IncludeSecretsNotRecommended')}</b>{uiText('Settings.IncludesEncryptedSecretsProtectExportedFiles')}</span>
         </label>
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" size="sm" icon={<Download size={13} />} loading={busy === 'all'} onClick={() => void doExportFile('all')}>导出全部到文件…</Button>
-          <Button variant="outline" size="sm" icon={<Download size={13} />} loading={busy === 'connections'} onClick={() => void doExportFile('connections')}>仅连接</Button>
-          <Button variant="outline" size="sm" icon={<Download size={13} />} loading={busy === 'collections'} onClick={() => void doExportFile('collections')}>仅 API 集合</Button>
-          <Button variant="outline" size="sm" icon={<Download size={13} />} loading={busy === 'envvars'} onClick={() => void doExportFile('envvars')}>仅 API 环境变量</Button>
-          <Button variant="outline" size="sm" icon={<Download size={13} />} loading={busy === 'layout'} onClick={() => void doExportFile('layout')}>仅界面布局</Button>
-          <Button variant="ghost" size="sm" loading={busy === 'text'} onClick={() => void doExportText()}>生成 JSON 文本</Button>
+          <Button variant="primary" size="sm" icon={<Download size={13} />} loading={busy === 'all'} onClick={() => void doExportFile('all')}>{uiText('Settings.ExportAllToFile')}</Button>
+          <Button variant="outline" size="sm" icon={<Download size={13} />} loading={busy === 'connections'} onClick={() => void doExportFile('connections')}>{uiText('Settings.ConnectionsOnly')}</Button>
+          <Button variant="outline" size="sm" icon={<Download size={13} />} loading={busy === 'collections'} onClick={() => void doExportFile('collections')}>{uiText('Settings.ApiCollectionsOnly')}</Button>
+          <Button variant="outline" size="sm" icon={<Download size={13} />} loading={busy === 'envvars'} onClick={() => void doExportFile('envvars')}>{uiText('Settings.ApiVariablesOnly')}</Button>
+          <Button variant="outline" size="sm" icon={<Download size={13} />} loading={busy === 'layout'} onClick={() => void doExportFile('layout')}>{uiText('Settings.LayoutOnly')}</Button>
+          <Button variant="ghost" size="sm" loading={busy === 'text'} onClick={() => void doExportText()}>{uiText('Settings.GenerateJson')}</Button>
         </div>
         {exported && (
           <div className="mt-3">
             <div className="mb-1 flex items-center justify-between text-[11.5px] text-muted-foreground">
-              <span>完整备份 JSON（{fmtBytes(new Blob([exported]).size)}）</span>
+              <span>{uiText('Settings.FullBackup')}{fmtBytes(new Blob([exported]).size)}）</span>
               <div className="flex gap-1">
-                <Button variant="ghost" size="xs" onClick={() => { void navigator.clipboard.writeText(exported).then(() => toast('success', '已复制到剪贴板')).catch(() => toast('error', '复制失败')) }}>复制</Button>
-                <Button variant="ghost" size="xs" onClick={() => setExported('')}>隐藏</Button>
+                <Button variant="ghost" size="xs" onClick={() => { void navigator.clipboard.writeText(exported).then(() => toast('success', uiText('ApiClient.Copied'))).catch(() => toast('error', uiText('Common.CopyFailed'))) }}>{uiText('Common.Copy')}</Button>
+                <Button variant="ghost" size="xs" onClick={() => setExported('')}>{uiText('Common.Hide')}</Button>
               </div>
             </div>
             <Textarea readOnly className="field-mono h-[120px] text-[11px]" value={exported} />
@@ -1481,15 +1474,15 @@ function BackupSection(): React.JSX.Element {
       </Card>
 
       <Card className="mt-4">
-        <div className="mb-2 text-[13px] font-semibold">恢复</div>
+        <div className="mb-2 text-[13px] font-semibold">{uiText('Common.Restore')}</div>
         <div className="mb-3 grid grid-cols-2 gap-2 text-[12.5px] md:grid-cols-3">
           {(
             [
-              ['connections', '连接'],
-              ['environments', '环境'],
-              ['aiProviders', 'AI 模型配置'],
-              ['api', 'API 集合 / 环境 / 历史'],
-              ['settings', '设置与布局']
+              ['connections', uiText('Common.Connections')],
+              ['environments', uiText('Common.Environments')],
+              ['aiProviders', uiText('Settings.AiModelSettings')],
+              ['api', uiText('Settings.ApiCollectionsEnvironmentsAndHistory')],
+              ['settings', uiText('Settings.SettingsAndLayout')]
             ] as [keyof RestoreOpts, string][]
           ).map(([k, label]) => (
             <label key={k} className="flex items-center gap-2">
@@ -1499,13 +1492,13 @@ function BackupSection(): React.JSX.Element {
           ))}
         </div>
         <div className="mb-3 flex flex-wrap gap-2">
-          <Button variant="primary" size="sm" icon={<Upload size={13} />} loading={busy === 'restore-file'} onClick={() => void doRestoreFile()}>从备份文件恢复…</Button>
+          <Button variant="primary" size="sm" icon={<Upload size={13} />} loading={busy === 'restore-file'} onClick={() => void doRestoreFile()}>{uiText('Settings.RestoreFromFile')}</Button>
         </div>
-        <div className="mb-1 text-[11.5px] text-muted-foreground">或粘贴备份 JSON 内容：</div>
+        <div className="mb-1 text-[11.5px] text-muted-foreground">{uiText('Settings.OrPasteBackupJson')}</div>
         <Textarea className="field-mono h-[100px] text-[11px]" placeholder='{"version":1,"exportedAt":...,"connections":[...]}' value={restoreText} onChange={(e) => setRestoreText(e.target.value)} />
         <div className="mt-2 flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground"><AlertTriangle size={12} /> 恢复前请确认备份来源可信；凭据（密码/密钥）不包含在备份中。</div>
-          <Button variant="outline" size="sm" loading={busy === 'restore-text'} disabled={!restoreText.trim()} onClick={() => void doRestoreText()}>从文本恢复</Button>
+          <div className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground"><AlertTriangle size={12} />  {uiText('Settings.OnlyRestoreTrustedBackupsEncryptedCredentials')}</div>
+          <Button variant="outline" size="sm" loading={busy === 'restore-text'} disabled={!restoreText.trim()} onClick={() => void doRestoreText()}>{uiText('Settings.RestoreFromText')}</Button>
         </div>
         {lastResult && (
           <div className="mt-3 flex items-start gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/8 px-3 py-2 text-[12.5px] text-emerald-700 dark:text-emerald-400">
@@ -1526,23 +1519,23 @@ function AboutSection(): React.JSX.Element {
   const settings = useApp((s) => s.settings)
   const rows: [string, string][] = info
     ? [
-        ['版本', `v${info.version}`],
-        ['平台', info.platform],
-        ['数据目录', info.userData],
-        ['日志文件', info.logFile],
-        ['凭据存储', info.usingSystemKeychain ? '系统安全存储（Keychain / libsecret / DPAPI）' : '本地加密存储（未检测到系统 Keychain，降级方案）']
+        [uiText('Settings.Version'), `v${info.version}`],
+        [uiText('Settings.Platform'), info.platform],
+        [uiText('Settings.DataDirectory'), info.userData],
+        [uiText('Settings.LogFile'), info.logFile],
+        [uiText('Settings.Credentials'), info.usingSystemKeychain ? uiText('Settings.SystemKeychainKeychainLibsecretDpapi') : uiText('Settings.LocalEncryptionSystemKeychainUnavailable')]
       ]
     : []
 
   return (
     <div>
-      <SectionTitle title="关于 Developer Workbench" desc="AI 驱动的一体化程序员开发与运维工作台 —— 把数据库、服务器、Redis、Elasticsearch、API 调试与 AI 助手放进同一个桌面应用。" />
+      <SectionTitle title={uiText('Settings.AboutDeveloperWorkbench')} desc={uiText('Settings.DatabasesRemoteServersApisAndAi')} />
       <Card>
         <div className="mb-3 flex items-center gap-3">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-[18px] font-bold text-primary-foreground">DW</div>
           <div>
             <div className="text-[15px] font-semibold">Developer Workbench</div>
-            <div className="text-[12px] text-muted-foreground">Electron + React + TypeScript · 跨平台桌面端（macOS / Windows / Linux）</div>
+            <div className="text-[12px] text-muted-foreground">{uiText('Settings.ElectronReactTypescriptMacosWindowsAnd')}</div>
           </div>
         </div>
         <table className="w-full text-[12.5px]">
@@ -1557,23 +1550,22 @@ function AboutSection(): React.JSX.Element {
         </table>
         {info && !info.usingSystemKeychain && (
           <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/8 px-3 py-2 text-[12px] leading-relaxed text-amber-700 dark:text-amber-400">
-            当前环境未检测到系统 Keychain 服务，密码 / 密钥使用本地加密文件保存（密钥位于数据目录，权限 0600）。在 macOS / Windows 桌面端运行时将自动使用系统安全存储。
-          </div>
+            {uiText('Settings.NoSystemKeychainDetectedCredentialsUse')}</div>
         )}
       </Card>
 
       <Card className="mt-4">
-        <div className="mb-2 text-[13px] font-semibold">功能模块</div>
+        <div className="mb-2 text-[13px] font-semibold">{uiText('Settings.Features')}</div>
         <div className="grid grid-cols-1 gap-2 text-[12.5px] md:grid-cols-2">
           {[
-            ['数据库管理', 'MySQL / PostgreSQL / Oracle / SQL Server / SQLite：SQL 编辑器、表结构、数据浏览编辑、ER 关系、EXPLAIN、导入导出'],
-            ['AI SQL 助手', 'Text2SQL（自然语言转 SQL）、SQL 解释 / 优化 / 错误修复，结果需人工确认后执行'],
-            ['SSH 终端与 SFTP', '交互式终端、多标签、跳板机、SFTP 双栏文件管理、远端文件编辑与冲突检测'],
-            ['Redis 管理', 'SCAN Key 浏览、String / Hash / List / Set / ZSet / Stream 可视化编辑、TTL、命令控制台'],
-            ['Elasticsearch', '集群概览、索引管理、文档搜索与编辑、Query DSL 控制台与聚合'],
-            ['API Client', 'HTTP 请求构建、环境变量、脚本（前置/测试）、集合管理、Postman / OpenAPI 导入导出'],
-            ['统一 AI 助手', '对话式助手 + 上下文授权 + 工具调用（经权限与确认）、多模型提供商'],
-            ['安全与审计', '凭据加密存储、SSH 主机指纹校验、危险操作双重确认、全量操作日志与导出']
+            [uiText('Settings.Databases'), uiText('Settings.SqlEditingSchemasDataErDiagrams')],
+            [uiText('Settings.AiSqlAssistant'), uiText('Settings.GenerateExplainOptimizeAndFixSql')],
+            [uiText('Settings.SshAndSftp'), uiText('Settings.InteractiveShellsJumpHostsFileTransfer')],
+            [uiText('Settings.Redis'), uiText('Settings.BrowseAndEditKeysManageTtl')],
+            ['Elasticsearch', uiText('Settings.ClustersIndexesDocumentsDslAndAggregations')],
+            ['API Client', uiText('Settings.RequestsVariablesScriptsCollectionsAndPostman')],
+            [uiText('Settings.AiAssistant'), uiText('Settings.ShareContextAndApproveToolsAcross')],
+            [uiText('Settings.SecurityAndAudit'), uiText('Settings.EncryptedCredentialsSshFingerprintsConfirmationsAnd')]
           ].map(([t, d]) => (
             <div key={t} className="rounded-lg border border-border bg-panel p-2.5">
               <div className="font-medium">{t}</div>
@@ -1584,12 +1576,12 @@ function AboutSection(): React.JSX.Element {
       </Card>
 
       <Card className="mt-4">
-        <div className="mb-2 text-[13px] font-semibold">兼容性与说明</div>
+        <div className="mb-2 text-[13px] font-semibold">{uiText('Settings.Compatibility')}</div>
         <ul className="list-disc space-y-1 pl-5 text-[12px] leading-relaxed text-muted-foreground">
-          <li>Oracle 使用 oracledb thin 模式（无需安装 Instant Client）；SQL Server 需在连接配置中启用加密选项；两者适配器已完成类型检查，需在具备真实数据库的环境中联调。</li>
-          <li>Elasticsearch 客户端为 v8，兼容 ES 7.14 及以上版本（7.x 集群请确保服务端兼容请求头，必要时使用兼容模式）。</li>
-          <li>AI 功能需要可访问的 OpenAI 兼容接口或本地 Ollama；所有 AI 生成的写操作默认不会自动执行。</li>
-          <li>本地文件存储保存在数据目录：settings / connections（加密）/ environments / api / ai / logs 等 JSON 文件，删除数据目录即恢复出厂状态。</li>
+          <li>{uiText('Settings.OracleUsesThinModeEnableTcp')}</li>
+          <li>{uiText('Settings.TheElasticsearchVClientMayRequire')}</li>
+          <li>{uiText('Settings.UseAnOpenaiCompatibleApiOr')}</li>
+          <li>{uiText('Settings.SettingsConnectionsAndLogsAreStored')}</li>
         </ul>
       </Card>
 
@@ -1601,19 +1593,17 @@ function AboutSection(): React.JSX.Element {
             useApp.getState().setActiveModule('dashboard')
           }}
         >
-          重新查看新手引导
-        </button>
+          {uiText('Settings.ShowWelcomeGuide')}</button>
         <button
           className="text-[11.5px] text-muted-foreground underline hover:text-foreground"
           onClick={async () => {
-            const ok = await useApp.getState().confirm({ title: '恢复默认设置', message: '将主题、字体、SQL 执行模式、快捷键、界面布局恢复为默认值（不会删除连接、环境、API 集合、AI 模型配置和日志）。', tone: 'danger', confirmLabel: '恢复默认', requireCheck: '我确认恢复默认设置' })
+            const ok = await useApp.getState().confirm({ title: uiText('Settings.ResetSettings'), message: uiText('Settings.ResetAppearanceSqlModeShortcutsAnd'), tone: 'danger', confirmLabel: uiText('Settings.Reset'), requireCheck: uiText('Settings.IConfirmRestoringDefaults') })
             if (!ok) return
             await updateSettings({ ...settings, theme: 'light', editorFontFamily: '"JetBrains Mono", "SF Mono", Menlo, Consolas, monospace', editorFontSize: 13, uiScale: 1, animations: true, sqlExecutionMode: 'mixed', shortcuts: { ...DEFAULT_SHORTCUTS } })
-            useApp.getState().toast('success', '已恢复默认设置')
+            useApp.getState().toast('success', uiText('Settings.DefaultsRestored'))
           }}
         >
-          恢复默认设置
-        </button>
+          {uiText('Settings.ResetSettings')}</button>
       </div>
     </div>
   )

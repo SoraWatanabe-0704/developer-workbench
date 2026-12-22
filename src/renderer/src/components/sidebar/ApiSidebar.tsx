@@ -1,3 +1,4 @@
+import { uiText } from '../../lib/i18n'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ChevronDown,
@@ -81,7 +82,7 @@ export function ApiSidebar(): React.JSX.Element {
       setCollections(cols)
       setItems(its)
     } catch (e) {
-      toast('error', '加载 API 集合失败：' + errMsg(e))
+      toast('error', uiText('ApiSidebar.CannotLoadCollections') + errMsg(e))
     } finally {
       setLoading(false)
     }
@@ -114,7 +115,7 @@ export function ApiSidebar(): React.JSX.Element {
 
   const createRequest = async (collectionId: string, parentId: string | null): Promise<void> => {
     try {
-      const it = await api.api.createItem({ collectionId, parentId, type: 'request', name: '新建请求' })
+      const it = await api.api.createItem({ collectionId, parentId, type: 'request', name: uiText('ApiSidebar.NewRequest2') })
       bump()
       setExpanded((e) => ({ ...e, [collectionId]: true, ...(parentId ? { [parentId]: true } : {}) }))
       openTab({ type: 'api', title: it.name, params: { requestId: it.id, collectionId }, dedupeKey: 'api:' + it.id })
@@ -125,7 +126,7 @@ export function ApiSidebar(): React.JSX.Element {
 
   const createFolder = async (collectionId: string, parentId: string | null): Promise<void> => {
     try {
-      const it = await api.api.createItem({ collectionId, parentId, type: 'folder', name: '新建文件夹' })
+      const it = await api.api.createItem({ collectionId, parentId, type: 'folder', name: uiText('ApiSidebar.NewFolder2') })
       bump()
       setExpanded((e) => ({ ...e, [collectionId]: true, ...(parentId ? { [parentId]: true } : {}) }))
     } catch (e) {
@@ -139,18 +140,18 @@ export function ApiSidebar(): React.JSX.Element {
       const path = await api.dialog.pickSavePath(`${col.name}.${kind === 'postman' ? 'postman_collection' : 'openapi'}.json`, [{ name: 'JSON', extensions: ['json'] }])
       if (!path) return
       await api.file.writeText(path, text)
-      toast('success', `已导出到 ${path}`)
+      toast('success', uiText('Common.ExportedTo', path))
     } catch (e) {
-      toast('error', '导出失败：' + errMsg(e))
+      toast('error', uiText('Common.ExportFailed') + errMsg(e))
     }
   }
 
   const deleteItem = async (it: ApiItem): Promise<void> => {
     const ok = await confirm({
-      title: it.type === 'folder' ? '删除文件夹' : '删除请求',
-      message: `确定删除「${it.name}」${it.type === 'folder' ? '及其中的所有请求' : ''}吗？`,
+      title: it.type === 'folder' ? uiText('ApiSidebar.DeleteFolder') : uiText('Common.DeleteRequest'),
+      message: uiText('ApiSidebar.Delete', it.name, it.type === 'folder' ? uiText('ApiSidebar.AndAllRequestsInsideIt') : ''),
       tone: 'danger',
-      confirmLabel: '删除'
+      confirmLabel: uiText('Common.Delete')
     })
     if (!ok) return
     try {
@@ -163,7 +164,7 @@ export function ApiSidebar(): React.JSX.Element {
   }
 
   const deleteCollection = async (col: ApiCollection): Promise<void> => {
-    const ok = await confirm({ title: '删除集合', message: `确定删除集合「${col.name}」及其全部 ${items.filter((i) => i.collectionId === col.id).length} 个请求/文件夹吗？`, tone: 'danger', confirmLabel: '删除' })
+    const ok = await confirm({ title: uiText('ApiSidebar.DeleteCollection'), message: uiText('ApiSidebar.DeleteCollectionAndAllRequestsAnd', col.name, items.filter((i) => i.collectionId === col.id).length), tone: 'danger', confirmLabel: uiText('Common.Delete') })
     if (!ok) return
     try {
       await api.api.deleteCollection(col.id)
@@ -178,7 +179,7 @@ export function ApiSidebar(): React.JSX.Element {
     try {
       await api.api.duplicateItem(it.id)
       bump()
-      toast('success', '已复制')
+      toast('success', uiText('Common.Copied'))
     } catch (e) {
       toast('error', errMsg(e))
     }
@@ -194,11 +195,11 @@ export function ApiSidebar(): React.JSX.Element {
       const res = await api.net.importFromFile(kind)
       if (!res) return
       const warnings = (res.warnings as string[] | undefined) ?? []
-      toast('success', `已导入「${String(res.name)}」${res.requestCount ? `（${res.requestCount} 个请求）` : ''}${warnings.length ? `，${warnings.length} 条提示` : ''}`)
+      toast('success', uiText('ApiSidebar.Imported', String(res.name), res.requestCount ? uiText('ApiSidebar.Requests', res.requestCount) : '', warnings.length ? uiText('ApiSidebar.Warnings', warnings.length) : ''))
       if (res.collectionId) setExpanded((e) => ({ ...e, [String(res.collectionId)]: true }))
       bump()
     } catch (e) {
-      toast('error', '导入失败：' + errMsg(e))
+      toast('error', uiText('Common.ImportFailed') + errMsg(e))
     } finally {
       setBusy(false)
     }
@@ -210,18 +211,18 @@ export function ApiSidebar(): React.JSX.Element {
     try {
       if (importKind === 'postman') {
         const res = await api.api.importPostman(importText)
-        toast('success', `已导入 Postman 集合「${res.name}」${res.warnings.length ? `（${res.warnings.length} 条提示）` : ''}`)
+        toast('success', uiText('ApiSidebar.ImportedPostmanCollection', res.name, res.warnings.length ? uiText('ApiSidebar.Warnings2', res.warnings.length) : ''))
         setExpanded((e) => ({ ...e, [res.collectionId]: true }))
       } else {
         const res = await api.api.importOpenApi(importText)
-        toast('success', `已导入 OpenAPI「${res.name}」（${res.requestCount} 个请求）`)
+        toast('success', uiText('ApiSidebar.ImportedOpenapiRequests', res.name, res.requestCount))
         setExpanded((e) => ({ ...e, [res.collectionId]: true }))
       }
       setModal(null)
       setImportText('')
       bump()
     } catch (e) {
-      toast('error', '导入失败：' + errMsg(e))
+      toast('error', uiText('Common.ImportFailed') + errMsg(e))
     } finally {
       setBusy(false)
     }
@@ -247,13 +248,13 @@ export function ApiSidebar(): React.JSX.Element {
             {open ? <FolderOpen size={13} className="shrink-0 text-amber-500" /> : <Folder size={13} className="shrink-0 text-amber-500" />}
             <span className="min-w-0 flex-1 truncate">{it.name}</span>
             <span className="hidden items-center group-hover:flex">
-              <IconButton size="sm" title="在此文件夹新建请求" onClick={(e) => { e.stopPropagation(); void createRequest(it.collectionId, it.id) }}>
+              <IconButton size="sm" title={uiText('ApiSidebar.NewRequestInFolder')} onClick={(e) => { e.stopPropagation(); void createRequest(it.collectionId, it.id) }}>
                 <FilePlus2 size={12} />
               </IconButton>
-              <IconButton size="sm" title="重命名" onClick={(e) => { e.stopPropagation(); renameItem(it) }}>
+              <IconButton size="sm" title={uiText('Common.Rename')} onClick={(e) => { e.stopPropagation(); renameItem(it) }}>
                 <Pencil size={12} />
               </IconButton>
-              <IconButton size="sm" title="删除" onClick={(e) => { e.stopPropagation(); void deleteItem(it) }}>
+              <IconButton size="sm" title={uiText('Common.Delete')} onClick={(e) => { e.stopPropagation(); void deleteItem(it) }}>
                 <Trash2 size={12} />
               </IconButton>
             </span>
@@ -279,13 +280,13 @@ export function ApiSidebar(): React.JSX.Element {
         <MethodTag method={cfg.method ?? 'GET'} />
         <span className="min-w-0 flex-1 truncate">{it.name}</span>
         <span className="hidden items-center group-hover:flex">
-          <IconButton size="sm" title="复制" onClick={(e) => { e.stopPropagation(); void duplicateItem(it) }}>
+          <IconButton size="sm" title={uiText('Common.Copy')} onClick={(e) => { e.stopPropagation(); void duplicateItem(it) }}>
             <Copy size={12} />
           </IconButton>
-          <IconButton size="sm" title="重命名" onClick={(e) => { e.stopPropagation(); renameItem(it) }}>
+          <IconButton size="sm" title={uiText('Common.Rename')} onClick={(e) => { e.stopPropagation(); renameItem(it) }}>
             <Pencil size={12} />
           </IconButton>
-          <IconButton size="sm" title="删除" onClick={(e) => { e.stopPropagation(); void deleteItem(it) }}>
+          <IconButton size="sm" title={uiText('Common.Delete')} onClick={(e) => { e.stopPropagation(); void deleteItem(it) }}>
             <Trash2 size={12} />
           </IconButton>
         </span>
@@ -299,29 +300,29 @@ export function ApiSidebar(): React.JSX.Element {
   return (
     <div className="flex h-full flex-col">
       <SidebarHeader title="API Collections">
-        <IconButton size="sm" title="刷新" onClick={() => { setLoading(true); bump() }}>
+        <IconButton size="sm" title={uiText('Common.Refresh')} onClick={() => { setLoading(true); bump() }}>
           <RefreshCw size={13} />
         </IconButton>
-        <IconButton size="sm" title="导入 Postman / OpenAPI 文件" onClick={() => setModal({ type: 'import' })}>
+        <IconButton size="sm" title={uiText('ApiSidebar.ImportPostmanOrOpenapiFile')} onClick={() => setModal({ type: 'import' })}>
           <Upload size={13} />
         </IconButton>
-        <IconButton size="sm" title="新建集合" onClick={() => setModal({ type: 'newCollection' })}>
+        <IconButton size="sm" title={uiText('ApiSidebar.NewCollection')} onClick={() => setModal({ type: 'newCollection' })}>
           <Plus size={15} />
         </IconButton>
       </SidebarHeader>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {loading ? (
-          <div className="flex items-center gap-2 p-3 text-[12px] text-muted-foreground"><Spinner size={12} /> 加载中…</div>
+          <div className="flex items-center gap-2 p-3 text-[12px] text-muted-foreground"><Spinner size={12} />  {uiText('Common.Loading')}</div>
         ) : collections.length === 0 ? (
           <Empty
             icon={<Globe size={28} />}
-            title="还没有 API 集合"
-            desc="新建集合并添加 HTTP 请求，或导入 Postman Collection / OpenAPI 文档。"
+            title={uiText('ApiSidebar.NoApiCollections')}
+            desc={uiText('ApiSidebar.AddACollectionOrImportA')}
             action={
               <div className="flex gap-2">
-                <Button size="xs" variant="primary" onClick={() => setModal({ type: 'newCollection' })}>新建集合</Button>
-                <Button size="xs" variant="outline" onClick={() => setModal({ type: 'import' })}>导入</Button>
+                <Button size="xs" variant="primary" onClick={() => setModal({ type: 'newCollection' })}>{uiText('ApiSidebar.NewCollection')}</Button>
+                <Button size="xs" variant="outline" onClick={() => setModal({ type: 'import' })}>{uiText('Common.Import')}</Button>
               </div>
             }
           />
@@ -344,15 +345,15 @@ export function ApiSidebar(): React.JSX.Element {
                   {open ? <ChevronDown size={13} className="shrink-0 text-muted-foreground" /> : <ChevronRight size={13} className="shrink-0 text-muted-foreground" />}
                   <span className="min-w-0 flex-1 truncate">{col.name}</span>
                   <span className="hidden items-center gap-0.5 group-hover:flex">
-                    <IconButton size="sm" title="新建请求" onClick={(e) => { e.stopPropagation(); setExpanded((x) => ({ ...x, [col.id]: true })); void createRequest(col.id, null) }}>
+                    <IconButton size="sm" title={uiText('ApiSidebar.NewRequest')} onClick={(e) => { e.stopPropagation(); setExpanded((x) => ({ ...x, [col.id]: true })); void createRequest(col.id, null) }}>
                       <FilePlus2 size={13} />
                     </IconButton>
-                    <IconButton size="sm" title="新建文件夹" onClick={(e) => { e.stopPropagation(); setExpanded((x) => ({ ...x, [col.id]: true })); void createFolder(col.id, null) }}>
+                    <IconButton size="sm" title={uiText('Common.NewFolder')} onClick={(e) => { e.stopPropagation(); setExpanded((x) => ({ ...x, [col.id]: true })); void createFolder(col.id, null) }}>
                       <FolderPlus size={13} />
                     </IconButton>
                     <IconButton
                       size="sm"
-                      title="更多"
+                      title={uiText('ApiSidebar.More')}
                       onClick={(e) => {
                         e.stopPropagation()
                         const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -366,7 +367,7 @@ export function ApiSidebar(): React.JSX.Element {
                 </div>
                 {open && (
                   <div>
-                    {roots.length === 0 && <div className="py-1 pl-9 text-[11.5px] text-muted-foreground">（空集合）</div>}
+                    {roots.length === 0 && <div className="py-1 pl-9 text-[11.5px] text-muted-foreground">{uiText('ApiSidebar.EmptyCollection')}</div>}
                     {roots.map((it) => renderItem(it, 1))}
                   </div>
                 )}
@@ -381,30 +382,30 @@ export function ApiSidebar(): React.JSX.Element {
         <Menu open onClose={() => setMenu(null)} style={{ left: menuPos.x, top: menuPos.y }}>
           {menuItem && menuItem.type === 'request' && (
             <>
-              <button className="menu-item" onClick={() => { openRequest(menuItem); setMenu(null) }}><Send size={13} /> 打开</button>
-              <button className="menu-item" onClick={() => { void duplicateItem(menuItem); setMenu(null) }}><Copy size={13} /> 复制</button>
-              <button className="menu-item" onClick={() => { renameItem(menuItem); setMenu(null) }}><Pencil size={13} /> 重命名</button>
-              <button className="menu-item text-destructive" onClick={() => { void deleteItem(menuItem); setMenu(null) }}><Trash2 size={13} /> 删除</button>
+              <button className="menu-item" onClick={() => { openRequest(menuItem); setMenu(null) }}><Send size={13} />  {uiText('ApiSidebar.Open')}</button>
+              <button className="menu-item" onClick={() => { void duplicateItem(menuItem); setMenu(null) }}><Copy size={13} />  {uiText('Common.Copy')}</button>
+              <button className="menu-item" onClick={() => { renameItem(menuItem); setMenu(null) }}><Pencil size={13} />  {uiText('Common.Rename')}</button>
+              <button className="menu-item text-destructive" onClick={() => { void deleteItem(menuItem); setMenu(null) }}><Trash2 size={13} />  {uiText('Common.Delete')}</button>
             </>
           )}
           {menuItem && menuItem.type === 'folder' && (
             <>
-              <button className="menu-item" onClick={() => { void createRequest(menuItem.collectionId, menuItem.id); setMenu(null) }}><FilePlus2 size={13} /> 新建请求</button>
-              <button className="menu-item" onClick={() => { void createFolder(menuItem.collectionId, menuItem.id); setMenu(null) }}><FolderPlus size={13} /> 新建子文件夹</button>
-              <button className="menu-item" onClick={() => { renameItem(menuItem); setMenu(null) }}><Pencil size={13} /> 重命名</button>
-              <button className="menu-item text-destructive" onClick={() => { void deleteItem(menuItem); setMenu(null) }}><Trash2 size={13} /> 删除文件夹</button>
+              <button className="menu-item" onClick={() => { void createRequest(menuItem.collectionId, menuItem.id); setMenu(null) }}><FilePlus2 size={13} />  {uiText('ApiSidebar.NewRequest')}</button>
+              <button className="menu-item" onClick={() => { void createFolder(menuItem.collectionId, menuItem.id); setMenu(null) }}><FolderPlus size={13} />  {uiText('ApiSidebar.NewSubfolder')}</button>
+              <button className="menu-item" onClick={() => { renameItem(menuItem); setMenu(null) }}><Pencil size={13} />  {uiText('Common.Rename')}</button>
+              <button className="menu-item text-destructive" onClick={() => { void deleteItem(menuItem); setMenu(null) }}><Trash2 size={13} />  {uiText('ApiSidebar.DeleteFolder')}</button>
             </>
           )}
           {menuCol && (
             <>
-              <button className="menu-item" onClick={() => { void createRequest(menuCol.id, null); setMenu(null) }}><FilePlus2 size={13} /> 新建请求</button>
-              <button className="menu-item" onClick={() => { void createFolder(menuCol.id, null); setMenu(null) }}><FolderPlus size={13} /> 新建文件夹</button>
-              <button className="menu-item" onClick={() => { setModal({ type: 'renameCollection', id: menuCol.id, value: menuCol.name }); setMenu(null) }}><Pencil size={13} /> 重命名集合</button>
+              <button className="menu-item" onClick={() => { void createRequest(menuCol.id, null); setMenu(null) }}><FilePlus2 size={13} />  {uiText('ApiSidebar.NewRequest')}</button>
+              <button className="menu-item" onClick={() => { void createFolder(menuCol.id, null); setMenu(null) }}><FolderPlus size={13} />  {uiText('Common.NewFolder')}</button>
+              <button className="menu-item" onClick={() => { setModal({ type: 'renameCollection', id: menuCol.id, value: menuCol.name }); setMenu(null) }}><Pencil size={13} />  {uiText('ApiSidebar.RenameCollection')}</button>
               <div className="my-1 h-px bg-border" />
-              {menuCol && <button className="menu-item" onClick={() => { void exportCollection(menuCol, 'postman'); setMenu(null) }}><Download size={13} /> 导出 Postman Collection</button>}
-              {menuCol && <button className="menu-item" onClick={() => { void exportCollection(menuCol, 'openapi'); setMenu(null) }}><Download size={13} /> 生成 OpenAPI 3.0 文档</button>}
+              {menuCol && <button className="menu-item" onClick={() => { void exportCollection(menuCol, 'postman'); setMenu(null) }}><Download size={13} />  {uiText('ApiSidebar.ExportPostmanCollection')}</button>}
+              {menuCol && <button className="menu-item" onClick={() => { void exportCollection(menuCol, 'openapi'); setMenu(null) }}><Download size={13} />  {uiText('ApiSidebar.GenerateOpenapi')}</button>}
               <div className="my-1 h-px bg-border" />
-              <button className="menu-item text-destructive" onClick={() => { void deleteCollection(menuCol); setMenu(null) }}><Trash2 size={13} /> 删除集合</button>
+              <button className="menu-item text-destructive" onClick={() => { void deleteCollection(menuCol); setMenu(null) }}><Trash2 size={13} />  {uiText('ApiSidebar.DeleteCollection')}</button>
             </>
           )}
         </Menu>
@@ -414,11 +415,11 @@ export function ApiSidebar(): React.JSX.Element {
       <Modal
         open={modal?.type === 'newCollection' || modal?.type === 'renameCollection' || modal?.type === 'renameItem'}
         onClose={() => setModal(null)}
-        title={modal?.type === 'newCollection' ? '新建 API 集合' : modal?.type === 'renameItem' ? '重命名' : '重命名集合'}
+        title={modal?.type === 'newCollection' ? uiText('ApiSidebar.NewApiCollection') : modal?.type === 'renameItem' ? uiText('Common.Rename') : uiText('ApiSidebar.RenameCollection')}
         width={420}
         footer={
           <>
-            <Button variant="ghost" size="md" onClick={() => setModal(null)}>取消</Button>
+            <Button variant="ghost" size="md" onClick={() => setModal(null)}>{uiText('Common.Cancel')}</Button>
             <Button
               variant="primary"
               size="md"
@@ -429,7 +430,7 @@ export function ApiSidebar(): React.JSX.Element {
                   if (modal?.type === 'newCollection') {
                     const c = await api.api.createCollection({ name })
                     setExpanded((e) => ({ ...e, [c.id]: true }))
-                    toast('success', '集合已创建')
+                    toast('success', uiText('ApiSidebar.CollectionCreated'))
                   } else if (modal?.type === 'renameItem' && modal.id) {
                     await api.api.updateItem(modal.id, { name })
                   } else if (modal?.id) {
@@ -442,12 +443,11 @@ export function ApiSidebar(): React.JSX.Element {
                 }
               }}
             >
-              确定
-            </Button>
+              {uiText('Common.Ok')}</Button>
           </>
         }
       >
-        <Field label="集合名称">
+        <Field label={uiText('ApiSidebar.CollectionName')}>
           <Input
             autoFocus
             value={modal?.value ?? ''}
@@ -467,7 +467,7 @@ export function ApiSidebar(): React.JSX.Element {
                 })()
               }
             }}
-            placeholder="例如：订单服务 API"
+            placeholder={uiText('ApiSidebar.OrdersApi')}
           />
         </Field>
       </Modal>
@@ -476,14 +476,13 @@ export function ApiSidebar(): React.JSX.Element {
       <Modal
         open={modal?.type === 'import'}
         onClose={() => setModal(null)}
-        title="导入 API 文档"
+        title={uiText('ApiSidebar.ImportApiSpec')}
         width={620}
         footer={
           <>
-            <Button variant="ghost" size="md" onClick={() => setModal(null)}>取消</Button>
+            <Button variant="ghost" size="md" onClick={() => setModal(null)}>{uiText('Common.Cancel')}</Button>
             <Button variant="primary" size="md" loading={busy} disabled={!importText.trim()} onClick={() => void doImportFromText()}>
-              从粘贴内容导入
-            </Button>
+              {uiText('ApiSidebar.ImportFromClipboard')}</Button>
           </>
         }
       >
@@ -496,8 +495,8 @@ export function ApiSidebar(): React.JSX.Element {
             >
               <FileUp size={18} className="text-primary" />
               <div>
-                <div className="text-[12.5px] font-medium">选择 Postman Collection 文件</div>
-                <div className="text-[11px] text-muted-foreground">v2.1 JSON · 保留脚本与变量</div>
+                <div className="text-[12.5px] font-medium">{uiText('ApiSidebar.SelectPostmanCollection')}</div>
+                <div className="text-[11px] text-muted-foreground">{uiText('ApiSidebar.VJsonWithScriptsAndVariables')}</div>
               </div>
             </button>
             <button
@@ -507,23 +506,22 @@ export function ApiSidebar(): React.JSX.Element {
             >
               <FileUp size={18} className="text-primary" />
               <div>
-                <div className="text-[12.5px] font-medium">选择 OpenAPI / Swagger 文件</div>
+                <div className="text-[12.5px] font-medium">{uiText('ApiSidebar.SelectOpenapiSwaggerFile')}</div>
                 <div className="text-[11px] text-muted-foreground">OpenAPI 3.x · Swagger 2.0 · JSON/YAML</div>
               </div>
             </button>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-[12px] text-muted-foreground">或粘贴文本：</span>
+            <span className="text-[12px] text-muted-foreground">{uiText('ApiSidebar.OrPasteText')}</span>
             <select className="field h-7 w-[170px] text-[12px]" value={importKind} onChange={(e) => setImportKind(e.target.value as 'postman' | 'openapi')}>
               <option value="postman">Postman Collection v2.x</option>
               <option value="openapi">OpenAPI 3.x / Swagger 2.0（JSON/YAML）</option>
             </select>
           </div>
-          <Textarea rows={9} className="field-mono text-[12px]" value={importText} onChange={(e) => setImportText(e.target.value)} placeholder='在此粘贴 JSON 或 YAML 内容…' />
+          <Textarea rows={9} className="field-mono text-[12px]" value={importText} onChange={(e) => setImportText(e.target.value)} placeholder={uiText('ApiSidebar.PasteJsonOrYaml')} />
           {importKind === 'postman' && (
             <div className="text-[11.5px] leading-relaxed text-muted-foreground">
-              导入说明：支持 v2.1 的 folder / request / variables / auth / body；集合级脚本会保留到各请求（沙箱内执行，不支持 require 外部模块与 Newman CLI 专属能力）。
-            </div>
+              {uiText('ApiSidebar.ImportPostmanVFoldersRequestsVariables')}</div>
           )}
         </div>
       </Modal>

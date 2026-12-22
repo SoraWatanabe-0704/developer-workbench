@@ -1,3 +1,4 @@
+import { uiText } from './i18n'
 import type { AiProvider, ApiAuth, Connection, ConnectionKind, LayoutState } from '@shared/types'
 import { DEFAULT_SETTINGS } from '@shared/types'
 
@@ -9,7 +10,7 @@ export function cn(...args: (string | false | null | undefined)[]): string {
 }
 
 export function errMsg(e: unknown): string {
-  if (!e) return '未知错误'
+  if (!e) return uiText('Common.UnknownError')
   if (typeof e === 'string') return e
   if (e instanceof Error) return e.message || String(e)
   return String(e)
@@ -49,11 +50,11 @@ export function fmtTimeShort(ts: number): string {
 
 export function relativeTime(ts: number): string {
   const diff = Date.now() - ts
-  if (diff < 15000) return '刚刚'
-  if (diff < 60000) return `${Math.floor(diff / 1000)} 秒前`
-  if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前`
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`
-  return `${Math.floor(diff / 86400000)} 天前`
+  if (diff < 15000) return uiText('Common.JustNow')
+  if (diff < 60000) return uiText('Time.Seconds', Math.floor(diff / 1000))
+  if (diff < 3600000) return uiText('Time.Minutes', Math.floor(diff / 60000))
+  if (diff < 86400000) return uiText('Time.Hours', Math.floor(diff / 3600000))
+  return uiText('Time.Days', Math.floor(diff / 86400000))
 }
 
 export function cellText(v: unknown): string {
@@ -133,7 +134,7 @@ export function connectionSubtitle(c: Connection): string {
   const cfg = c.config
   switch (c.kind) {
     case 'sqlite':
-      return cfg.filePath || '(未设置文件)'
+      return cfg.filePath || uiText('Common.NoFile')
     case 'ssh':
       return `${cfg.username || 'root'}@${cfg.host || '?'}:${cfg.port || 22}`
     case 'elasticsearch':
@@ -154,7 +155,7 @@ export function defaultLayout(): LayoutState {
 }
 
 export function providerSubtitle(p: AiProvider): string {
-  return `${p.model} · ${p.type === 'ollama' ? 'Ollama' : p.type === 'openai' ? 'OpenAI 兼容' : '自定义'}`
+  return `${p.model} · ${p.type === 'ollama' ? 'Ollama' : p.type === 'openai' ? uiText('Common.Compatible') : uiText('Common.Custom')}`
 }
 
 /** 系统提示音级别的轻提示（不依赖第三方库） */

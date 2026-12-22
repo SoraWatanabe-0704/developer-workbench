@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { useMemo, useState } from 'react'
 import { ChevronDown, Circle, ScrollText, SquareTerminal, Terminal as TerminalIcon, X } from 'lucide-react'
 import { useApp } from '../store/appStore'
@@ -39,9 +40,9 @@ export function BottomPanel(): React.JSX.Element | null {
 
   const tab = layout.bottomPanelTab
   const tabsDef: { key: 'terminal' | 'output' | 'logs'; label: string; icon: React.ReactNode }[] = [
-    { key: 'terminal', label: '终端', icon: <SquareTerminal size={12} /> },
-    { key: 'output', label: '输出', icon: <Circle size={10} /> },
-    { key: 'logs', label: '最近操作', icon: <ScrollText size={12} /> }
+    { key: 'terminal', label: uiText('BottomPanel.Terminal'), icon: <SquareTerminal size={12} /> },
+    { key: 'output', label: uiText('Common.Output'), icon: <Circle size={10} /> },
+    { key: 'logs', label: uiText('BottomPanel.RecentActivity'), icon: <ScrollText size={12} /> }
   ]
 
   return (
@@ -66,12 +67,12 @@ export function BottomPanel(): React.JSX.Element | null {
         </div>
         <div className="flex items-center gap-1">
           {tab === 'logs' && (
-            <input className="field-sm mr-1 w-[180px]" placeholder="过滤操作…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <input className="field-sm mr-1 w-[180px]" placeholder={uiText('BottomPanel.FilterActions')} value={filter} onChange={(e) => setFilter(e.target.value)} />
           )}
-          <IconButton size="sm" title="收起面板" onClick={() => updateLayout({ bottomPanelOpen: false })}>
+          <IconButton size="sm" title={uiText('BottomPanel.Collapse')} onClick={() => updateLayout({ bottomPanelOpen: false })}>
             <ChevronDown size={15} />
           </IconButton>
-          <IconButton size="sm" title="关闭面板" onClick={() => updateLayout({ bottomPanelOpen: false, bottomPanelTab: 'terminal' })}>
+          <IconButton size="sm" title={uiText('Common.ClosePanel')} onClick={() => updateLayout({ bottomPanelOpen: false, bottomPanelTab: 'terminal' })}>
             <X size={14} />
           </IconButton>
         </div>
@@ -82,19 +83,17 @@ export function BottomPanel(): React.JSX.Element | null {
           <div className="flex h-full flex-wrap content-start gap-3 p-3">
             <div className="min-w-[220px] rounded-lg border border-border bg-card p-3">
               <div className="mb-2 flex items-center gap-1.5 text-[12.5px] font-medium">
-                <TerminalIcon size={13} /> 新建终端
-              </div>
+                <TerminalIcon size={13} />  {uiText('BottomPanel.NewTerminal')}</div>
               <div className="flex flex-wrap gap-1.5">
                 <Button size="xs" variant="primary" onClick={() => openLocalTerminal('bash')}>
-                  本地 Bash
-                </Button>
+                  {uiText('BottomPanel.LocalBash')}</Button>
                 <Button size="xs" variant="outline" onClick={() => openLocalTerminal('zsh')} disabled={!tabs}>
                   Zsh
                 </Button>
               </div>
               {sshConns.length > 0 && (
                 <div className="mt-2.5">
-                  <div className="mb-1 text-[11px] text-muted-foreground">SSH 服务器</div>
+                  <div className="mb-1 text-[11px] text-muted-foreground">{uiText('BottomPanel.SshServers')}</div>
                   <div className="flex flex-wrap gap-1.5">
                     {sshConns.map((c) => (
                       <Button key={c.id} size="xs" variant="outline" onClick={() => openSshTerminal(c)}>
@@ -104,12 +103,12 @@ export function BottomPanel(): React.JSX.Element | null {
                   </div>
                 </div>
               )}
-              <div className="mt-2 text-[11px] leading-relaxed text-muted-foreground">终端以标签页形式在编辑区打开，支持多会话并行与 PTY 调整大小。</div>
+              <div className="mt-2 text-[11px] leading-relaxed text-muted-foreground">{uiText('BottomPanel.OpenMultipleSessionsInTerminalTabs')}</div>
             </div>
             <div className="min-w-[220px] flex-1">
-              <div className="mb-1.5 text-[11px] text-muted-foreground">已打开的终端标签（{terminalTabs.length}）</div>
+              <div className="mb-1.5 text-[11px] text-muted-foreground">{uiText('BottomPanel.OpenTerminals')}{terminalTabs.length}）</div>
               {terminalTabs.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-border p-3 text-[12px] text-muted-foreground">暂无打开的终端</div>
+                <div className="rounded-lg border border-dashed border-border p-3 text-[12px] text-muted-foreground">{uiText('BottomPanel.NoOpenTerminals')}</div>
               ) : (
                 <div className="flex flex-wrap gap-1.5">
                   {terminalTabs.map((t) => (
@@ -126,7 +125,7 @@ export function BottomPanel(): React.JSX.Element | null {
         {tab === 'output' && (
           <div className="selectable h-full overflow-auto p-2 font-mono text-[12px] leading-relaxed">
             {recentLogs.length === 0 ? (
-              <div className="p-2 text-muted-foreground">暂无输出。执行 SQL、SSH 命令、Redis 命令或 API 请求后会在这里留下记录。</div>
+              <div className="p-2 text-muted-foreground">{uiText('BottomPanel.RunAQueryCommandOrRequest')}</div>
             ) : (
               recentLogs.slice(0, 120).map((l) => (
                 <div key={l.id} className="flex gap-2 whitespace-nowrap px-1.5 py-[1px] hover:bg-muted/60">
@@ -146,7 +145,7 @@ export function BottomPanel(): React.JSX.Element | null {
         {tab === 'logs' && (
           <div className="h-full overflow-auto p-2">
             {logs.length === 0 ? (
-              <div className="p-2 text-[12px] text-muted-foreground">暂无操作记录</div>
+              <div className="p-2 text-[12px] text-muted-foreground">{uiText('BottomPanel.NoRecentActivity')}</div>
             ) : (
               <div className="space-y-1">
                 {logs.slice(0, 100).map((l) => (
@@ -157,7 +156,7 @@ export function BottomPanel(): React.JSX.Element | null {
                     <span className="font-medium">{l.action}</span>
                     {l.target && <span className="truncate text-muted-foreground">{l.target}</span>}
                     {l.aiGenerated && <Badge color="purple">AI</Badge>}
-                    {l.userConfirmed && <Badge color="teal">已确认</Badge>}
+                    {l.userConfirmed && <Badge color="teal">{uiText('Common.Confirmed')}</Badge>}
                   </div>
                 ))}
               </div>

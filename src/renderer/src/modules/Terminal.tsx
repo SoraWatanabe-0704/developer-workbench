@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -125,7 +126,8 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
     })
     const offExit = api.events.onTerminalExit((p) => {
       if (p.termId === termId && !disposed) {
-        term.write(`\r\n\x1b[33m[进程已退出${p.exitCode !== null ? '，退出码 ' + p.exitCode : ''}]\x1b[0m\r\n`)
+        const status = p.exitCode === null ? uiText('Terminal.ProcessExited') : uiText('Terminal.ExitWithCode', p.exitCode)
+        term.write('\r\n\x1b[33m[' + status + ']\x1b[0m\r\n')
         setPhase('exited')
       }
     })
@@ -195,7 +197,7 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
           <input
             autoFocus
             className="field-sm h-6 min-w-0 flex-1 max-w-[280px] text-[11.5px]"
-            placeholder="在终端输出中搜索（Enter 下一个，Shift+Enter 上一个）"
+            placeholder={uiText('Terminal.SearchOutputEnterForNextShift')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -205,32 +207,29 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
               }
             }}
           />
-          <IconButton size="sm" title="上一个" onClick={() => find('prev')}><ChevronUp size={13} /></IconButton>
-          <IconButton size="sm" title="下一个" onClick={() => find('next')}><ChevronDown size={13} /></IconButton>
+          <IconButton size="sm" title={uiText('Terminal.Previous')} onClick={() => find('prev')}><ChevronUp size={13} /></IconButton>
+          <IconButton size="sm" title={uiText('Terminal.Next')} onClick={() => find('next')}><ChevronDown size={13} /></IconButton>
         </div>
       )}
       <div className="relative min-h-0 flex-1">
         <div ref={containerRef} className="absolute inset-0" />
         {phase === 'connecting' && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 bg-black/5 text-[12.5px] text-muted-foreground">
-            <Spinner size={14} /> 正在建立{kind === 'ssh' ? ' SSH ' : '本地 '}会话…
-          </div>
+            <Spinner size={14} />  {uiText('Terminal.Starting')}{kind === 'ssh' ? ' SSH ' : uiText('Terminal.Local')}{uiText('Terminal.Session')}</div>
         )}
         {phase === 'error' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-card/95 p-6 text-center">
             <AlertTriangle size={26} className="text-destructive" />
-            <div className="text-[13.5px] font-medium">无法创建终端会话</div>
+            <div className="text-[13.5px] font-medium">{uiText('Terminal.CannotOpenTerminal')}</div>
             <div className="max-w-[480px] break-all text-[12.5px] text-muted-foreground">{error}</div>
             {error?.includes('指纹') || error?.includes('host key') || error?.includes('Host key') || error?.includes('主机') ? (
-              <div className="text-[12px] text-muted-foreground">请先到「连接管理」编辑该 SSH 连接并点击「测试连接」，在指纹确认面板中信任主机指纹后再重试。</div>
+              <div className="text-[12px] text-muted-foreground">{uiText('Terminal.EditTheSshConnectionAndTest')}</div>
             ) : null}
             <div className="flex gap-2">
               <Button variant="primary" size="sm" icon={<RefreshCw size={13} />} onClick={reconnect}>
-                重试
-              </Button>
+                {uiText('Common.Retry')}</Button>
               <Button variant="outline" size="sm" onClick={() => useApp.getState().setActiveModule('connections')}>
-                前往连接管理
-              </Button>
+                {uiText('Terminal.ManageConnections')}</Button>
             </div>
           </div>
         )}
@@ -274,13 +273,13 @@ export function TerminalView({ tab, active = true }: { tab: WorkspaceTab; active
   }, [snippetOpen, loadSnippets])
 
   const saveSnippet = async (): Promise<void> => {
-    if (!snipName.trim() || !snipCmd.trim()) return toast('warning', '请输入片段名称与命令内容')
+    if (!snipName.trim() || !snipCmd.trim()) return toast('warning', uiText('Terminal.EnterANameAndCommand'))
     try {
       await api.favorites.save({ module: 'shell', connectionId: snippetScope, name: snipName.trim(), content: snipCmd.trim() })
       setSnipName('')
       setSnipCmd('')
       void loadSnippets()
-      toast('success', '命令片段已保存')
+      toast('success', uiText('Terminal.SnippetSaved'))
     } catch (e) {
       toast('error', errMsg(e))
     }
@@ -295,26 +294,25 @@ export function TerminalView({ tab, active = true }: { tab: WorkspaceTab; active
     <div className="flex h-full min-h-0 flex-col bg-card">
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
         {kind === 'ssh' ? <Server size={14} className="text-indigo-500" /> : <SquareTerminal size={14} className="text-teal-600" />}
-        <span className="text-[12.5px] font-semibold">{kind === 'ssh' ? `SSH · ${conn?.name ?? connectionId ?? ''}` : `本地终端 · ${shell}`}</span>
+        <span className="text-[12.5px] font-semibold">{kind === 'ssh' ? `SSH · ${conn?.name ?? connectionId ?? ''}` : uiText('AiPanel.LocalTerminal', shell)}</span>
         {kind === 'ssh' && conn && (
           <span className="text-[11.5px] text-muted-foreground">
             {conn.config.username}@{conn.config.host}:{conn.config.port}
           </span>
         )}
-        {split && <Badge color="blue">分屏 · {activePane === 'split' ? '右侧' : '左侧'}激活</Badge>}
+        {split && <Badge color="blue">{uiText('Terminal.Split')} {activePane === 'split' ? uiText('Terminal.Right') : uiText('Terminal.Left')}{uiText('Terminal.Activate')}</Badge>}
         <div className="ml-auto flex items-center gap-1">
-          <IconButton size="sm" title="搜索终端输出" active={searchOpen} onClick={() => setSearchOpen((v) => !v)}>
+          <IconButton size="sm" title={uiText('Terminal.FindInTerminal')} active={searchOpen} onClick={() => setSearchOpen((v) => !v)}>
             <Search size={13} />
           </IconButton>
-          <IconButton size="sm" title={split ? '关闭分屏' : '左右分屏（新开一个同连接终端）'} active={split} onClick={() => { setSplit((v) => !v); setActivePane('main') }}>
+          <IconButton size="sm" title={split ? uiText('Terminal.CloseSplit') : uiText('Terminal.SplitHorizontallyWithANewTerminal')} active={split} onClick={() => { setSplit((v) => !v); setActivePane('main') }}>
             <Columns2 size={13} />
           </IconButton>
-          <IconButton size="sm" title="命令片段" active={snippetOpen} onClick={() => setSnippetOpen((v) => !v)}>
+          <IconButton size="sm" title={uiText('Terminal.Snippets')} active={snippetOpen} onClick={() => setSnippetOpen((v) => !v)}>
             <Bookmark size={13} />
           </IconButton>
           <Button variant="ghost" size="xs" icon={<RefreshCw size={12} />} onClick={() => setReconnectNonce((n) => n + 1)}>
-            重新连接
-          </Button>
+            {uiText('Terminal.Reconnect')}</Button>
           <Button
             variant="ghost"
             size="xs"
@@ -323,14 +321,13 @@ export function TerminalView({ tab, active = true }: { tab: WorkspaceTab; active
               try {
                 if (kind === 'ssh' && connectionId) await api.ssh.disconnect(connectionId)
                 else await api.terminal.close(activeTermId)
-                toast('info', '已断开')
+                toast('info', uiText('Terminal.Disconnected'))
               } catch (e) {
                 toast('error', errMsg(e))
               }
             }}
           >
-            断开
-          </Button>
+            {uiText('Common.Disconnect')}</Button>
         </div>
       </div>
       <div className="flex min-h-0 flex-1">
@@ -366,25 +363,25 @@ export function TerminalView({ tab, active = true }: { tab: WorkspaceTab; active
         {snippetOpen && (
           <div className="flex w-[250px] shrink-0 flex-col border-l border-border bg-panel">
             <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-2.5">
-              <span className="flex items-center gap-1.5 text-[12px] font-semibold"><Bookmark size={13} /> 命令片段</span>
-              <IconButton size="sm" title="关闭" onClick={() => setSnippetOpen(false)}><X size={13} /></IconButton>
+              <span className="flex items-center gap-1.5 text-[12px] font-semibold"><Bookmark size={13} />  {uiText('Terminal.Snippets')}</span>
+              <IconButton size="sm" title={uiText('Common.Close')} onClick={() => setSnippetOpen(false)}><X size={13} /></IconButton>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
-              {snippets.length === 0 && <div className="p-2 text-center text-[11.5px] text-muted-foreground">还没有片段。保存常用命令后点击即可发送到当前终端。</div>}
+              {snippets.length === 0 && <div className="p-2 text-center text-[11.5px] text-muted-foreground">{uiText('Terminal.SaveACommandAndClickThe')}</div>}
               {snippets.map((s) => (
                 <div key={s.id} className="mb-1.5 rounded-lg border border-border bg-card p-2">
                   <div className="flex items-center gap-1">
-                    <button className="min-w-0 flex-1 truncate text-left text-[12px] font-medium hover:text-primary" title="点击发送到当前激活的终端" onClick={() => runSnippet(s.content)}>{s.name}</button>
-                    <IconButton size="sm" title="删除片段" onClick={async () => { await api.favorites.remove(s.id).catch(() => undefined); void loadSnippets() }}><Trash2 size={11} className="text-destructive" /></IconButton>
+                    <button className="min-w-0 flex-1 truncate text-left text-[12px] font-medium hover:text-primary" title={uiText('Terminal.SendToActiveTerminal')} onClick={() => runSnippet(s.content)}>{s.name}</button>
+                    <IconButton size="sm" title={uiText('Terminal.DeleteSnippet')} onClick={async () => { await api.favorites.remove(s.id).catch(() => undefined); void loadSnippets() }}><Trash2 size={11} className="text-destructive" /></IconButton>
                   </div>
                   <div className="mt-1 line-clamp-2 break-all font-mono text-[10.5px] text-muted-foreground">{s.content}</div>
                 </div>
               ))}
             </div>
             <div className="shrink-0 space-y-1.5 border-t border-border p-2">
-              <input className="field-sm w-full text-[11.5px]" placeholder="片段名称" value={snipName} onChange={(e) => setSnipName(e.target.value)} />
-              <textarea className="field-sm h-[54px] w-full resize-none py-1 font-mono text-[11px]" placeholder="命令内容，如 docker ps -a" value={snipCmd} onChange={(e) => setSnipCmd(e.target.value)} />
-              <Button variant="primary" size="xs" icon={<Plus size={11} />} className="w-full" onClick={() => void saveSnippet()}>保存片段</Button>
+              <input className="field-sm w-full text-[11.5px]" placeholder={uiText('Terminal.SnippetName')} value={snipName} onChange={(e) => setSnipName(e.target.value)} />
+              <textarea className="field-sm h-[54px] w-full resize-none py-1 font-mono text-[11px]" placeholder={uiText('Terminal.CommandEGDockerPsA')} value={snipCmd} onChange={(e) => setSnipCmd(e.target.value)} />
+              <Button variant="primary" size="xs" icon={<Plus size={11} />} className="w-full" onClick={() => void saveSnippet()}>{uiText('Terminal.SaveSnippet')}</Button>
             </div>
           </div>
         )}

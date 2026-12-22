@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '../lib/utils'
@@ -113,7 +114,7 @@ export function ExpandableTextarea({
         ref={triggerRef}
         type="button"
         disabled={disabled}
-        title={readOnly ? firstLine || undefined : '点击展开编辑'}
+        title={readOnly ? firstLine || undefined : uiText('ExpandableTextarea.ExpandEditor')}
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={openPanel}
@@ -123,7 +124,7 @@ export function ExpandableTextarea({
           <>
             <span className="min-w-0 flex-1 truncate">{firstLine}</span>
             {lineCount > 1 && (
-              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-4 text-muted-foreground">{lineCount} 行</span>
+              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-4 text-muted-foreground">{lineCount}  {uiText('Common.Rows')}</span>
             )}
           </>
         ) : (

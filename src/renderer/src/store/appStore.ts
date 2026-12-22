@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { create } from 'zustand'
 import type {
   AppSettings,
@@ -34,7 +35,10 @@ export interface ConfirmOptions {
   requireText?: string
 }
 
+let initializing = false
+
 export interface AppInfo {
+  isPrimary: boolean
   version: string
   platform: string
   userData: string
@@ -165,7 +169,7 @@ export const useApp = create<AppState>((set, get) => ({
   tabs: [],
   tabKeys: {},
   activeTabId: null,
-  activeModule: 'database',
+  activeModule: 'dashboard',
   activeByModule: {},
   logsPath: '',
   settingsPath: 'general',
@@ -179,6 +183,8 @@ export const useApp = create<AppState>((set, get) => ({
   canPersistSession: false,
 
   async init() {
+    if (initializing || get().ready) return
+    initializing = true
     try {
       const [info, settings, environments, connections, logs] = await Promise.all([
         api.app.info(),
@@ -199,8 +205,7 @@ export const useApp = create<AppState>((set, get) => ({
         environments,
         connections,
         recentLogs: logs,
-        themeResolved: resolveTheme(merged.theme),
-        ready: true
+        themeResolved: resolveTheme(merged.theme)
       })
       // 多窗口启动载荷：新窗口可能携带“移到新窗口 / 在新窗口打开”的标签页
       const boot = decodeWindowInit(new URLSearchParams(window.location.search).get('init'))
@@ -211,10 +216,9 @@ export const useApp = create<AppState>((set, get) => ({
           if (i === (boot.activeIndex ?? 0)) activeId = id
         })
         if (activeId) get().setActiveTab(activeId)
-      } else {
+      } else if (info.isPrimary) {
         // 主窗口：恢复上次会话的标签页 / 当前模块；没有会话记录时进入首页
-        set({ canPersistSession: true })
-        const saved = await api.session.load().catch(() => null)
+        const saved = await api.session.load()
         if (saved && Array.isArray(saved.tabs) && saved.tabs.length > 0) {
           const idMap = new Map<string, string>()
           saved.tabs.forEach((t) => {
@@ -236,13 +240,16 @@ export const useApp = create<AppState>((set, get) => ({
           get().setActiveModule('dashboard')
         }
       }
+      set({ ready: true, canPersistSession: info.isPrimary && !boot })
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
         const s = get().settings
         if (s.theme === 'system') set({ themeResolved: resolveTheme('system') })
       })
     } catch (e) {
-      get().toast('error', '初始化失败：' + errMsg(e))
+      get().toast('error', uiText('Feedback.Initialize') + errMsg(e))
       set({ ready: true })
+    } finally {
+      initializing = false
     }
   },
 
@@ -271,7 +278,7 @@ export const useApp = create<AppState>((set, get) => ({
         }
       })
     } catch (e) {
-      get().toast('error', '保存设置失败：' + errMsg(e))
+      get().toast('error', uiText('Feedback.SaveSettings') + errMsg(e))
     }
   },
 
@@ -453,7 +460,7 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       await api.win.newWindow()
     } catch (e) {
-      get().toast('error', '打开新窗口失败：' + errMsg(e))
+      get().toast('error', uiText('Feedback.OpenWindow') + errMsg(e))
     }
   },
 
@@ -463,9 +470,9 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       await api.win.newWindow({ tabs: [{ type: tab.type, title: tab.title, params: tab.params, pinned: tab.pinned }], activeIndex: 0 })
       get().closeTab(id)
-      get().toast('success', `已将「${tab.title}」移到新窗口`)
+      get().toast('success', uiText('Feedback.MovedTab', tab.title))
     } catch (e) {
-      get().toast('error', '移动标签页失败：' + errMsg(e))
+      get().toast('error', uiText('Feedback.MoveTab') + errMsg(e))
     }
   },
 
@@ -475,7 +482,7 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       await api.win.newWindow({ tabs: [{ type: tab.type, title: tab.title, params: tab.params, pinned: tab.pinned }], activeIndex: 0 })
     } catch (e) {
-      get().toast('error', '打开新窗口失败：' + errMsg(e))
+      get().toast('error', uiText('Feedback.OpenWindow') + errMsg(e))
     }
   }
 }))

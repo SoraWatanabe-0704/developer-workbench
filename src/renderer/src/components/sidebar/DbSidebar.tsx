@@ -1,3 +1,5 @@
+import { uiText } from '../../lib/i18n'
+import { loadObjects } from '../../lib/tableIndex'
 import { useEffect, useState } from 'react'
 import { ArrowRightLeft, Bot, ChevronDown, ChevronRight, Columns3, Database as DbIcon, Download, FolderTree, GitCompare, Pencil, Plus, RefreshCw, Server, SquareTerminal, Terminal, Trash2, Layers, Search, Braces, Table2, Upload, Wrench } from 'lucide-react'
 import type { Connection, DbObjectType, DbObjects } from '@shared/types'
@@ -75,7 +77,7 @@ function ConnRow({ conn, active, depth = 0, expandable, expanded, onToggleExpand
           {onEdit && (
             <IconButton
               size="sm"
-              title="编辑连接"
+              title={uiText('DbSidebar.EditConnection')}
               onClick={(e) => {
                 e.stopPropagation()
                 onEdit()
@@ -94,7 +96,7 @@ function ConnRow({ conn, active, depth = 0, expandable, expanded, onToggleExpand
 export function EnvDot({ envId }: { envId: string }): React.JSX.Element | null {
   const env = useApp((s) => s.environments.find((e) => e.id === envId))
   if (!env) return null
-  return <span title={`环境：${env.name}`} className="h-2 w-2 shrink-0 rounded-full" style={{ background: env.color }} />
+  return <span title={uiText('DbSidebar.Environment', env.name)} className="h-2 w-2 shrink-0 rounded-full" style={{ background: env.color }} />
 }
 
 function TreeItem({ label, icon, depth, onClick, onDoubleClick, title, badge, action, active }: {
@@ -138,13 +140,13 @@ function SqlTableNode({ connId, database, schema, table, kind }: { connId: strin
       depth={3}
       icon={kind === 'view' ? <Search size={12} className="shrink-0 text-purple-500" /> : <Table2 size={12} className="shrink-0 text-teal-600 dark:text-teal-400" />}
       onClick={() => openTab({ type: 'table-data', title: `${table}`, params: { connectionId: connId, database, schema, table }, dedupeKey: `table-data:${connId}:${database ?? ''}:${table}` })}
-      title={`${table}（单击查看数据）`}
+      title={uiText('DbSidebar.ClickToViewData', table)}
       action={
         <span className="flex items-center">
           {kind === 'view' && (
             <IconButton
               size="sm"
-              title="AI 解释视图定义"
+              title={uiText('DbSidebar.ExplainViewWithAi')}
               onClick={(e) => {
                 e.stopPropagation()
                 void explainView()
@@ -155,10 +157,10 @@ function SqlTableNode({ connId, database, schema, table, kind }: { connId: strin
           )}
           <IconButton
             size="sm"
-            title="查看表结构"
+            title={uiText('DbSidebar.ViewSchema')}
             onClick={(e) => {
               e.stopPropagation()
-              openTab({ type: 'table-structure', title: `结构 · ${table}`, params: { connectionId: connId, database, schema, table }, dedupeKey: `table-structure:${connId}:${database ?? ''}:${table}` })
+              openTab({ type: 'table-structure', title: uiText('DbSidebar.Schema', table), params: { connectionId: connId, database, schema, table }, dedupeKey: `table-structure:${connId}:${database ?? ''}:${table}` })
             }}
           >
             <Braces size={12} />
@@ -189,8 +191,7 @@ function DbObjectsList({ connId, database, schema }: { connId: string; database?
   useEffect(() => {
     let alive = true
     setLoading(true)
-    api.db
-      .listObjects(connId, database)
+    loadObjects(connId, database)
       .then((o) => alive && setObjs(o))
       .catch((e) => alive && setError(errMsg(e)))
       .finally(() => alive && setLoading(false))
@@ -198,7 +199,7 @@ function DbObjectsList({ connId, database, schema }: { connId: string; database?
       alive = false
     }
   }, [connId, database, reloadKey])
-  if (loading && !objs) return <div className="flex items-center gap-1.5 py-1 pl-12 text-[12px] text-muted-foreground"><Spinner size={11} /> 加载对象…</div>
+  if (loading && !objs) return <div className="flex items-center gap-1.5 py-1 pl-12 text-[12px] text-muted-foreground"><Spinner size={11} />  {uiText('DbSidebar.LoadingObjects')}</div>
   if (error) return <div className="py-1 pl-12 pr-2 text-[11.5px] text-destructive break-all">{error}</div>
   if (!objs) return <></>
   const empty = objs.tables.length + objs.views.length + objs.procedures.length + objs.functions.length + objs.triggers.length === 0
@@ -208,13 +209,12 @@ function DbObjectsList({ connId, database, schema }: { connId: string; database?
         <button
           className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] text-primary hover:bg-muted/70"
           onClick={() => setCreateOpen(true)}
-          title="在当前库中新建表"
+          title={uiText('DbSidebar.CreateTableHere')}
         >
-          <Plus size={12} /> 新建表
-        </button>
+          <Plus size={12} />  {uiText('DbSidebar.NewTable')}</button>
       </div>
       <CreateTableModal open={createOpen} connectionId={connId} database={database} schema={schema} onClose={() => setCreateOpen(false)} onDone={() => setReloadKey((k) => k + 1)} />
-      {empty && <div className="py-1 pl-12 text-[12px] text-muted-foreground">（空库：没有表）</div>}
+      {empty && <div className="py-1 pl-12 text-[12px] text-muted-foreground">{uiText('DbSidebar.NoTables')}</div>}
       {objs.tables.map((t) => (
         <SqlTableNode key={t} connId={connId} database={database} schema={schema} table={t} kind="table" />
       ))}
@@ -224,7 +224,7 @@ function DbObjectsList({ connId, database, schema }: { connId: string; database?
       {(objs.procedures.length > 0 || objs.functions.length > 0 || objs.triggers.length > 0) && (
         <>
           <button className="mt-0.5 pl-12 text-[11.5px] text-primary hover:underline" onClick={() => setShowMore((v) => !v)}>
-            {showMore ? '收起' : `更多对象（存储过程 ${objs.procedures.length} · 函数 ${objs.functions.length} · 触发器 ${objs.triggers.length}）`}
+            {showMore ? uiText('Common.Collapse') : uiText('DbSidebar.ProceduresFunctionsTriggers', objs.procedures.length, objs.functions.length, objs.triggers.length)}
           </button>
           {showMore && (
             <div className="py-1 pl-12 pr-2 text-[11.5px] text-muted-foreground">
@@ -238,7 +238,7 @@ function DbObjectsList({ connId, database, schema }: { connId: string; database?
                     <span className="min-w-0 flex-1 truncate" title={name}>{label} · {name}</span>
                     <button
                       className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-primary disabled:opacity-50"
-                      title={`AI 解释${type === 'procedure' ? '存储过程' : type === 'function' ? '函数' : '触发器'}定义（自动读取定义正文）`}
+                      title={uiText('DbSidebar.SendDefinitionToAiForExplanation', type === 'procedure' ? uiText('DbSidebar.Procedures') : type === 'function' ? uiText('DbSidebar.Functions') : uiText('DbSidebar.Triggers'))}
                       disabled={explainingKey === `${type}:${name}`}
                       onClick={() => void explainObj(type, name)}
                     >
@@ -275,7 +275,7 @@ function DbDatabaseNode({ conn, database }: { conn: Connection; database: string
         icon={
           <button
             className="flex h-4 w-4 items-center justify-center text-muted-foreground hover:text-foreground"
-            title={expanded ? '收起表' : '展开表'}
+            title={expanded ? uiText('DbSidebar.CollapseTables') : uiText('DbSidebar.ExpandTables')}
             onClick={(e) => {
               e.stopPropagation()
               setExpanded((v) => !v)
@@ -285,7 +285,7 @@ function DbDatabaseNode({ conn, database }: { conn: Connection; database: string
           </button>
         }
         onClick={openSql}
-        title={`${database}（点击打开该库的 SQL 编辑器）`}
+        title={uiText('DbSidebar.OpenSqlEditorFor', database)}
       />
       {expanded && <DbObjectsList connId={conn.id} database={database} schema={conn.kind === 'sqlserver' ? 'dbo' : undefined} />}
     </div>
@@ -363,7 +363,7 @@ function DbConnItem({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
         primaryAction={
           <button
             type="button"
-            title="打开 SQL 编辑器"
+            title={uiText('DbSidebar.OpenSqlEditor')}
             onClick={openSql}
             className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-primary/35 bg-primary/10 text-primary transition-colors hover:border-primary/60 hover:bg-primary/20"
           >
@@ -374,7 +374,7 @@ function DbConnItem({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
           <>
             <IconButton
               size="sm"
-              title="刷新（断开重连）"
+              title={uiText('DbSidebar.RefreshConnection')}
               onClick={(e) => {
                 e.stopPropagation()
                 setDbs(null)
@@ -389,13 +389,13 @@ function DbConnItem({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
       />
       {expanded && (
         <div>
-          {loading && <div className="flex items-center gap-1.5 py-1 pl-8 text-[12px] text-muted-foreground"><Spinner size={11} /> 连接中…</div>}
+          {loading && <div className="flex items-center gap-1.5 py-1 pl-8 text-[12px] text-muted-foreground"><Spinner size={11} />  {uiText('Common.Connecting')}</div>}
           {error && <div className="py-1 pl-8 pr-2 text-[11.5px] text-destructive break-all">{error}</div>}
           {dbs && conn.kind === 'sqlite' && <DbObjectsList connId={conn.id} />}
           {dbs &&
             conn.kind !== 'sqlite' &&
             dbs.map((d) => <DbDatabaseNode key={d} conn={conn} database={d} />)}
-          {dbs && conn.kind !== 'sqlite' && dbs.length === 0 && <div className="py-1 pl-8 text-[12px] text-muted-foreground">没有可见的数据库</div>}
+          {dbs && conn.kind !== 'sqlite' && dbs.length === 0 && <div className="py-1 pl-8 text-[12px] text-muted-foreground">{uiText('DbSidebar.NoDatabasesAvailable')}</div>}
         </div>
       )}
       {!expanded && error && <div className="truncate py-0.5 pl-8 pr-2 text-[11px] text-destructive">{error}</div>}
@@ -411,17 +411,17 @@ export function DatabaseSidebar(): React.JSX.Element {
   const list = connections.filter((c) => (DB_KINDS as readonly string[]).includes(c.kind)).sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
   return (
     <div className="flex h-full flex-col">
-      <SidebarHeader title="数据库连接">
-        <IconButton size="sm" title="Schema 对比" onClick={() => setCompareOpen(true)}>
+      <SidebarHeader title={uiText('Common.DatabaseConnections')}>
+        <IconButton size="sm" title={uiText('Common.CompareSchemas')} onClick={() => setCompareOpen(true)}>
           <GitCompare size={14} />
         </IconButton>
-        <IconButton size="sm" title="导出 SQL Dump" onClick={() => setDumpMode('dump')}>
+        <IconButton size="sm" title={uiText('Common.ExportSqlDump')} onClick={() => setDumpMode('dump')}>
           <Download size={14} />
         </IconButton>
-        <IconButton size="sm" title="执行 SQL 文件恢复" onClick={() => setDumpMode('restore')}>
+        <IconButton size="sm" title={uiText('Common.RestoreSqlFile')} onClick={() => setDumpMode('restore')}>
           <Upload size={14} />
         </IconButton>
-        <IconButton size="sm" title="新建数据库连接" onClick={() => setModal({ open: true, kind: 'mysql', editId: null })}>
+        <IconButton size="sm" title={uiText('DbSidebar.NewDatabaseConnection')} onClick={() => setModal({ open: true, kind: 'mysql', editId: null })}>
           <Plus size={15} />
         </IconButton>
       </SidebarHeader>
@@ -429,9 +429,9 @@ export function DatabaseSidebar(): React.JSX.Element {
         {list.length === 0 ? (
           <Empty
             icon={<DbIcon size={28} />}
-            title="还没有数据库连接"
-            desc="支持 MySQL / PostgreSQL / Oracle / SQL Server / SQLite，点击右上角 + 新建。"
-            action={<button className="text-[12.5px] font-medium text-primary hover:underline" onClick={() => setModal({ open: true, kind: 'mysql', editId: null })}>新建连接</button>}
+            title={uiText('DbSidebar.NoDatabaseConnections')}
+            desc={uiText('DbSidebar.AddAMysqlPostgresqlOracleSql')}
+            action={<button className="text-[12.5px] font-medium text-primary hover:underline" onClick={() => setModal({ open: true, kind: 'mysql', editId: null })}>{uiText('Common.NewConnection')}</button>}
           />
         ) : (
           list.map((c) => <DbConnItem key={c.id} conn={c} onEdit={() => setModal({ open: true, editId: c.id })} />)
@@ -469,13 +469,13 @@ function SshConnRow({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
       onDoubleClick={() => openSshTerminal(conn)}
       actions={
         <>
-          <span title={connected ? 'SSH 已连接' : 'SSH 未连接'} className={cn('mx-0.5 h-2 w-2 rounded-full', connected ? 'bg-emerald-500' : 'bg-muted-foreground/40')} />
-          <IconButton size="sm" title="打开 SSH 终端" onClick={(e) => { e.stopPropagation(); openSshTerminal(conn) }}>
+          <span title={connected ? uiText('DbSidebar.SshConnected') : uiText('DbSidebar.SshDisconnected')} className={cn('mx-0.5 h-2 w-2 rounded-full', connected ? 'bg-emerald-500' : 'bg-muted-foreground/40')} />
+          <IconButton size="sm" title={uiText('DbSidebar.OpenSshTerminal')} onClick={(e) => { e.stopPropagation(); openSshTerminal(conn) }}>
             <SquareTerminal size={13} />
           </IconButton>
           <IconButton
             size="sm"
-            title="SFTP 文件管理"
+            title={uiText('DbSidebar.SftpFiles')}
             onClick={(e) => {
               e.stopPropagation()
               openTab({ type: 'sftp', title: `SFTP · ${conn.name}`, params: { connectionId: conn.id, path: '.' }, dedupeKey: `sftp:${conn.id}` })
@@ -497,23 +497,23 @@ export function ServersSidebar(): React.JSX.Element {
   const list = connections.filter((c) => c.kind === 'ssh').sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
   return (
     <div className="flex h-full flex-col">
-      <SidebarHeader title="服务器（SSH）">
-        <IconButton size="sm" title="端口转发管理" onClick={() => setForwardOpen(true)}>
+      <SidebarHeader title={uiText('DbSidebar.SshServers')}>
+        <IconButton size="sm" title={uiText('DbSidebar.PortForwarding')} onClick={() => setForwardOpen(true)}>
           <ArrowRightLeft size={14} />
         </IconButton>
-        <IconButton size="sm" title="新建 SSH 连接" onClick={() => setModal({ open: true, editId: null })}>
+        <IconButton size="sm" title={uiText('DbSidebar.NewSshConnection')} onClick={() => setModal({ open: true, editId: null })}>
           <Plus size={15} />
         </IconButton>
       </SidebarHeader>
       <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {list.length === 0 ? (
-          <Empty icon={<Server size={28} />} title="还没有服务器" desc="新建 SSH 连接后即可打开交互式终端与 SFTP 文件管理。" action={<button className="text-[12.5px] font-medium text-primary hover:underline" onClick={() => setModal({ open: true, editId: null })}>新建 SSH 连接</button>} />
+          <Empty icon={<Server size={28} />} title={uiText('DbSidebar.NoServers')} desc={uiText('DbSidebar.AddAnSshConnectionForTerminal')} action={<button className="text-[12.5px] font-medium text-primary hover:underline" onClick={() => setModal({ open: true, editId: null })}>{uiText('DbSidebar.NewSshConnection')}</button>} />
         ) : (
           <>
             {list.map((c) => (
               <SshConnRow key={c.id} conn={c} onEdit={() => setModal({ open: true, editId: c.id })} />
             ))}
-            <div className="px-2 pt-3 text-[11px] leading-relaxed text-muted-foreground">双击连接打开 SSH 终端；SFTP 图标进入文件管理；也支持跳板机与私钥认证。</div>
+            <div className="px-2 pt-3 text-[11px] leading-relaxed text-muted-foreground">{uiText('DbSidebar.DoubleClickForSshOrChoose')}</div>
           </>
         )}
       </div>
@@ -532,14 +532,14 @@ export function RedisSidebar(): React.JSX.Element {
   const list = connections.filter((c) => c.kind === 'redis').sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
   return (
     <div className="flex h-full flex-col">
-      <SidebarHeader title="Redis 连接">
-        <IconButton size="sm" title="新建 Redis 连接" onClick={() => setModal({ open: true, editId: null })}>
+      <SidebarHeader title={uiText('DbSidebar.RedisConnections')}>
+        <IconButton size="sm" title={uiText('DbSidebar.NewRedisConnection')} onClick={() => setModal({ open: true, editId: null })}>
           <Plus size={15} />
         </IconButton>
       </SidebarHeader>
       <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {list.length === 0 ? (
-          <Empty icon={<Layers size={28} />} title="还没有 Redis 连接" desc="支持 Standalone / Sentinel / Cluster，TLS 与 ACL 认证。" action={<button className="text-[12.5px] font-medium text-primary hover:underline" onClick={() => setModal({ open: true, editId: null })}>新建 Redis 连接</button>} />
+          <Empty icon={<Layers size={28} />} title={uiText('DbSidebar.NoRedisConnections')} desc={uiText('DbSidebar.StandaloneSentinelAndClusterWithTls')} action={<button className="text-[12.5px] font-medium text-primary hover:underline" onClick={() => setModal({ open: true, editId: null })}>{uiText('DbSidebar.NewRedisConnection')}</button>} />
         ) : (
           list.map((c) => (
             <ConnRow
@@ -549,10 +549,10 @@ export function RedisSidebar(): React.JSX.Element {
               onDoubleClick={() => openTab({ type: 'redis-browser', title: `Redis · ${c.name}`, params: { connectionId: c.id }, dedupeKey: `redis:${c.id}` })}
               actions={
                 <>
-                  <IconButton size="sm" title="Key 浏览器" onClick={(e) => { e.stopPropagation(); openTab({ type: 'redis-browser', title: `Redis · ${c.name}`, params: { connectionId: c.id }, dedupeKey: `redis:${c.id}` }) }}>
+                  <IconButton size="sm" title={uiText('DbSidebar.KeyBrowser')} onClick={(e) => { e.stopPropagation(); openTab({ type: 'redis-browser', title: `Redis · ${c.name}`, params: { connectionId: c.id }, dedupeKey: `redis:${c.id}` }) }}>
                     <Layers size={13} />
                   </IconButton>
-                  <IconButton size="sm" title="命令控制台" onClick={(e) => { e.stopPropagation(); openTab({ type: 'redis-command', title: `Redis 命令 · ${c.name}`, params: { connectionId: c.id }, dedupeKey: `redis-cmd:${c.id}` }) }}>
+                  <IconButton size="sm" title={uiText('DbSidebar.CommandConsole')} onClick={(e) => { e.stopPropagation(); openTab({ type: 'redis-command', title: uiText('DbSidebar.RedisCommand', c.name), params: { connectionId: c.id }, dedupeKey: `redis-cmd:${c.id}` }) }}>
                     <Terminal size={13} />
                   </IconButton>
                 </>
@@ -607,7 +607,7 @@ function EsConnItem({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
         }}
         onEdit={onEdit}
         actions={
-          <IconButton size="sm" title="DSL 控制台" onClick={(e) => { e.stopPropagation(); openTab({ type: 'es-dsl', title: `ES DSL · ${conn.name}`, params: { connectionId: conn.id }, dedupeKey: `es-dsl:${conn.id}` }) }}>
+          <IconButton size="sm" title={uiText('DbSidebar.DslConsole')} onClick={(e) => { e.stopPropagation(); openTab({ type: 'es-dsl', title: `ES DSL · ${conn.name}`, params: { connectionId: conn.id }, dedupeKey: `es-dsl:${conn.id}` }) }}>
             <Braces size={13} />
           </IconButton>
         }
@@ -617,18 +617,18 @@ function EsConnItem({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
           <div className="flex items-center gap-1 py-1 pl-8 pr-2">
             <input
               className="field-sm min-w-0 flex-1 text-[11.5px]"
-              placeholder="过滤索引名（支持 * 通配）"
+              placeholder={uiText('DbSidebar.FilterIndexesWildcard')}
               value={kw}
               onChange={(e) => setKw(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && void load()}
             />
-            <IconButton size="sm" title="刷新索引" onClick={() => void load()}>
+            <IconButton size="sm" title={uiText('DbSidebar.RefreshIndexes')} onClick={() => void load()}>
               <RefreshCw size={12} />
             </IconButton>
           </div>
-          {loading && <div className="flex items-center gap-1.5 py-1 pl-9 text-[12px] text-muted-foreground"><Spinner size={11} /> 加载索引…</div>}
+          {loading && <div className="flex items-center gap-1.5 py-1 pl-9 text-[12px] text-muted-foreground"><Spinner size={11} />  {uiText('DbSidebar.LoadingIndexes')}</div>}
           {error && <div className="py-1 pl-9 pr-2 text-[11.5px] text-destructive break-all">{error}</div>}
-          {indices && indices.length === 0 && <div className="py-1 pl-9 text-[12px] text-muted-foreground">没有匹配的索引</div>}
+          {indices && indices.length === 0 && <div className="py-1 pl-9 text-[12px] text-muted-foreground">{uiText('DbSidebar.NoMatchingIndexes')}</div>}
           {indices?.map((idx) => (
             <TreeItem
               key={idx.name}
@@ -637,7 +637,7 @@ function EsConnItem({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
               icon={<Search size={12} className="shrink-0 text-amber-600" />}
               badge={<Badge color={idx.health === 'green' ? 'green' : idx.health === 'yellow' ? 'amber' : 'red'}>{idx.health}</Badge>}
               onClick={() => openTab({ type: 'es-index', title: `ES · ${idx.name}`, params: { connectionId: conn.id, index: idx.name }, dedupeKey: `es-index:${conn.id}:${idx.name}` })}
-              title={`${idx.name} · ${idx.docsCount} 条文档`}
+              title={uiText('DbSidebar.Documents', idx.name, idx.docsCount)}
             />
           ))}
         </div>
@@ -654,16 +654,16 @@ export function EsSidebar(): React.JSX.Element {
   return (
     <div className="flex h-full flex-col">
       <SidebarHeader title="Elasticsearch">
-        <IconButton size="sm" title="索引管理（模板 / 别名 / 快照 / Reindex）" onClick={() => setAdminOpen(true)}>
+        <IconButton size="sm" title={uiText('DbSidebar.TemplatesAliasesSnapshotsAndReindexing')} onClick={() => setAdminOpen(true)}>
           <Wrench size={13} />
         </IconButton>
-        <IconButton size="sm" title="新建 ES 连接" onClick={() => setModal({ open: true, editId: null })}>
+        <IconButton size="sm" title={uiText('DbSidebar.NewEsConnection')} onClick={() => setModal({ open: true, editId: null })}>
           <Plus size={15} />
         </IconButton>
       </SidebarHeader>
       <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {list.length === 0 ? (
-          <Empty icon={<Search size={28} />} title="还没有 ES 连接" desc="支持 Basic / API Key 认证与 HTTPS，连接后可浏览索引、搜索文档、执行 DSL。" action={<button className="text-[12.5px] font-medium text-primary hover:underline" onClick={() => setModal({ open: true, editId: null })}>新建 ES 连接</button>} />
+          <Empty icon={<Search size={28} />} title={uiText('DbSidebar.NoEsConnections')} desc={uiText('DbSidebar.HttpsAndBasicOrApiKey')} action={<button className="text-[12.5px] font-medium text-primary hover:underline" onClick={() => setModal({ open: true, editId: null })}>{uiText('DbSidebar.NewEsConnection')}</button>} />
         ) : (
           list.map((c) => <EsConnItem key={c.id} conn={c} onEdit={() => setModal({ open: true, editId: c.id })} />)
         )}
@@ -676,7 +676,7 @@ export function EsSidebar(): React.JSX.Element {
 
 export function TreeActionDelete({ onDelete }: { onDelete: () => void }): React.JSX.Element {
   return (
-    <IconButton size="sm" title="删除" onClick={(e) => { e.stopPropagation(); onDelete() }}>
+    <IconButton size="sm" title={uiText('Common.Delete')} onClick={(e) => { e.stopPropagation(); onDelete() }}>
       <Trash2 size={12} />
     </IconButton>
   )

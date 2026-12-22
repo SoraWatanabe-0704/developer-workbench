@@ -46,7 +46,7 @@ export function createAdapterInstance(connectionId: string, dialect: DbDialect, 
 
 export class DatabaseService {
   private adapters = new Map<string, DbAdapter>()
-  private cancelFlags = new Map<string, boolean>()
+  private connecting = new Map<string, Promise<DbAdapter>>()
 
   constructor(
     private conns: ConnectionManager,
@@ -61,6 +61,26 @@ export class DatabaseService {
   async getAdapter(connectionId: string): Promise<DbAdapter> {
     const cached = this.adapters.get(connectionId)
     if (cached) return cached
+    const pending = this.connecting.get(connectionId)
+    if (pending) return pending
+    // All waiters share the same validation, including invalidation during a cold open.
+    const opening: Promise<DbAdapter> = this.connectAdapter(connectionId).then(async adapter => {
+      if (this.connecting.get(connectionId) !== opening) {
+        await adapter.close()
+        throw new Error('连接已失效')
+      }
+      this.adapters.set(connectionId, adapter)
+      return adapter
+    })
+    this.connecting.set(connectionId, opening)
+    try {
+      return await opening
+    } finally {
+      if (this.connecting.get(connectionId) === opening) this.connecting.delete(connectionId)
+    }
+  }
+
+  private async connectAdapter(connectionId: string): Promise<DbAdapter> {
     const cws = this.conns.getWithSecrets(connectionId)
     if (!cws) throw new Error('连接不存在')
     const kind = cws.connection.kind as DbDialect
@@ -73,12 +93,12 @@ export class DatabaseService {
     }
     const adapter = createAdapterInstance(connectionId, kind, config, cws.secrets)
     await adapter.connect()
-    this.adapters.set(connectionId, adapter)
     return adapter
   }
 
   async invalidate(connectionId: string): Promise<void> {
     const a = this.adapters.get(connectionId)
+    this.connecting.delete(connectionId)
     this.adapters.delete(connectionId)
     if (a) {
       try {
@@ -91,6 +111,7 @@ export class DatabaseService {
   }
 
   async closeAll(): Promise<void> {
+    this.connecting.clear()
     for (const id of [...this.adapters.keys()]) await this.invalidate(id)
   }
 
@@ -149,7 +170,7 @@ export class DatabaseService {
   }
 
   /** 执行 SQL（带安全检查、确认流程、历史与操作日志） */
-  async execute(req: SqlExecuteRequest, internal?: { readOnlyTool?: boolean }): Promise<SqlExecuteResponse> {
+  async execute(req: SqlExecuteRequest, internal?: { readOnlyTool?: boolean; control?: import('./database/queryControl').QueryControl }): Promise<SqlExecuteResponse> {
     const cws = this.conns.getWithSecrets(req.connectionId)
     if (!cws) return { status: 'error', error: '连接不存在' }
     const connection = cws.connection
@@ -193,9 +214,10 @@ export class DatabaseService {
 
     const results: QueryResult[] = []
     const totalStart = performance.now()
-    this.cancelFlags.set(req.connectionId, false)
+    const control = internal?.control
     for (const item of analysis) {
-      const r = await adapter.query(item.statement, { maxRows: req.maxRows ?? 5000, database: selectedDatabase })
+      if (control?.cancelled) break
+      const r = await adapter.query(item.statement, { control, maxRows: req.maxRows ?? 5000, database: selectedDatabase })
       const qr: QueryResult = {
         index: item.index,
         statement: item.statement,
@@ -219,12 +241,11 @@ export class DatabaseService {
         error: r.error?.message ?? null,
         aiGenerated: !!req.aiGenerated
       })
-      if (r.error || this.cancelFlags.get(req.connectionId)) break
+      if (r.error || control?.cancelled) break
     }
-    const wasCancelled = !!this.cancelFlags.get(req.connectionId)
-    this.cancelFlags.delete(req.connectionId)
-
     const last = results[results.length - 1]
+    // A cancellation racing with a successful final statement did not undo that statement.
+    const wasCancelled = !!control?.cancelled && (last?.error ? !control.interruptFailed : results.length < analysis.length)
     this.opLog.log({
       module: 'database',
       connectionId: connection.id,
@@ -232,7 +253,7 @@ export class DatabaseService {
       environment: env?.name ?? null,
       action: req.aiGenerated ? 'AI 生成 SQL 执行' : '执行 SQL',
       target: `${analysis[0].kind}${analysis[0].targets.length ? ' · ' + analysis[0].targets.join(', ') : ''}`,
-      result: last?.error ? 'failure' : 'success',
+      result: wasCancelled ? 'cancelled' : last?.error ? 'failure' : 'success',
       detail: analysis.map((a) => a.statement).join(';\n').slice(0, 800),
       aiGenerated: !!req.aiGenerated,
       userConfirmed: !!req.confirmed
@@ -248,16 +269,6 @@ export class DatabaseService {
       environmentType: env?.type ?? null,
       cancelled: wasCancelled || undefined
     }
-  }
-
-  /** 取消正在执行的查询（MySQL / PostgreSQL / SQL Server / Oracle 支持；SQLite 同步执行无法取消） */
-  async cancelQuery(connectionId: string): Promise<boolean> {
-    const adapter = this.adapters.get(connectionId)
-    if (!adapter) return false
-    if (!adapter.cancelQuery) throw new Error(`${adapter.dialect} 不支持取消正在执行的查询（SQLite 为同步执行）`)
-    this.cancelFlags.set(connectionId, true)
-    await adapter.cancelQuery()
-    return true
   }
 
   async explain(connectionId: string, sql: string): Promise<ExplainResponse> {

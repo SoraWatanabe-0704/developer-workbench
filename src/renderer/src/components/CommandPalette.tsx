@@ -1,3 +1,5 @@
+import { uiText } from '../lib/i18n'
+import { indexedTables, loadObjects } from '../lib/tableIndex'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
@@ -19,10 +21,10 @@ import {
   Table2,
   Terminal
 } from 'lucide-react'
-import { CONNECTION_KIND_META, type ApiItem, type Connection } from '@shared/types'
+import { CONNECTION_KIND_META, type ApiItem } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { useAiStore } from '../store/aiStore'
-import { api, cn, connectionSubtitle } from '../lib/utils'
+import { api, cn, connectionSubtitle, shortcutLabel } from '../lib/utils'
 import { openLocalTerminal, openSshTerminal } from '../lib/terminal'
 
 interface PaletteItem {
@@ -49,12 +51,27 @@ export function CommandPalette(): React.JSX.Element | null {
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const [apiItems, setApiItems] = useState<ApiItem[]>([])
-  const [tables, setTables] = useState<{ conn: Connection; name: string }[]>([])
+  const [tables, setTables] = useState(indexedTables)
+  const [indexError, setIndexError] = useState('')
   const [tablesLoading, setTablesLoading] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
-  const tablesLoaded = useRef(false)
-  const tablesLoadingRef = useRef(false)
+  const loadTables = async (id: string): Promise<void> => {
+    const conn = connections.find(c => c.id === id)
+    if (!conn || tablesLoading) return
+    setIndexError('')
+    setTablesLoading(true)
+    try {
+      const db = conn.config.database || (await api.db.listDatabases(id))[0]
+      await loadObjects(id, db)
+      setTables(indexedTables())
+      inputRef.current?.focus()
+    } catch (error) {
+      setIndexError(String(error))
+    } finally {
+      setTablesLoading(false)
+    }
+  }
 
   // 打开时重置
   useEffect(() => {
@@ -66,92 +83,65 @@ export function CommandPalette(): React.JSX.Element | null {
       .listItems()
       .then((items) => setApiItems(items.filter((i) => i.type === 'request')))
       .catch(() => setApiItems([]))
-    if (!tablesLoaded.current && !tablesLoadingRef.current) {
-      tablesLoadingRef.current = true
-      setTablesLoading(true)
-      const dbConns = useApp
-        .getState()
-        .connections.filter((c) => CONNECTION_KIND_META[c.kind].isDatabase)
-        .slice(0, 4)
-      void Promise.allSettled(
-        dbConns.map(async (conn) => {
-          let db: string | undefined
-          try {
-            const dbs = await api.db.listDatabases(conn.id)
-            db = dbs[0]
-          } catch {
-            return []
-          }
-          const objs = await api.db.listObjects(conn.id, db)
-          return objs.tables.map((t) => ({ conn, name: t, database: db }))
-        })
-      ).then((results) => {
-        const merged: { conn: Connection; name: string; database?: string }[] = []
-        for (const r of results) if (r.status === 'fulfilled') merged.push(...r.value)
-        setTables(merged as { conn: Connection; name: string }[])
-        tablesLoaded.current = true
-        tablesLoadingRef.current = false
-        setTablesLoading(false)
-      })
-    }
   }, [open])
 
   const paletteItems = useMemo((): PaletteItem[] => {
     const commands: PaletteItem[] = [
-      { id: 'm:dashboard', group: '模块', title: '打开：首页 Dashboard', icon: <Activity size={14} />, run: () => setActiveModule('dashboard') },
-      { id: 'm:database', group: '模块', title: '打开：数据库管理', icon: <Database size={14} />, run: () => setActiveModule('database') },
-      { id: 'm:servers', group: '模块', title: '打开：服务器（SSH / SFTP）', icon: <Server size={14} />, run: () => setActiveModule('servers') },
-      { id: 'm:redis', group: '模块', title: '打开：Redis', icon: <Layers size={14} />, run: () => setActiveModule('redis') },
-      { id: 'm:es', group: '模块', title: '打开：Elasticsearch', icon: <Search size={14} />, run: () => setActiveModule('elasticsearch') },
-      { id: 'm:api', group: '模块', title: '打开：API Client', icon: <Send size={14} />, run: () => setActiveModule('api') },
-      { id: 'm:connections', group: '模块', title: '打开：连接管理', icon: <PlugZap size={14} />, run: () => setActiveModule('connections') },
-      { id: 'm:environments', group: '模块', title: '打开：环境管理', icon: <Globe2 size={14} />, run: () => setActiveModule('environments') },
-      { id: 'm:logs', group: '模块', title: '打开：操作日志', icon: <FileClock size={14} />, run: () => setActiveModule('logs') },
-      { id: 'm:settings', group: '模块', title: '打开：设置', icon: <SettingsIcon size={14} />, shortcut: settings.shortcuts.openSettings, run: () => setActiveModule('settings') },
-      { id: 'a:terminal', group: '操作', title: '新建本地终端', icon: <SquareTerminal size={14} />, shortcut: 'Mod+T', run: () => openLocalTerminal() },
-      { id: 'a:new-window', group: '窗口', title: '新建窗口', icon: <AppWindow size={14} />, shortcut: settings.shortcuts.newWindow || 'Mod+Shift+N', run: () => void useApp.getState().newWindow() },
+      { id: 'm:dashboard', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenDashboard'), icon: <Activity size={14} />, run: () => setActiveModule('dashboard') },
+      { id: 'm:database', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenDatabases'), icon: <Database size={14} />, run: () => setActiveModule('database') },
+      { id: 'm:servers', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenServersSshSftp'), icon: <Server size={14} />, run: () => setActiveModule('servers') },
+      { id: 'm:redis', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenRedis'), icon: <Layers size={14} />, run: () => setActiveModule('redis') },
+      { id: 'm:es', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenElasticsearch'), icon: <Search size={14} />, run: () => setActiveModule('elasticsearch') },
+      { id: 'm:api', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenApiClient'), icon: <Send size={14} />, run: () => setActiveModule('api') },
+      { id: 'm:connections', group: uiText('Common.Modules'), title: uiText('CommandPalette.ManageConnections'), icon: <PlugZap size={14} />, run: () => setActiveModule('connections') },
+      { id: 'm:environments', group: uiText('Common.Modules'), title: uiText('CommandPalette.ManageEnvironments'), icon: <Globe2 size={14} />, run: () => setActiveModule('environments') },
+      { id: 'm:logs', group: uiText('Common.Modules'), title: uiText('CommandPalette.ViewActivityLog'), icon: <FileClock size={14} />, run: () => setActiveModule('logs') },
+      { id: 'm:settings', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenSettings'), icon: <SettingsIcon size={14} />, shortcut: settings.shortcuts.openSettings, run: () => setActiveModule('settings') },
+      { id: 'a:sql', group: uiText('Common.Actions'), title: uiText('Common.NewSqlEditor'), icon: <Database size={14} />, shortcut: settings.shortcuts.newTab, run: () => openTab({ type: 'sql', title: uiText('Common.SqlEditor'), params: {} }) },
+      { id: 'a:terminal', group: uiText('Common.Actions'), title: uiText('CommandPalette.NewLocalTerminal'), icon: <SquareTerminal size={14} />, run: () => openLocalTerminal() },
+      { id: 'a:new-window', group: uiText('CommandPalette.Window'), title: uiText('Common.NewWindow'), icon: <AppWindow size={14} />, shortcut: settings.shortcuts.newWindow || 'Mod+Shift+N', run: () => void useApp.getState().newWindow() },
       {
         id: 'a:tab-new-window',
-        group: '窗口',
-        title: '当前标签页：在新窗口中打开（保留原标签）',
+        group: uiText('CommandPalette.Window'),
+        title: uiText('CommandPalette.OpenActiveTabInNewWindow'),
         icon: <CopyPlus size={14} />,
         run: () => {
           const st = useApp.getState()
           if (st.activeTabId) void st.openTabInNewWindow(st.activeTabId)
-          else st.toast('info', '当前没有激活的标签页')
+          else st.toast('info', uiText('CommandPalette.NoActiveTab'))
         }
       },
       {
         id: 'a:tab-move-window',
-        group: '窗口',
-        title: '当前标签页：移到新窗口',
+        group: uiText('CommandPalette.Window'),
+        title: uiText('CommandPalette.MoveActiveTabToNewWindow'),
         icon: <AppWindow size={14} />,
         run: () => {
           const st = useApp.getState()
           if (st.activeTabId) void st.moveTabToWindow(st.activeTabId)
-          else st.toast('info', '当前没有激活的标签页')
+          else st.toast('info', uiText('CommandPalette.NoActiveTab'))
         }
       },
-      { id: 'a:ai', group: '操作', title: settings.layout.aiPanelOpen ? '隐藏 AI 助手面板' : '显示 AI 助手面板', icon: <Bot size={14} />, shortcut: settings.shortcuts.toggleAi, run: () => updateLayout({ aiPanelOpen: !settings.layout.aiPanelOpen }) },
-      { id: 'a:bottom', group: '操作', title: settings.layout.bottomPanelOpen ? '隐藏底部面板' : '显示底部面板（终端 / 输出 / 操作日志）', icon: <Terminal size={14} />, run: () => updateLayout({ bottomPanelOpen: !settings.layout.bottomPanelOpen }) },
-      { id: 'a:sidebar', group: '操作', title: settings.layout.sidebarCollapsed ? '显示左侧边栏' : '隐藏左侧边栏', icon: <Layers size={14} />, run: () => updateLayout({ sidebarCollapsed: !settings.layout.sidebarCollapsed }) },
-      { id: 'a:theme-light', group: '操作', title: '切换主题：浅色', icon: <Sun size={14} />, run: () => void updateSettings({ theme: 'light' }) },
-      { id: 'a:theme-dark', group: '操作', title: '切换主题：深色', icon: <Moon size={14} />, run: () => void updateSettings({ theme: 'dark' }) },
-      { id: 'a:theme-system', group: '操作', title: '切换主题：跟随系统', icon: <Activity size={14} />, run: () => void updateSettings({ theme: 'system' }) },
+      { id: 'a:ai', group: uiText('Common.Actions'), title: settings.layout.aiPanelOpen ? uiText('CommandPalette.HideAiAssistant') : uiText('CommandPalette.ShowAiAssistant'), icon: <Bot size={14} />, shortcut: settings.shortcuts.toggleAi, run: () => updateLayout({ aiPanelOpen: !settings.layout.aiPanelOpen }) },
+      { id: 'a:bottom', group: uiText('Common.Actions'), title: settings.layout.bottomPanelOpen ? uiText('CommandPalette.HideBottomPanel') : uiText('CommandPalette.ShowBottomPanel'), icon: <Terminal size={14} />, run: () => updateLayout({ bottomPanelOpen: !settings.layout.bottomPanelOpen }) },
+      { id: 'a:sidebar', group: uiText('Common.Actions'), title: settings.layout.sidebarCollapsed ? uiText('CommandPalette.ShowSidebar') : uiText('CommandPalette.HideSidebar'), icon: <Layers size={14} />, run: () => updateLayout({ sidebarCollapsed: !settings.layout.sidebarCollapsed }) },
+      { id: 'a:theme-light', group: uiText('Common.Actions'), title: uiText('CommandPalette.LightTheme'), icon: <Sun size={14} />, run: () => void updateSettings({ theme: 'light' }) },
+      { id: 'a:theme-dark', group: uiText('Common.Actions'), title: uiText('CommandPalette.DarkTheme'), icon: <Moon size={14} />, run: () => void updateSettings({ theme: 'dark' }) },
+      { id: 'a:theme-system', group: uiText('Common.Actions'), title: uiText('CommandPalette.SystemTheme'), icon: <Activity size={14} />, run: () => void updateSettings({ theme: 'system' }) },
       {
         id: 'a:ai-clear',
-        group: '操作',
-        title: 'AI 助手：清空对话',
+        group: uiText('Common.Actions'),
+        title: uiText('CommandPalette.ClearAiChat'),
         icon: <Bot size={14} />,
         run: () => {
           useAiStore.getState().clear()
-          useApp.getState().toast('success', 'AI 对话已清空')
+          useApp.getState().toast('success', uiText('CommandPalette.ChatCleared'))
         }
       },
       {
         id: 'a:ai-settings',
-        group: '操作',
-        title: 'AI 助手：管理模型配置',
+        group: uiText('Common.Actions'),
+        title: uiText('CommandPalette.ManageModels'),
         icon: <Bot size={14} />,
         run: () => {
           setActiveModule('settings')
@@ -160,7 +150,7 @@ export function CommandPalette(): React.JSX.Element | null {
       }
     ]
     return commands
-  }, [setActiveModule, openTab, updateSettings, updateLayout, settings.layout.aiPanelOpen, settings.layout.bottomPanelOpen, settings.layout.sidebarCollapsed, settings.shortcuts])
+  }, [setActiveModule, openTab, updateSettings, updateLayout, settings.layout.aiPanelOpen, settings.layout.bottomPanelOpen, settings.layout.sidebarCollapsed, settings.shortcuts, settings.locale])
 
   const searchItems = useMemo((): PaletteItem[] => {
     const items: PaletteItem[] = []
@@ -169,7 +159,7 @@ export function CommandPalette(): React.JSX.Element | null {
       const sub = `${meta.label} · ${connectionSubtitle(c)}`
       items.push({
         id: 'conn:' + c.id,
-        group: '连接',
+        group: uiText('Common.Connect'),
         title: c.name,
         subtitle: sub,
         icon: c.kind === 'ssh' ? <Server size={14} /> : c.kind === 'redis' ? <Layers size={14} /> : c.kind === 'elasticsearch' ? <Search size={14} /> : <Database size={14} />,
@@ -182,31 +172,13 @@ export function CommandPalette(): React.JSX.Element | null {
         }
       })
       if (c.kind === 'ssh') {
-        items.push({ id: 'ssh-term:' + c.id, group: '连接', title: `打开 SSH 终端：${c.name}`, subtitle: `${c.config.username || 'root'}@${c.config.host ?? ''}`, icon: <SquareTerminal size={14} />, run: () => openSshTerminal(c) })
+        items.push({ id: 'ssh-term:' + c.id, group: uiText('Common.Connect'), title: uiText('CommandPalette.OpenSshTerminal', c.name), subtitle: `${c.config.username || 'root'}@${c.config.host ?? ''}`, icon: <SquareTerminal size={14} />, run: () => openSshTerminal(c) })
       }
-    }
-    for (const t of tables) {
-      items.push({
-        id: 'table:' + t.conn.id + ':' + t.name,
-        group: '数据表',
-        title: t.name,
-        subtitle: `${t.conn.name}`,
-        icon: <Table2 size={14} />,
-        run: () => {
-          setActiveModule('database')
-          void api.db
-            .listDatabases(t.conn.id)
-            .then((dbs) => {
-              openTab({ type: 'table-data', title: `${t.name} · 数据`, params: { connectionId: t.conn.id, database: dbs[0], table: t.name }, dedupeKey: `table-data:${t.conn.id}:${t.name}` })
-            })
-            .catch(() => openTab({ type: 'table-data', title: `${t.name} · 数据`, params: { connectionId: t.conn.id, table: t.name }, dedupeKey: `table-data:${t.conn.id}:${t.name}` }))
-        }
-      })
     }
     for (const it of apiItems) {
       items.push({
         id: 'api:' + it.id,
-        group: 'API 请求',
+        group: uiText('CommandPalette.ApiRequests'),
         title: it.name,
         subtitle: `${(it.data as { method?: string }).method ?? 'GET'} ${(it.data as { url?: string }).url ?? ''}`,
         icon: <Send size={14} />,
@@ -217,23 +189,39 @@ export function CommandPalette(): React.JSX.Element | null {
       })
     }
     return items
-  }, [connections, tables, apiItems, setActiveModule, openTab])
+  }, [connections, apiItems, setActiveModule, openTab, settings.locale])
 
   const q = query.trim().toLowerCase()
   const isCommandMode = mode === 'commands' || query.startsWith('>')
   const cleanQ = query.startsWith('>') ? query.slice(1).trim().toLowerCase() : q
 
   const results = useMemo((): PaletteItem[] => {
-    const pool = isCommandMode ? paletteItems : [...paletteItems.filter((p) => p.group === '操作').slice(0, 3), ...searchItems]
-    if (!cleanQ) return pool.slice(0, 40)
+    const pool = isCommandMode ? paletteItems : [...paletteItems.filter(p => p.group === uiText('Common.Actions')).slice(0, 3), ...searchItems]
     const tokens = cleanQ.split(/\s+/)
-    return pool
-      .filter((it) => {
-        const hay = `${it.title} ${it.subtitle ?? ''} ${it.group}`.toLowerCase()
-        return tokens.every((t) => hay.includes(t))
-      })
-      .slice(0, 60)
-  }, [isCommandMode, paletteItems, searchItems, cleanQ])
+    const matches = (text: string): boolean => {
+      const lower = text.toLowerCase()
+      return tokens.every(token => lower.includes(token))
+    }
+    const found = pool.filter(it => matches([it.title, it.subtitle, it.group].join(' '))).slice(0, 60)
+    if (!isCommandMode) {
+      for (const group of tables) {
+        const conn = connections.find(c => c.id === group.connectionId && c.updatedAt === group.version)
+        if (!conn || Date.now() >= group.expires) continue
+        const subtitle = [conn.name, group.database].filter(Boolean).join(' · ')
+        for (const name of group.tables) {
+          if (found.length >= 60) return found
+          if (!matches(name + ' ' + subtitle)) continue
+          const key = JSON.stringify([conn.id, group.database, name])
+          found.push({
+            id: 'table:' + key, group: uiText('CommandPalette.Tables'), title: name, subtitle, icon: <Table2 size={14} />,
+            run: () => openTab({ type: 'table-data', title: name + uiText('CommandPalette.Data'),
+              params: { connectionId: conn.id, database: group.database, table: name }, dedupeKey: 'table-data:' + key })
+          })
+        }
+      }
+    }
+    return found
+  }, [isCommandMode, paletteItems, searchItems, cleanQ, tables, connections, openTab])
 
   useEffect(() => {
     setIndex(0)
@@ -276,14 +264,14 @@ export function CommandPalette(): React.JSX.Element | null {
   void grouped
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/30 pt-[12vh]" onMouseDown={() => setPalette(false)}>
-      <div className="menu-pop flex w-[min(680px,92vw)] flex-col overflow-hidden !rounded-xl" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-2 border-b border-border px-3.5 py-2.5">
-          <span className="font-mono text-[13px] font-bold text-primary">{isCommandMode ? '>' : '⌕'}</span>
+    <div className="dialog-backdrop fixed inset-0 z-[80] flex items-start justify-center bg-black/30 pt-[12vh]" onMouseDown={() => setPalette(false)}>
+      <div className="menu-pop flex w-[min(680px,92vw)] flex-col overflow-hidden !rounded-2xl animate-slide-up" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-2 border-b border-border px-4 py-3.5">
+          <span className="font-mono text-[13px] font-bold text-primary">{isCommandMode ? '>' : <Search size={16} />}</span>
           <input
             ref={inputRef}
             className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-muted-foreground"
-            placeholder={isCommandMode ? '输入命令，如：终端 / 主题 / 设置' : '搜索连接、数据表、API 请求、命令；输入 > 仅显示命令'}
+            placeholder={isCommandMode ? uiText('CommandPalette.SearchCommands') : uiText('CommandPalette.SearchConnectionsTablesOrRequestsType')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -302,12 +290,19 @@ export function CommandPalette(): React.JSX.Element | null {
               }
             }}
           />
-          {tablesLoading && <span className="text-[11px] text-muted-foreground">加载数据表索引…</span>}
+          {!isCommandMode && <select className="field-sm max-w-[165px]" value="" disabled={tablesLoading}
+            aria-label={uiText('CommandPalette.LoadTables')} onChange={e => void loadTables(e.target.value)}>
+            <option value="" disabled>{uiText('CommandPalette.LoadTables')}</option>
+            {connections.filter(c => CONNECTION_KIND_META[c.kind].isDatabase).map(c =>
+              <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>}
+          {tablesLoading && <span className="text-[11px] text-muted-foreground">{uiText('CommandPalette.Indexing')}</span>}
           <span className="kbd">Esc</span>
         </div>
+        {indexError && <div className="px-4 py-2 text-xs text-destructive" role="alert">{indexError}</div>}
         <div ref={listRef} className="max-h-[56vh] overflow-y-auto p-1.5">
           {results.length === 0 ? (
-            <div className="px-3 py-8 text-center text-[12.5px] text-muted-foreground">{tablesLoading ? '正在加载数据表索引…' : '没有匹配的结果'}</div>
+            <div className="px-3 py-8 text-center text-[12.5px] text-muted-foreground">{tablesLoading ? uiText('CommandPalette.LoadingTables') : uiText('CommandPalette.NoMatches')}</div>
           ) : (
             orderedGroups.map((g) => (
               <div key={g.group} className="mb-1">
@@ -316,7 +311,7 @@ export function CommandPalette(): React.JSX.Element | null {
                   <button
                     key={it.id}
                     data-idx={idx}
-                    className={cn('flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left', idx === index ? 'bg-accent text-accent-foreground' : 'hover:bg-muted/70')}
+                    className={cn('flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left', idx === index ? 'bg-accent text-accent-foreground' : 'hover:bg-muted/70')}
                     onMouseMove={() => setIndex(idx)}
                     onClick={() => execute(it)}
                   >
@@ -325,7 +320,7 @@ export function CommandPalette(): React.JSX.Element | null {
                       <span className="block truncate text-[13px]">{it.title}</span>
                       {it.subtitle && <span className="block truncate text-[11px] text-muted-foreground">{it.subtitle}</span>}
                     </span>
-                    {it.shortcut && <span className="kbd shrink-0">{it.shortcut.replace('Mod', 'Ctrl').replace(/\+/g, '+')}</span>}
+                    {it.shortcut && <span className="kbd shrink-0">{shortcutLabel(it.shortcut)}</span>}
                   </button>
                 ))}
               </div>
@@ -333,10 +328,10 @@ export function CommandPalette(): React.JSX.Element | null {
           )}
         </div>
         <div className="flex h-8 shrink-0 items-center gap-3 border-t border-border bg-panel/60 px-3 text-[11px] text-muted-foreground">
-          <span><span className="kbd">↑</span> <span className="kbd">↓</span> 选择</span>
-          <span><span className="kbd">Enter</span> 执行</span>
-          <span><span className="kbd">Esc</span> 关闭</span>
-          <span className="ml-auto">{tables.length > 0 ? `${tables.length} 张表索引` : tablesLoading ? '索引加载中' : `${connections.length} 个连接`}</span>
+          <span><span className="kbd">↑</span> <span className="kbd">↓</span>  {uiText('Common.Select')}</span>
+          <span><span className="kbd">Enter</span>  {uiText('Common.Run')}</span>
+          <span><span className="kbd">Esc</span>  {uiText('Common.Close')}</span>
+          <span className="ml-auto">{tables.length > 0 ? uiText('CommandPalette.Tables2', tables.reduce((n, group) => n + group.tables.length, 0)) : tablesLoading ? uiText('CommandPalette.LoadingIndex') : uiText('CommandPalette.Connections', connections.length)}</span>
         </div>
       </div>
     </div>

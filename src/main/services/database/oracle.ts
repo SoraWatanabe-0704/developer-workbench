@@ -39,7 +39,6 @@ try {
 export class OracleAdapter implements DbAdapter {
   readonly dialect = 'oracle' as const
   private pool: oracledb.Pool | null = null
-  private activeConn: oracledb.Connection | null = null
 
   constructor(
     readonly connectionId: string,
@@ -113,12 +112,14 @@ export class OracleAdapter implements DbAdapter {
     let conn: oracledb.Connection | null = null
     try {
       conn = await this.ensure().getConnection()
-      this.activeConn = conn
+      opts?.control?.check()
       const selectedDb = opts?.database?.trim()
       if (selectedDb && selectedDb.toUpperCase() !== (this.currentDatabase() || '')) {
         await conn.execute(`ALTER SESSION SET CURRENT_SCHEMA = ${quoteIdent('oracle', selectedDb)}`)
       }
       const maxRows = opts?.maxRows ?? 50000
+      const active = conn
+      opts?.control?.attach(async () => { await active.break() })
       const res = await conn.execute(sql, params as oracledb.BindParameters, {
         outFormat: oracledb.OUT_FORMAT_OBJECT,
         maxRows: maxRows + 1,
@@ -147,21 +148,12 @@ export class OracleAdapter implements DbAdapter {
     } catch (e) {
       return { columns: [], rows: [], rowCount: 0, affectedRows: null, durationMs: performance.now() - start, error: errorToFields(e) }
     } finally {
-      if (this.activeConn === conn) this.activeConn = null
+      await opts?.control?.detach()
       try {
         await conn?.close()
       } catch {
         /* ignore */
       }
-    }
-  }
-
-  async cancelQuery(): Promise<void> {
-    try {
-      const conn = this.activeConn as unknown as { break?: () => Promise<void> } | null
-      await conn?.break?.()
-    } catch {
-      /* ignore */
     }
   }
 

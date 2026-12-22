@@ -62,7 +62,7 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 
 const api = {
   app: {
-    info: () => invoke<{ version: string; platform: string; userData: string; logFile: string; usingSystemKeychain: boolean }>('app:info'),
+    info: () => invoke<{ isPrimary: boolean; version: string; platform: string; userData: string; logFile: string; usingSystemKeychain: boolean }>('app:info'),
     home: () => invoke<string>('app:home'),
     createDemoDb: () => invoke<Connection>('app:createDemoDb')
   },
@@ -132,7 +132,7 @@ const api = {
     updateRow: (req: RowMutationRequest) => invoke<RowMutationResponse>('db:updateRow', req),
     deleteRow: (req: RowMutationRequest) => invoke<RowMutationResponse>('db:deleteRow', req),
     execute: (req: SqlExecuteRequest) => invoke<SqlExecuteResponse>('db:execute', req),
-    cancelQuery: (connectionId: string) => invoke<boolean>('db:cancelQuery', connectionId),
+    cancelQuery: (queryId: string) => invoke<boolean>('db:cancelQuery', queryId),
     importRows: (req: import('@shared/types').ImportRowsRequest) => invoke<import('@shared/types').ImportRowsResult>('db:importRows', req),
     compareSchema: (req: import('@shared/types').SchemaCompareRequest) => invoke<import('@shared/types').SchemaDiffResult>('db:compareSchema', req),
     transferData: (req: import('@shared/types').DataTransferRequest) => invoke<import('@shared/types').DataTransferResult>('db:transferData', req),
@@ -271,7 +271,7 @@ const api = {
     generateOpenApi: (collectionId: string) => invoke<string>('api:generateOpenApi', collectionId),
     history: (limit?: number) => invoke<import('@shared/types').ApiHistoryEntry[]>('api:history', limit),
     clearHistory: () => invoke<boolean>('api:clearHistory'),
-    listCookies: () => invoke<{ domain: string; name: string; value: string }[]>('api:listCookies'),
+    listCookies: () => invoke<{ domain: string; name: string; value: string; path: string; secure: boolean; httpOnly: boolean; expires: number | null | undefined }[]>('api:listCookies'),
     clearCookies: () => invoke<boolean>('api:clearCookies'),
     curlImport: (text: string) => invoke<import('@shared/curl').CurlParseResult>('api:curlImport', text),
     runCollection: (opts: import('@shared/types').CollectionRunOptions) => invoke<import('@shared/types').CollectionRunResult>('api:runCollection', opts),

@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowRightLeft,
@@ -168,8 +169,8 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           else if (f.value !== '') values[f.name] = f.value
         }
         const res = await api.db.insertRow({ connectionId, database, schema, table, pk: {}, values })
-        if (!res.ok) throw new Error(res.error || '插入失败')
-        toast('success', `已新增 1 行`)
+        if (!res.ok) throw new Error(res.error || uiText('TableData.InsertFailed'))
+        toast('success', uiText('TableData.RowAdded'))
       } else if (edit.original) {
         const values: Record<string, unknown> = {}
         for (const f of edit.fields) {
@@ -178,20 +179,20 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           else if (!f.isNull && f.value !== f.originalText) values[f.name] = f.value
         }
         if (Object.keys(values).length === 0) {
-          toast('info', '没有修改任何字段')
+          toast('info', uiText('TableData.NoChanges'))
           setEdit(null)
           return
         }
         const pk: Record<string, unknown> = {}
         for (const k of pkColumns) pk[k] = edit.original[k]
         const res = await api.db.updateRow({ connectionId, database, schema, table, pk, values })
-        if (!res.ok) throw new Error(res.error || '更新失败')
-        toast('success', `已更新 ${res.affectedRows} 行`)
+        if (!res.ok) throw new Error(res.error || uiText('TableData.UpdateFailed'))
+        toast('success', uiText('TableData.RowsUpdated', res.affectedRows))
       }
       setEdit(null)
       void load()
     } catch (e) {
-      toast('error', '保存失败：' + errMsg(e))
+      toast('error', uiText('Common.SaveFailed') + errMsg(e))
     } finally {
       setSaving(false)
     }
@@ -203,20 +204,20 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     for (const k of pkColumns) pk[k] = selectedRow[k]
     const pkText = Object.entries(pk).map(([k, v]) => `${k}=${cellText(v)}`).join(', ')
     const ok = await confirm({
-      title: '删除数据行',
-      message: `确定删除 ${table} 中主键为 ${pkText} 的行吗？此操作不可撤销。`,
+      title: uiText('TableData.DeleteRow'),
+      message: uiText('TableData.PermanentlyDeleteTheRowInWith', table, pkText),
       tone: 'danger',
-      confirmLabel: '删除',
-      requireCheck: conn?.config ? '我确认要删除这条数据' : undefined
+      confirmLabel: uiText('Common.Delete'),
+      requireCheck: conn?.config ? uiText('TableData.IConfirmDeletionOfThisRow') : undefined
     })
     if (!ok) return
     try {
       const res = await api.db.deleteRow({ connectionId, database, schema, table, pk })
-      if (!res.ok) throw new Error(res.error || '删除失败')
-      toast('success', `已删除 ${res.affectedRows} 行`)
+      if (!res.ok) throw new Error(res.error || uiText('TableData.DeleteFailed'))
+      toast('success', uiText('TableData.RowsDeleted', res.affectedRows))
       void load()
     } catch (e) {
-      toast('error', '删除失败：' + errMsg(e))
+      toast('error', uiText('Common.DeleteFailed') + errMsg(e))
     }
   }
 
@@ -225,17 +226,17 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       {/* 工具栏 */}
-      <div className="flex h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-panel px-2.5">
+      <div className="work-toolbar flex min-h-11 shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-panel px-2.5">
         <Braces size={14} className="text-teal-600" />
         <span className="text-[13px] font-semibold">{qualified}</span>
         {structure?.comment && <span className="text-[11.5px] text-muted-foreground">· {structure.comment}</span>}
         <Badge color="gray">{conn?.kind}</Badge>
         <div className="mx-1 h-5 w-px bg-border" />
-        <IconButton size="sm" title="刷新" onClick={() => void load()}>
+        <IconButton size="sm" title={uiText('Common.Refresh')} onClick={() => void load()}>
           <RefreshCw size={14} />
         </IconButton>
         <Button variant={showFilter ? 'subtle' : 'ghost'} size="sm" icon={<Filter size={13} />} onClick={() => { setShowFilter((v) => !v); if (!fCol && columns[0]) setFCol(columns[0].name) }}>
-          筛选{filters.length > 0 ? ` (${filters.length})` : ''}
+          {uiText('TableData.Filter')}{filters.length > 0 ? ` (${filters.length})` : ''}
         </Button>
         <Select
           className="h-7 w-[140px] text-[12px]"
@@ -250,7 +251,7 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             setPage(1)
           }}
         >
-          <option value="">不排序</option>
+          <option value="">{uiText('TableData.Unsorted')}</option>
           {columnNames.map((c) => (
             <optgroup key={c} label={c}>
               <option value={`${c}:ASC`}>{c} ↑ ASC</option>
@@ -260,20 +261,15 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         </Select>
         <div className="ml-auto flex items-center gap-1">
           <Button variant="outline" size="sm" icon={<Plus size={13} />} disabled={!structure} onClick={openInsert}>
-            新增行
-          </Button>
-          <Button variant="outline" size="sm" icon={<Pencil size={13} />} disabled={!selectedRow || pkColumns.length === 0} onClick={openUpdate} title={pkColumns.length === 0 ? '该表没有主键，无法安全编辑' : ''}>
-            编辑
-          </Button>
-          <Button variant="ghost" size="sm" icon={<Trash2 size={13} />} disabled={!selectedRow || pkColumns.length === 0} onClick={() => void deleteSelected()} title={pkColumns.length === 0 ? '该表没有主键，无法安全删除' : ''}>
-            删除
-          </Button>
-          <Button variant="ghost" size="sm" icon={<Upload size={13} />} disabled={!structure} onClick={() => setImportOpen(true)} title="从 CSV / JSON / SQL 文件导入数据">
-            导入
-          </Button>
-          <Button variant="ghost" size="sm" icon={<ArrowRightLeft size={13} />} onClick={() => setTransferOpen(true)} title="把该表数据复制到另一个连接 / 数据库">
-            传输
-          </Button>
+            {uiText('TableData.AddRow')}</Button>
+          <Button variant="outline" size="sm" icon={<Pencil size={13} />} disabled={!selectedRow || pkColumns.length === 0} onClick={openUpdate} title={pkColumns.length === 0 ? uiText('TableData.CannotSafelyEditWithoutAPrimary') : ''}>
+            {uiText('Common.Edit')}</Button>
+          <Button variant="ghost" size="sm" icon={<Trash2 size={13} />} disabled={!selectedRow || pkColumns.length === 0} onClick={() => void deleteSelected()} title={pkColumns.length === 0 ? uiText('TableData.CannotSafelyDeleteWithoutAPrimary') : ''}>
+            {uiText('Common.Delete')}</Button>
+          <Button variant="ghost" size="sm" icon={<Upload size={13} />} disabled={!structure} onClick={() => setImportOpen(true)} title={uiText('Common.ImportCsvJsonOrSql')}>
+            {uiText('Common.Import')}</Button>
+          <Button variant="ghost" size="sm" icon={<ArrowRightLeft size={13} />} onClick={() => setTransferOpen(true)} title={uiText('Common.TransferRowsToAnotherDatabaseOr')}>
+            {uiText('Common.Transfer')}</Button>
           <div className="mx-1 h-5 w-px bg-border" />
           <Button
             variant="ghost"
@@ -284,8 +280,7 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               openTab({ type: 'sql', title: `SQL · ${table}`, params: { connectionId, database, sql: `SELECT * FROM ${q};` } })
             }}
           >
-            在 SQL 编辑器中打开
-          </Button>
+            {uiText('Common.OpenInSqlEditor')}</Button>
         </div>
       </div>
 
@@ -304,14 +299,12 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               ))}
             </Select>
             {fOp !== 'IS NULL' && fOp !== 'IS NOT NULL' && (
-              <Input className="h-7 w-[200px] text-[12px]" mono value={fVal} onChange={(e) => setFVal(e.target.value)} placeholder={fOp === 'IN' ? '多个值用英文逗号分隔' : fOp === 'LIKE' ? '%关键字%' : '值'} onKeyDown={(e) => e.key === 'Enter' && addFilter()} />
+              <Input className="h-7 w-[200px] text-[12px]" mono value={fVal} onChange={(e) => setFVal(e.target.value)} placeholder={fOp === 'IN' ? uiText('TableData.SeparateValuesWithCommas') : fOp === 'LIKE' ? uiText('TableData.Keyword') : uiText('Common.Value')} onKeyDown={(e) => e.key === 'Enter' && addFilter()} />
             )}
             <Button size="sm" variant="primary" icon={<Plus size={12} />} onClick={addFilter} disabled={!fCol}>
-              添加条件
-            </Button>
+              {uiText('TableData.AddFilter')}</Button>
             <Button size="sm" variant="ghost" icon={<Eraser size={12} />} disabled={filters.length === 0} onClick={() => { setFilters([]); setPage(1) }}>
-              清空
-            </Button>
+              {uiText('Common.Clear')}</Button>
           </div>
           {filters.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -323,7 +316,7 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                   </button>
                 </span>
               ))}
-              <span className="text-[11px] text-muted-foreground">（多个条件以 AND 组合）</span>
+              <span className="text-[11px] text-muted-foreground">{uiText('TableData.CombinedWithAnd')}</span>
             </div>
           )}
         </div>
@@ -332,15 +325,15 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       {/* 数据网格 */}
       <div className="min-h-0 flex-1 overflow-hidden bg-card">
         {loading && !result ? (
-          <div className="flex h-full items-center justify-center gap-2 text-[12.5px] text-muted-foreground"><Spinner /> 加载数据…</div>
+          <div className="flex h-full items-center justify-center gap-2 text-[12.5px] text-muted-foreground"><Spinner />  {uiText('TableData.Loading')}</div>
         ) : error ? (
           <div className="p-4">
             <div className="rounded-lg border border-destructive/30 bg-destructive/8 p-3 text-[12.5px] text-destructive break-all">{error}</div>
           </div>
         ) : !result ? (
-          <Empty title="暂无数据" desc="选择连接与数据表" />
+          <Empty title={uiText('TableData.NoData')} desc={uiText('TableData.SelectAConnectionAndTable')} />
         ) : result.columns.length === 0 ? (
-          <Empty title="无法读取该表的列信息" desc={result.query} />
+          <Empty title={uiText('TableData.CannotLoadColumns')} desc={result.query} />
         ) : (
           <DataGrid
             columns={result.columns.map((c) => c.name)}
@@ -357,20 +350,20 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       {/* 分页栏：固定单行不换行、不压缩，窄窗口时整栏可横向滚动 */}
       <div className="flex h-9 shrink-0 items-center gap-3 overflow-x-auto whitespace-nowrap border-t border-border bg-panel px-3 text-[12px]">
         <div className="flex shrink-0 items-center gap-2">
-          <span className="shrink-0 text-muted-foreground">每页</span>
+          <span className="shrink-0 text-muted-foreground">{uiText('Common.PerPage')}</span>
           <Select className="h-6 w-[96px] shrink-0 text-[11.5px]" value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}>
             {[50, 100, 200, 500].map((n) => (
               <option key={n} value={n}>{n}</option>
             ))}
           </Select>
-          <span className="shrink-0 text-muted-foreground">行</span>
+          <span className="shrink-0 text-muted-foreground">{uiText('Common.Rows')}</span>
         </div>
         <div className="ml-1 flex shrink-0 items-center gap-1 border-l border-border pl-3">
-          <IconButton size="sm" title="上一页" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+          <IconButton size="sm" title={uiText('Common.Previous')} disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
             <ChevronLeft size={14} />
           </IconButton>
-          <span className="shrink-0 px-1 tabular-nums">第 {page}{totalPages ? ` / ${totalPages}` : ''} 页</span>
-          <IconButton size="sm" title="下一页" disabled={result ? totalPages !== null ? page >= totalPages : result.rows.length < pageSize : true} onClick={() => setPage((p) => p + 1)}>
+          <span className="shrink-0 px-1 tabular-nums">{uiText('Common.Page')} {page}{totalPages ? ` / ${totalPages}` : ''}  {uiText('Common.Pages')}</span>
+          <IconButton size="sm" title={uiText('Common.Next')} disabled={result ? totalPages !== null ? page >= totalPages : result.rows.length < pageSize : true} onClick={() => setPage((p) => p + 1)}>
             <ChevronRight size={14} />
           </IconButton>
         </div>
@@ -378,8 +371,8 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
           {result ? (
             <>
-              {result.total !== null ? `共 ${result.total} 行 · 本页 ${result.rows.length} 行` : `本页 ${result.rows.length} 行`} · 耗时 {fmtDuration(result.durationMs)}
-              {pkColumns.length === 0 && ' · 无主键（只读模式：不可编辑/删除）'}
+              {result.total !== null ? uiText('TableData.RowsTotalOnThisPage', result.total, result.rows.length) : uiText('TableData.Rows', result.rows.length)}  {uiText('TableData.Time')} {fmtDuration(result.durationMs)}
+              {pkColumns.length === 0 && uiText('TableData.ReadOnlyNoPrimaryKey')}
             </>
           ) : (
             ''
@@ -394,21 +387,20 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       <Modal
         open={!!edit}
         onClose={() => setEdit(null)}
-        title={edit?.mode === 'insert' ? `新增行 · ${table}` : `编辑行 · ${table}`}
+        title={edit?.mode === 'insert' ? uiText('TableData.AddRow2', table) : uiText('TableData.EditRow', table)}
         width={620}
         footer={
           <>
-            <Button variant="ghost" size="md" onClick={() => setEdit(null)}>取消</Button>
+            <Button variant="ghost" size="md" onClick={() => setEdit(null)}>{uiText('Common.Cancel')}</Button>
             <Button variant="primary" size="md" loading={saving} icon={<Save size={14} />} onClick={() => void saveEdit()}>
-              保存
-            </Button>
+              {uiText('Common.Save')}</Button>
           </>
         }
       >
         {edit && (
           <div className="space-y-2">
             <div className="mb-1 text-[12px] text-muted-foreground">
-              {edit.mode === 'insert' ? '留空的字段将使用数据库默认值（自增主键可留空）。' : '仅提交发生变化的字段；勾选 NULL 表示将该字段设为 NULL。'}
+              {edit.mode === 'insert' ? uiText('TableData.BlankFieldsUseDatabaseDefaultsAuto') : uiText('TableData.OnlyChangedFieldsAreSubmittedCheck')}
             </div>
             {edit.fields.map((f, i) => (
               <div key={f.name} className={cn('grid grid-cols-12 items-center gap-2 rounded-md px-1 py-0.5', f.pk && 'bg-accent/40')}>
@@ -424,7 +416,7 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                     className="h-7 text-[12px]"
                     disabled={f.isNull || (f.pk && edit.mode === 'update') || (f.pk && f.autoInc && edit.mode === 'insert')}
                     value={f.value}
-                    placeholder={f.pk && f.autoInc && edit.mode === 'insert' ? '(自增，可留空)' : f.nullable ? 'NULL' : ''}
+                    placeholder={f.pk && f.autoInc && edit.mode === 'insert' ? uiText('TableData.AutoOptional') : f.nullable ? 'NULL' : ''}
                     onChange={(e) =>
                       setEdit((ed) => {
                         if (!ed) return ed
@@ -447,7 +439,7 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                           return { ...ed, fields }
                         })
                       }
-                      title="切换 NULL"
+                      title={uiText('TableData.ToggleNull')}
                     >
                       NULL
                     </button>

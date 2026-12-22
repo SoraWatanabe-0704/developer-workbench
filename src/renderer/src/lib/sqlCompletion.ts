@@ -1,3 +1,4 @@
+import { uiText } from './i18n'
 import type { editor, IDisposable, languages, Position } from 'monaco-editor'
 import { monaco } from './monaco'
 
@@ -109,7 +110,7 @@ function registerProvider(): void {
           add({
             label: c,
             kind: monaco.languages.CompletionItemKind.Field,
-            detail: `列 · ${table}`,
+            detail: uiText('Feedback.Column', table),
             sortText: '0_' + c.toLowerCase(),
             insertText: c
           })
@@ -121,8 +122,8 @@ function registerProvider(): void {
           add({
             label: t,
             kind: monaco.languages.CompletionItemKind.Struct,
-            detail: '表',
-            documentation: cols.length ? `列：${cols.join(', ')}` : undefined,
+            detail: uiText('Feedback.Table'),
+            documentation: cols.length ? uiText('Feedback.Columns', cols.join(', ')) : undefined,
             sortText: `${sortBase}_${t.toLowerCase()}`,
             insertText: t
           })
@@ -131,7 +132,7 @@ function registerProvider(): void {
           add({
             label: v,
             kind: monaco.languages.CompletionItemKind.Interface,
-            detail: '视图',
+            detail: uiText('Feedback.View'),
             sortText: `${sortBase}_${v.toLowerCase()}`,
             insertText: v
           })
@@ -163,7 +164,7 @@ function registerProvider(): void {
         add({
           label: k,
           kind: monaco.languages.CompletionItemKind.Keyword,
-          detail: 'SQL 关键字',
+          detail: uiText('Feedback.Keyword'),
           sortText: '4_' + k.toLowerCase(),
           insertText: k
         })
@@ -172,7 +173,7 @@ function registerProvider(): void {
         add({
           label: fn,
           kind: monaco.languages.CompletionItemKind.Function,
-          detail: 'SQL 函数',
+          detail: uiText('Feedback.Function'),
           sortText: '3_' + fn.toLowerCase(),
           insertText: `${fn}($0)`,
           insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet
@@ -182,7 +183,7 @@ function registerProvider(): void {
         add({
           label: db,
           kind: monaco.languages.CompletionItemKind.Module,
-          detail: '数据库',
+          detail: uiText('Feedback.Database'),
           sortText: '2_' + db.toLowerCase(),
           insertText: db
         })
@@ -201,12 +202,12 @@ function registerProvider(): void {
         }
       }
       for (const { name, tables } of colTables.values()) {
-        const shown = tables.slice(0, 4).join(', ') + (tables.length > 4 ? ` 等 ${tables.length} 张表` : '')
+        const shown = tables.slice(0, 4).join(', ') + (tables.length > 4 ? uiText('Feedback.TotalTables', tables.length) : '')
         add({
           label: name,
           kind: monaco.languages.CompletionItemKind.Field,
-          detail: `列 · ${shown}`,
-          documentation: `表：${tables.join(', ')}`,
+          detail: uiText('Feedback.Column', shown),
+          documentation: uiText('Feedback.Tables', tables.join(', ')),
           sortText: '0_' + name.toLowerCase(),
           insertText: name
         })

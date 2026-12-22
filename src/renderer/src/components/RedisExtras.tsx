@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { Activity, Gauge, Play, RefreshCw, Send, Square, Trash2 } from 'lucide-react'
 import type { RedisBigKeyResult, RedisClusterNodeInfo, RedisInfoResult, RedisPubSubEvent, RedisSlowlogEntry } from '@shared/types'
@@ -87,12 +88,12 @@ export function RedisAnalysisModal({ open, connectionId, onClose }: { open: bool
 
   const startSubscribe = async (): Promise<void> => {
     const chans = channelInput.split(',').map((s) => s.trim()).filter(Boolean)
-    if (!chans.length) return toast('warning', '请输入频道名（多个用英文逗号分隔）')
+    if (!chans.length) return toast('warning', uiText('RedisExtras.EnterChannelNamesSeparatedByCommas'))
     try {
       setSubscribed(await api.redis.subscribe(connectionId, chans))
-      toast('success', `已订阅：${chans.join(', ')}`)
+      toast('success', uiText('RedisExtras.SubscribedTo', chans.join(', ')))
     } catch (e) {
-      toast('error', '订阅失败：' + errMsg(e))
+      toast('error', uiText('RedisExtras.SubscriptionFailed') + errMsg(e))
     }
   }
 
@@ -106,13 +107,13 @@ export function RedisAnalysisModal({ open, connectionId, onClose }: { open: bool
   }
 
   const publish = async (): Promise<void> => {
-    if (!pubChannel.trim() || !pubMessage.trim()) return toast('warning', '请输入频道与消息内容')
+    if (!pubChannel.trim() || !pubMessage.trim()) return toast('warning', uiText('RedisExtras.EnterAChannelAndMessage'))
     try {
       const n = await api.redis.publish(connectionId, pubChannel.trim(), pubMessage)
-      toast('success', `已发布，收到该消息的订阅者数量：${n}`)
+      toast('success', uiText('RedisExtras.PublishedToSubscribers', n))
       setPubMessage('')
     } catch (e) {
-      toast('error', '发布失败：' + errMsg(e))
+      toast('error', uiText('RedisExtras.PublishFailed') + errMsg(e))
     }
   }
 
@@ -123,11 +124,11 @@ export function RedisAnalysisModal({ open, connectionId, onClose }: { open: bool
     : []
 
   return (
-    <Modal open={open} onClose={onClose} title="Redis 运维分析" width={960}
+    <Modal open={open} onClose={onClose} title={uiText('RedisExtras.RedisDiagnostics')} width={960}
       footer={
         <>
           {error && <span className="mr-auto shrink-0 text-[11.5px] text-destructive">{error}</span>}
-          <Button variant="ghost" size="md" onClick={onClose}>关闭</Button>
+          <Button variant="ghost" size="md" onClick={onClose}>{uiText('Common.Close')}</Button>
         </>
       }
     >
@@ -135,10 +136,10 @@ export function RedisAnalysisModal({ open, connectionId, onClose }: { open: bool
         <div className="flex items-center gap-1 border-b border-border pb-2">
           {(
             [
-              ['info', 'Info 仪表盘'],
+              ['info', uiText('RedisExtras.InfoDashboard')],
               ['slowlog', 'Slowlog'],
-              ['bigkeys', 'BigKey 分析'],
-              ['cluster', '集群节点'],
+              ['bigkeys', uiText('RedisExtras.BigKeys')],
+              ['cluster', uiText('RedisExtras.ClusterNodes')],
               ['pubsub', 'Pub / Sub']
             ] as [AnaTab, string][]
           ).map(([k, label]) => (
@@ -147,22 +148,22 @@ export function RedisAnalysisModal({ open, connectionId, onClose }: { open: bool
             </button>
           ))}
           {(tab === 'info' || tab === 'slowlog') && (
-            <IconButton size="sm" className="ml-auto" title="刷新" onClick={() => void runLoad(tab)}><RefreshCw size={13} /></IconButton>
+            <IconButton size="sm" className="ml-auto" title={uiText('Common.Refresh')} onClick={() => void runLoad(tab)}><RefreshCw size={13} /></IconButton>
           )}
         </div>
 
         {loading && (
-          <div className="flex items-center justify-center gap-2 py-10 text-[12.5px] text-muted-foreground"><Spinner /> 加载中…</div>
+          <div className="flex items-center justify-center gap-2 py-10 text-[12.5px] text-muted-foreground"><Spinner />  {uiText('Common.Loading')}</div>
         )}
 
         {!loading && tab === 'info' && (
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <Input className="h-7 max-w-[280px] text-[12px]" placeholder="过滤 Info 字段（如 memory / clients / repl）" value={infoFilter} onChange={(e) => setInfoFilter(e.target.value)} />
-              <span className="text-[11.5px] text-muted-foreground">共 {info?.sections.reduce((n, s) => n + s.entries.length, 0) ?? 0} 项</span>
+              <Input className="h-7 max-w-[280px] text-[12px]" placeholder={uiText('RedisExtras.FilterInfoFieldsEGMemory')} value={infoFilter} onChange={(e) => setInfoFilter(e.target.value)} />
+              <span className="text-[11.5px] text-muted-foreground">{uiText('Common.Total')} {info?.sections.reduce((n, s) => n + s.entries.length, 0) ?? 0}  {uiText('RedisExtras.Items')}</span>
             </div>
             <div className="max-h-[440px] space-y-3 overflow-auto">
-              {info && filteredInfo.length === 0 && <Empty icon={<Activity size={24} />} title="没有匹配的字段" />}
+              {info && filteredInfo.length === 0 && <Empty icon={<Activity size={24} />} title={uiText('RedisExtras.NoMatchingFields')} />}
               {filteredInfo.map((sec) => (
                 <div key={sec.section} className="overflow-hidden rounded-lg border border-border">
                   <div className="flex items-center gap-1.5 bg-panel px-2.5 py-1.5 text-[12px] font-semibold"><Gauge size={12} className="text-primary" /> {sec.section}</div>
@@ -185,15 +186,15 @@ export function RedisAnalysisModal({ open, connectionId, onClose }: { open: bool
         {!loading && tab === 'slowlog' && (
           <div className="max-h-[440px] overflow-auto rounded-lg border border-border">
             {slowlog === null || slowlog.length === 0 ? (
-              <Empty icon={<Activity size={24} />} title="暂无慢查询日志" desc="Slowlog 只记录超过 slowlog-log-slower-than 阈值的命令。" />
+              <Empty icon={<Activity size={24} />} title={uiText('RedisExtras.NoSlowQueries')} desc={uiText('RedisExtras.OnlyCommandsSlowerThanTheConfigured')} />
             ) : (
               <table className="w-full text-[11.5px]">
                 <thead className="sticky top-0 bg-panel text-muted-foreground">
                   <tr>
-                    <th className="px-2.5 py-1.5 text-left font-medium">时间</th>
-                    <th className="px-2.5 py-1.5 text-right font-medium">耗时</th>
-                    <th className="px-2.5 py-1.5 text-left font-medium">命令</th>
-                    <th className="px-2.5 py-1.5 text-left font-medium">客户端</th>
+                    <th className="px-2.5 py-1.5 text-left font-medium">{uiText('Common.Time')}</th>
+                    <th className="px-2.5 py-1.5 text-right font-medium">{uiText('Common.Duration')}</th>
+                    <th className="px-2.5 py-1.5 text-left font-medium">{uiText('RedisExtras.Command')}</th>
+                    <th className="px-2.5 py-1.5 text-left font-medium">{uiText('RedisExtras.Client')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -215,34 +216,34 @@ export function RedisAnalysisModal({ open, connectionId, onClose }: { open: bool
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-end gap-2">
               <div>
-                <div className="mb-1 text-[11px] text-muted-foreground">Key 匹配模式</div>
+                <div className="mb-1 text-[11px] text-muted-foreground">{uiText('RedisExtras.KeyPattern')}</div>
                 <Input className="h-7 w-[180px] text-[12px]" mono value={bigPattern} onChange={(e) => setBigPattern(e.target.value)} />
               </div>
               <div>
-                <div className="mb-1 text-[11px] text-muted-foreground">采样 Key 数上限</div>
+                <div className="mb-1 text-[11px] text-muted-foreground">{uiText('RedisExtras.SampleLimit')}</div>
                 <Input className="h-7 w-[120px] text-[12px]" value={sampleSize} onChange={(e) => setSampleSize(e.target.value)} />
               </div>
-              <Button variant="primary" size="sm" icon={<Play size={12} />} loading={loading} onClick={() => void analyze()}>开始扫描</Button>
-              <span className="text-[11.5px] text-muted-foreground">通过 SCAN 采样 + MEMORY USAGE / 元素数量估算，不阻塞实例</span>
+              <Button variant="primary" size="sm" icon={<Play size={12} />} loading={loading} onClick={() => void analyze()}>{uiText('RedisExtras.Scan')}</Button>
+              <span className="text-[11.5px] text-muted-foreground">{uiText('RedisExtras.EstimateKeySizesWithScanSamples')}</span>
             </div>
             {bigResult && (
               <>
                 <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-muted-foreground">
-                  <Badge color="blue">已采样 {bigResult.scanned} 个 Key</Badge>
-                  {bigResult.sampled && <Badge color="amber">达到采样上限（结果不代表全部实例）</Badge>}
-                  <span>耗时 {bigResult.durationMs}ms</span>
+                  <Badge color="blue">{uiText('RedisExtras.Sampled')} {bigResult.scanned}  {uiText('RedisExtras.Keys')}</Badge>
+                  {bigResult.sampled && <Badge color="amber">{uiText('RedisExtras.SampleLimitReachedResultsCoverOnly')}</Badge>}
+                  <span>{uiText('Common.Duration')} {bigResult.durationMs}ms</span>
                 </div>
                 <div className="max-h-[380px] overflow-auto rounded-lg border border-border">
                   {bigResult.keys.length === 0 ? (
-                    <Empty icon={<Gauge size={24} />} title="未发现 Key" desc="请检查匹配模式或扩大采样数量" />
+                    <Empty icon={<Gauge size={24} />} title={uiText('RedisExtras.NoKeysFound')} desc={uiText('RedisExtras.CheckThePatternOrIncreaseThe')} />
                   ) : (
                     <table className="w-full text-[11.5px]">
                       <thead className="sticky top-0 bg-panel text-muted-foreground">
                         <tr>
                           <th className="px-2.5 py-1.5 text-left font-medium">Key</th>
-                          <th className="px-2.5 py-1.5 text-left font-medium">类型</th>
-                          <th className="px-2.5 py-1.5 text-right font-medium">内存</th>
-                          <th className="px-2.5 py-1.5 text-right font-medium">元素数</th>
+                          <th className="px-2.5 py-1.5 text-left font-medium">{uiText('Common.Type')}</th>
+                          <th className="px-2.5 py-1.5 text-right font-medium">{uiText('RedisExtras.Memory')}</th>
+                          <th className="px-2.5 py-1.5 text-right font-medium">{uiText('RedisExtras.Items2')}</th>
                           <th className="px-2.5 py-1.5 text-right font-medium">TTL</th>
                         </tr>
                       </thead>
@@ -253,7 +254,7 @@ export function RedisAnalysisModal({ open, connectionId, onClose }: { open: bool
                             <td className="px-2.5 py-1"><Badge color="gray">{k.type}</Badge></td>
                             <td className="px-2.5 py-1 text-right font-mono">{k.sizeBytes > 0 ? fmtBytes(k.sizeBytes) : '—'}</td>
                             <td className="px-2.5 py-1 text-right font-mono">{k.elements ?? '—'}</td>
-                            <td className="px-2.5 py-1 text-right font-mono text-muted-foreground">{k.ttl === -1 ? '永久' : k.ttl}</td>
+                            <td className="px-2.5 py-1 text-right font-mono text-muted-foreground">{k.ttl === -1 ? uiText('Common.Persistent') : k.ttl}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -268,17 +269,17 @@ export function RedisAnalysisModal({ open, connectionId, onClose }: { open: bool
         {!loading && tab === 'cluster' && (
           <>
             {nodes === null ? (
-              <Empty icon={<Activity size={24} />} title="无法获取集群节点" desc="该功能仅支持 Cluster 模式的 Redis 连接" />
+              <Empty icon={<Activity size={24} />} title={uiText('RedisExtras.CannotLoadNodes')} desc={uiText('RedisExtras.OnlyAvailableInRedisClusterMode')} />
             ) : (
               <div className="max-h-[420px] overflow-auto rounded-lg border border-border">
                 <table className="w-full text-[11.5px]">
                   <thead className="sticky top-0 bg-panel text-muted-foreground">
                     <tr>
-                      <th className="px-2.5 py-1.5 text-left font-medium">节点 ID</th>
-                      <th className="px-2.5 py-1.5 text-left font-medium">地址</th>
-                      <th className="px-2.5 py-1.5 text-left font-medium">角色 / 标志</th>
-                      <th className="px-2.5 py-1.5 text-left font-medium">槽位</th>
-                      <th className="px-2.5 py-1.5 text-left font-medium">连接状态</th>
+                      <th className="px-2.5 py-1.5 text-left font-medium">{uiText('RedisExtras.NodeId')}</th>
+                      <th className="px-2.5 py-1.5 text-left font-medium">{uiText('RedisExtras.Address')}</th>
+                      <th className="px-2.5 py-1.5 text-left font-medium">{uiText('RedisExtras.RoleFlags')}</th>
+                      <th className="px-2.5 py-1.5 text-left font-medium">{uiText('RedisExtras.Slots')}</th>
+                      <th className="px-2.5 py-1.5 text-left font-medium">{uiText('RedisExtras.Status')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -306,29 +307,29 @@ export function RedisAnalysisModal({ open, connectionId, onClose }: { open: bool
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-panel p-2.5">
               <div className="flex items-center gap-1.5">
-                <span className="text-[12px] font-medium">订阅频道</span>
-                <Input className="h-7 w-[220px] text-[12px]" mono placeholder="如 news, orders（逗号分隔）" value={channelInput} onChange={(e) => setChannelInput(e.target.value)} disabled={subscribed.length > 0} />
+                <span className="text-[12px] font-medium">{uiText('RedisExtras.SubscribeToChannel')}</span>
+                <Input className="h-7 w-[220px] text-[12px]" mono placeholder={uiText('RedisExtras.EGNewsOrders')} value={channelInput} onChange={(e) => setChannelInput(e.target.value)} disabled={subscribed.length > 0} />
               </div>
               {subscribed.length > 0 ? (
                 <>
-                  <Badge color="green">已订阅：{subscribed.join(', ')}</Badge>
-                  <Button variant="danger" size="sm" icon={<Square size={12} />} onClick={() => void stopSubscribe()}>停止订阅</Button>
+                  <Badge color="green">{uiText('RedisExtras.Subscribed')}{subscribed.join(', ')}</Badge>
+                  <Button variant="danger" size="sm" icon={<Square size={12} />} onClick={() => void stopSubscribe()}>{uiText('RedisExtras.Unsubscribe')}</Button>
                 </>
               ) : (
-                <Button variant="primary" size="sm" icon={<Play size={12} />} onClick={() => void startSubscribe()}>开始订阅</Button>
+                <Button variant="primary" size="sm" icon={<Play size={12} />} onClick={() => void startSubscribe()}>{uiText('RedisExtras.Subscribe')}</Button>
               )}
               <div className="ml-auto flex items-center gap-1.5">
-                <Input className="h-7 w-[120px] text-[12px]" mono placeholder="发布频道" value={pubChannel} onChange={(e) => setPubChannel(e.target.value)} />
-                <Input className="h-7 w-[180px] text-[12px]" placeholder="消息内容" value={pubMessage} onChange={(e) => setPubMessage(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void publish()} />
-                <Button variant="outline" size="sm" icon={<Send size={12} />} onClick={() => void publish()}>发布</Button>
+                <Input className="h-7 w-[120px] text-[12px]" mono placeholder={uiText('RedisExtras.PublishToChannel')} value={pubChannel} onChange={(e) => setPubChannel(e.target.value)} />
+                <Input className="h-7 w-[180px] text-[12px]" placeholder={uiText('RedisExtras.Message')} value={pubMessage} onChange={(e) => setPubMessage(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void publish()} />
+                <Button variant="outline" size="sm" icon={<Send size={12} />} onClick={() => void publish()}>{uiText('RedisExtras.Publish')}</Button>
               </div>
             </div>
             <div className="flex items-center justify-between text-[11.5px] text-muted-foreground">
-              <span>实时消息（{messages.length}）</span>
-              <Button variant="ghost" size="xs" icon={<Trash2 size={11} />} disabled={messages.length === 0} onClick={() => setMessages([])}>清空消息</Button>
+              <span>{uiText('RedisExtras.Messages')}{messages.length}）</span>
+              <Button variant="ghost" size="xs" icon={<Trash2 size={11} />} disabled={messages.length === 0} onClick={() => setMessages([])}>{uiText('RedisExtras.ClearMessages')}</Button>
             </div>
             <div className="max-h-[320px] space-y-1 overflow-auto rounded-lg border border-border p-2">
-              {messages.length === 0 && <div className="py-6 text-center text-[12px] text-muted-foreground">{subscribed.length > 0 ? '等待消息…（可在右侧向已订阅频道发布消息测试）' : '订阅频道后，收到的消息会实时显示在这里'}</div>}
+              {messages.length === 0 && <div className="py-6 text-center text-[12px] text-muted-foreground">{subscribed.length > 0 ? uiText('RedisExtras.WaitingForMessagesPublishToA') : uiText('RedisExtras.SubscribeToSeeIncomingMessages')}</div>}
               {messages.map((m, i) => (
                 <div key={i} className="rounded-md border border-border bg-card px-2.5 py-1.5 text-[11.5px]">
                   <div className="mb-0.5 flex items-center gap-1.5 text-[10.5px] text-muted-foreground">

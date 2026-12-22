@@ -1,3 +1,4 @@
+import { uiText } from './i18n'
 import type { AiContextSection, Connection, DbDialect, DbObjectType, TableStructure, WorkspaceTab } from '@shared/types'
 import { api, errMsg } from './utils'
 import { useApp } from '../store/appStore'
@@ -213,9 +214,9 @@ export async function buildTabContextSections(tab: WorkspaceTab, opts?: { includ
 /** 把标签页当前内容加入 AI 授权上下文（重复点击同一来源会按 key 替换，不会重复堆积） */
 export async function attachTabContext(tab: WorkspaceTab, opts?: { includeSchema?: boolean }): Promise<{ ok: boolean; message: string; count: number }> {
   const sections = await buildTabContextSections(tab, opts)
-  if (sections.length === 0) return { ok: false, message: '当前标签页没有可授权的上下文', count: 0 }
+  if (sections.length === 0) return { ok: false, message: uiText('Feedback.NoContext'), count: 0 }
   useAiStore.getState().upsertContexts(sections)
-  return { ok: true, message: `已加入 ${sections.length} 项上下文`, count: sections.length }
+  return { ok: true, message: uiText('Feedback.AddedContext', sections.length), count: sections.length }
 }
 
 /** 刷新单个已授权上下文分区（基于该标签页当前的快照/元数据） */
@@ -223,7 +224,7 @@ export async function refreshContextSection(section: AiContextSection): Promise<
   if (!section.tabId) return false
   const tab = useApp.getState().tabs.find((t) => t.id === section.tabId)
   if (!tab) {
-    useApp.getState().toast('warning', '来源标签页已关闭，无法刷新该上下文，请手动移除后重新授权')
+    useApp.getState().toast('warning', uiText('Feedback.Closed'))
     return false
   }
   const { snapshots } = useWorkspaceContext.getState()
@@ -232,7 +233,7 @@ export async function refreshContextSection(section: AiContextSection): Promise<
     if (!snapshot || snapshot.kind !== 'sql') return false
     const sel = formatSelectedRowsContext(snapshot, useWorkspaceContext.getState().sqlSelections[tab.id])
     if (!sel) {
-      useApp.getState().toast('info', '当前结果区没有可用选区，无法刷新；可移除该上下文后重新选择')
+      useApp.getState().toast('info', uiText('Feedback.SelectionLost'))
       return false
     }
     useAiStore.getState().upsertContexts([sel])
@@ -241,7 +242,7 @@ export async function refreshContextSection(section: AiContextSection): Promise<
   const sections = await buildTabContextSections(tab)
   const replacement = section.key ? sections.find((s) => s.key === section.key) : undefined
   if (!replacement) {
-    useApp.getState().toast('info', '未能重新生成该上下文（对应内容可能已不存在），请移除后重新授权')
+    useApp.getState().toast('info', uiText('Feedback.ContextUnavailable'))
     return false
   }
   useAiStore.getState().upsertContexts([replacement])
@@ -255,7 +256,7 @@ export async function askAiWithSections(sections: AiContextSection[], prompt: st
   const ai = useAiStore.getState()
   if (sections.length > 0) ai.upsertContexts(sections)
   if (ai.streaming) {
-    app.toast('info', 'AI 正在生成上一条回复，请稍候再试')
+    app.toast('info', uiText('Feedback.Busy'))
     return false
   }
   if (ai.providers.length === 0) await useAiStore.getState().refreshProviders()
@@ -267,12 +268,12 @@ export async function askAiAboutTabContext(tab: WorkspaceTab, prompt: string, op
   try {
     const sections = await buildTabContextSections(tab, opts)
     if (sections.length === 0) {
-      useApp.getState().toast('info', '当前标签页没有可发送的上下文')
+      useApp.getState().toast('info', uiText('Feedback.Empty'))
       return false
     }
     return await askAiWithSections(sections, prompt)
   } catch (e) {
-    useApp.getState().toast('error', '生成上下文失败：' + errMsg(e))
+    useApp.getState().toast('error', uiText('Feedback.ContextFailed') + errMsg(e))
     return false
   }
 }
@@ -281,12 +282,12 @@ export async function askAiAboutTabContext(tab: WorkspaceTab, prompt: string, op
 export async function askAiAboutSelection(tab: WorkspaceTab): Promise<boolean> {
   const snapshot = useWorkspaceContext.getState().snapshots[tab.id]
   if (!snapshot || snapshot.kind !== 'sql') {
-    useApp.getState().toast('info', '当前没有 SQL 结果选区')
+    useApp.getState().toast('info', uiText('Feedback.NoSelection'))
     return false
   }
   const sec = formatSelectedRowsContext(snapshot, useWorkspaceContext.getState().sqlSelections[tab.id])
   if (!sec) {
-    useApp.getState().toast('info', '请先在结果区点击选中单元格，或按住 Ctrl/⌘ 点击选择行')
+    useApp.getState().toast('info', uiText('Feedback.SelectResults'))
     return false
   }
   return askAiWithSections([sec], '请结合当前 SQL 解释我选中的结果内容，说明各字段含义、数据特征或异常点。')
@@ -305,7 +306,7 @@ export async function askAiAboutDbObject(
   name: string
 ): Promise<{ ok: boolean; message?: string }> {
   const p = 'params' in target ? target.params : target
-  if (!p.connectionId) return { ok: false, message: '缺少数据库连接' }
+  if (!p.connectionId) return { ok: false, message: uiText('Feedback.NoConnection') }
   const conn = connById(p.connectionId)
   try {
     const definition = await api.db.objectDefinition(p.connectionId, type, name, p.database, p.schema)
@@ -327,11 +328,11 @@ export async function askAiAboutDbObject(
           ? '请解释这个视图的字段来源、JOIN/过滤与聚合逻辑、适用场景，以及性能和一致性方面的注意事项。'
           : '请解释这个触发器的触发时机、作用表、核心逻辑、副作用（级联写、性能、递归/死锁风险）与注意事项。'
     if (!definition) {
-      return { ok: false, message: `未能读取 ${label}「${name}」的定义（可能权限不足或该数据库不支持）` }
+      return { ok: false, message: uiText('Feedback.DefinitionUnavailable', label, name) }
     }
     await askAiWithSections([section], prompt)
     return { ok: true }
   } catch (e) {
-    return { ok: false, message: '读取对象定义失败：' + errMsg(e) }
+    return { ok: false, message: uiText('Feedback.ObjectFailed') + errMsg(e) }
   }
 }

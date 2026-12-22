@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, FileCode2, Save, RefreshCw } from 'lucide-react'
 import type { WorkspaceTab } from '@shared/types'
@@ -58,21 +59,21 @@ export function FileEditorPane({ connectionId, path, onSaved }: { connectionId?:
       if (connectionId) {
         const res = await api.sftp.writeFile({ connectionId, path: st.path, content: st.content, expectedMtime: st.mtime, force })
         setSt((s) => ({ ...s, original: s.content, mtime: res.mtime ?? s.mtime }))
-        toast('success', '远程文件已保存')
+        toast('success', uiText('FileEditor.RemoteFileSaved'))
       } else {
         await api.sftp.writeLocal(st.path, st.content)
         setSt((s) => ({ ...s, original: s.content }))
-        toast('success', '本地文件已保存')
+        toast('success', uiText('FileEditor.LocalFileSaved'))
       }
       onSaved?.()
     } catch (e) {
       const msg = errMsg(e)
       if (connectionId && /REMOTE_FILE_CHANGED|已被外部修改|external/i.test(msg)) {
         const ok = await confirm({
-          title: '远程文件已被外部修改',
-          message: '该文件在你编辑期间被其他程序修改过。\n强制保存将覆盖外部变更；取消则保留你的草稿在编辑器中。',
+          title: uiText('FileEditor.RemoteFileChanged'),
+          message: uiText('FileEditor.AnotherApplicationChangedThisFileOverwriting'),
           tone: 'danger',
-          confirmLabel: '强制覆盖保存'
+          confirmLabel: uiText('FileEditor.Overwrite')
         })
         if (ok) {
           setSaving(false)
@@ -80,7 +81,7 @@ export function FileEditorPane({ connectionId, path, onSaved }: { connectionId?:
           return
         }
       } else {
-        toast('error', '保存失败：' + msg)
+        toast('error', uiText('Common.SaveFailed') + msg)
       }
     } finally {
       setSaving(false)
@@ -90,8 +91,7 @@ export function FileEditorPane({ connectionId, path, onSaved }: { connectionId?:
   if (st.loading) {
     return (
       <div className="flex h-full items-center justify-center gap-2 text-[12.5px] text-muted-foreground">
-        <Spinner /> 读取文件…
-      </div>
+        <Spinner />  {uiText('FileEditor.ReadingFile')}</div>
     )
   }
   if (st.error) {
@@ -100,8 +100,7 @@ export function FileEditorPane({ connectionId, path, onSaved }: { connectionId?:
         <AlertTriangle size={24} className="text-destructive" />
         <div className="break-all text-[12.5px] text-destructive">{st.error}</div>
         <Button variant="outline" size="sm" icon={<RefreshCw size={13} />} onClick={() => void load()}>
-          重试
-        </Button>
+          {uiText('Common.Retry')}</Button>
       </div>
     )
   }
@@ -109,7 +108,7 @@ export function FileEditorPane({ connectionId, path, onSaved }: { connectionId?:
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-[12.5px] text-muted-foreground">
         <FileCode2 size={26} />
-        <div className="font-medium text-foreground/80">二进制文件，不支持文本编辑</div>
+        <div className="font-medium text-foreground/80">{uiText('FileEditor.BinaryFileTextEditingUnavailable')}</div>
         <div>{fmtBytes(st.size)} · {path}</div>
       </div>
     )
@@ -117,20 +116,18 @@ export function FileEditorPane({ connectionId, path, onSaved }: { connectionId?:
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
+      <div className="work-toolbar flex min-h-11 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
         <FileCode2 size={14} className="text-primary" />
         <span className="min-w-0 truncate font-mono text-[12.5px]" title={st.path}>{st.path}</span>
-        {dirty && <Badge color="amber">未保存</Badge>}
-        {st.truncated && <Badge color="orange">仅加载前 {fmtBytes(st.content.length)}（文件 {fmtBytes(st.size)}，只读预览）</Badge>}
+        {dirty && <Badge color="amber">{uiText('Common.Unsaved')}</Badge>}
+        {st.truncated && <Badge color="orange">{uiText('FileEditor.ShowingFirst')} {fmtBytes(st.content.length)}{uiText('FileEditor.File')} {fmtBytes(st.size)}{uiText('FileEditor.ReadOnly')}</Badge>}
         <span className="ml-auto shrink-0 text-[11.5px] text-muted-foreground">
-          {fmtBytes(st.size)} · 修改于 {fmtTime(st.mtime)}
+          {fmtBytes(st.size)}  {uiText('FileEditor.Modified')} {fmtTime(st.mtime)}
         </span>
-        <Button variant="ghost" size="sm" icon={<RefreshCw size={13} />} onClick={() => void load()} title="重新读取">
-          重载
-        </Button>
-        <Button variant="primary" size="sm" icon={<Save size={13} />} loading={saving} disabled={!dirty || st.truncated} onClick={() => void save()} title="保存">
-          保存
-        </Button>
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={13} />} onClick={() => void load()} title={uiText('FileEditor.ReadAgain')}>
+          {uiText('FileEditor.Reload')}</Button>
+        <Button variant="primary" size="sm" icon={<Save size={13} />} loading={saving} disabled={!dirty || st.truncated} onClick={() => void save()} title={uiText('Common.Save')}>
+          {uiText('Common.Save')}</Button>
       </div>
       <div className="min-h-0 flex-1" style={{ background: theme === 'dark' ? '#161922' : '#ffffff' }}>
         <CodeEditor value={st.content} language={langByPath(st.path)} readOnly={st.truncated} onChange={(v) => setSt((s) => ({ ...s, content: v }))} />

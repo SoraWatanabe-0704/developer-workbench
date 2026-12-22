@@ -26,7 +26,6 @@ import type { DbAdapter, QueryOptions, RawQueryResult } from './types'
 export class MysqlAdapter implements DbAdapter {
   readonly dialect = 'mysql' as const
   private pool: mysql.Pool | null = null
-  private activeConn: mysql.PoolConnection | null = null
 
   constructor(
     readonly connectionId: string,
@@ -39,8 +38,8 @@ export class MysqlAdapter implements DbAdapter {
     return this.pool
   }
 
-  async connect(): Promise<void> {
-    this.pool = mysql.createPool({
+  private connectionOptions(): mysql.ConnectionOptions {
+    return {
       host: this.config.host || '127.0.0.1',
       port: this.config.port || 3306,
       user: this.config.username || 'root',
@@ -48,14 +47,16 @@ export class MysqlAdapter implements DbAdapter {
       database: this.config.database || undefined,
       connectTimeout: this.config.timeoutMs || 10000,
       ssl: this.config.ssl ? { rejectUnauthorized: false } : undefined,
-      waitForConnections: true,
-      connectionLimit: 4,
       multipleStatements: false,
       supportBigNumbers: true,
       bigNumberStrings: true,
       decimalNumbers: false,
       dateStrings: true
-    })
+    }
+  }
+
+  async connect(): Promise<void> {
+    this.pool = mysql.createPool({ ...this.connectionOptions(), waitForConnections: true, connectionLimit: 4 })
     const conn = await this.pool.getConnection()
     conn.release()
   }
@@ -97,11 +98,21 @@ export class MysqlAdapter implements DbAdapter {
       const selectedDb = opts?.database?.trim()
       // 独占连接：便于记录 threadId 以支持取消正在执行的查询
       conn = await pool.getConnection()
-      this.activeConn = conn
+      opts?.control?.check()
       if (selectedDb) {
         // 在同一个连接上先 USE 选中的库，保证后续语句默认落在这个库
         await conn.query(`USE ${quoteIdent('mysql', selectedDb)}`)
       }
+      const threadId = Number(conn.threadId)
+      opts?.control?.attach(async () => {
+        if (!Number.isSafeInteger(threadId) || threadId <= 0) throw new Error('无效的 MySQL 线程标识')
+        const admin = await mysql.createConnection(this.connectionOptions())
+        try {
+          await admin.query({ sql: 'KILL QUERY ' + threadId, timeout: 5000 })
+        } finally {
+          await admin.end()
+        }
+      })
       const [rows, fields] = await conn.query({ sql, timeout, rowsAsArray: false }, params)
       const maxRows = opts?.maxRows ?? 50000
       if (Array.isArray(rows)) {
@@ -136,16 +147,9 @@ export class MysqlAdapter implements DbAdapter {
     } catch (e) {
       return { columns: [], rows: [], rowCount: 0, affectedRows: null, durationMs: performance.now() - start, error: errorToFields(e) }
     } finally {
-      if (this.activeConn === conn) this.activeConn = null
+      await opts?.control?.detach()
       conn?.release()
     }
-  }
-
-  async cancelQuery(): Promise<void> {
-    const conn = this.activeConn as unknown as { threadId?: number } | null
-    const threadId = Number(conn?.threadId ?? 0)
-    if (!threadId) return
-    await this.ensure().query(`KILL QUERY ${threadId}`)
   }
 
   async query(sql: string, opts?: QueryOptions): Promise<RawQueryResult & { error?: ReturnType<typeof errorToFields> }> {

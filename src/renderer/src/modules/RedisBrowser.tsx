@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Activity, Bot, Clock, Database, Eraser, Layers, Pencil, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react'
 import type { RedisKeyDetail, RedisKeyInfo, WorkspaceTab } from '@shared/types'
@@ -19,8 +20,8 @@ const TYPE_COLOR: Record<string, 'blue' | 'green' | 'amber' | 'purple' | 'teal' 
 }
 
 function ttlText(ttl: number): string {
-  if (ttl === -1) return '永久'
-  if (ttl === -2) return '已过期'
+  if (ttl === -1) return uiText('Common.Persistent')
+  if (ttl === -2) return uiText('RedisBrowser.Expired')
   if (ttl < 60) return `${ttl}s`
   if (ttl < 3600) return `${Math.floor(ttl / 60)}m${ttl % 60}s`
   if (ttl < 86400) return `${Math.floor(ttl / 3600)}h${Math.floor((ttl % 3600) / 60)}m`
@@ -169,9 +170,9 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
   }
 
   const deleteKey = async (key: string): Promise<void> => {
-    const ok = await confirm({ title: '删除 Redis Key', message: `确定删除 Key「${key}」吗？此操作不可撤销。`, tone: 'danger', confirmLabel: '删除', requireCheck: '我确认要删除该 Key' })
+    const ok = await confirm({ title: uiText('RedisBrowser.DeleteRedisKey'), message: uiText('RedisBrowser.PermanentlyDeleteKey', key), tone: 'danger', confirmLabel: uiText('Common.Delete'), requireCheck: uiText('RedisBrowser.IConfirmDeletionOfThisKey') })
     if (!ok) return
-    const success = await act(() => api.redis.deleteKey(connectionId, key), '已删除', true)
+    const success = await act(() => api.redis.deleteKey(connectionId, key), uiText('RedisBrowser.Deleted'), true)
     if (success && selKey === key) {
       setSelKey(null)
       setDetail(null)
@@ -181,8 +182,8 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
   const saveTtl = async (): Promise<void> => {
     if (!selKey) return
     const ttl = Number(ttlInput)
-    if (isNaN(ttl)) return toast('warning', 'TTL 必须是数字（秒），-1 表示永久')
-    await act(() => api.redis.setTtl(connectionId, selKey, ttl), ttl > 0 ? `过期时间已设为 ${ttl} 秒` : '已设为永久')
+    if (isNaN(ttl)) return toast('warning', uiText('RedisBrowser.EnterTtlInSecondsOrFor'))
+    await act(() => api.redis.setTtl(connectionId, selKey, ttl), ttl > 0 ? uiText('RedisBrowser.TtlSetToSeconds', ttl) : uiText('RedisBrowser.ExpiryRemoved'))
   }
 
   useEffect(() => {
@@ -199,7 +200,7 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
   const filteredKeys = useMemo(() => keys, [keys])
 
   const doCreateKey = async (): Promise<void> => {
-    if (!newKeyModal?.key.trim()) return toast('warning', '请输入 Key 名称')
+    if (!newKeyModal?.key.trim()) return toast('warning', uiText('RedisBrowser.EnterKeyName'))
     const { key, type, value: v, ttl } = newKeyModal
     const val: unknown = type === 'string' ? v : type === 'hash' ? v.split('\n').filter(Boolean).map((l) => { const [f, ...rest] = l.split('='); return { field: (f ?? '').trim(), value: rest.join('=').trim() } }) : type === 'list' || type === 'set' ? v.split('\n').map((s) => s.trim()).filter(Boolean) : type === 'zset' ? v.split('\n').filter(Boolean).map((l) => { const [m, s] = l.split('|'); return { member: (m ?? '').trim(), score: Number(s) || 0 } }) : []
     setSaving(true)
@@ -207,7 +208,7 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
       await api.redis.createKey(connectionId, key.trim(), type, val)
       const t = Number(ttl)
       if (t > 0) await api.redis.setTtl(connectionId, key.trim(), t)
-      toast('success', 'Key 已创建')
+      toast('success', uiText('RedisBrowser.KeyCreated'))
       setNewKeyModal(null)
       await scanKeys(true)
       selectKey(key.trim())
@@ -219,24 +220,22 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
   }
 
   if (!conn) {
-    return <Empty title="缺少 Redis 连接" desc="请从左侧 Redis 面板重新打开此标签页。" />
+    return <Empty title={uiText('RedisBrowser.NoRedisConnection')} desc={uiText('RedisBrowser.ReopenFromTheRedisSidebar')} />
   }
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
+      <div className="work-toolbar flex min-h-11 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
         <Layers size={14} className="text-red-500" />
         <span className="text-[13px] font-semibold">Redis · {conn.name}</span>
         <Badge color="gray">{conn.config.host}:{conn.config.port}/{conn.config.db ?? 0}</Badge>
         {dbsize !== null && <Badge color="blue">DBSIZE {dbsize.toLocaleString()}</Badge>}
-        <span className="text-[11.5px] text-muted-foreground">已扫描 {scanned} 个 Key（SCAN 分页，不使用 KEYS *）</span>
+        <span className="text-[11.5px] text-muted-foreground">{uiText('RedisBrowser.Scanned')} {scanned}  {uiText('RedisBrowser.KeysScanPagination')}</span>
         <div className="ml-auto flex items-center gap-1.5">
-          <Button variant="outline" size="sm" icon={<Activity size={13} />} onClick={() => setAnalysisOpen(true)} title="Info / Slowlog / BigKey / 集群 / PubSub">
-            运维分析
-          </Button>
+          <Button variant="outline" size="sm" icon={<Activity size={13} />} onClick={() => setAnalysisOpen(true)} title={uiText('RedisBrowser.InfoSlowlogBigKeysClusterPubsub')}>
+            {uiText('RedisBrowser.Diagnostics')}</Button>
           <Button variant="primary" size="sm" icon={<Plus size={13} />} onClick={() => setNewKeyModal({ key: '', type: 'string', value: '', ttl: '-1' })}>
-            新建 Key
-          </Button>
+            {uiText('RedisBrowser.NewKey')}</Button>
         </div>
       </div>
 
@@ -251,11 +250,11 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                   className="field-sm field-mono w-full pl-6 text-[12px]"
                   value={pattern}
                   onChange={(e) => setPattern(e.target.value)}
-                  placeholder="匹配模式，如 user:*"
+                  placeholder={uiText('RedisBrowser.PatternEGUser')}
                   onKeyDown={(e) => e.key === 'Enter' && void scanKeys(true)}
                 />
               </div>
-              <IconButton size="sm" title="扫描 / 刷新" onClick={() => void scanKeys(true)}>
+              <IconButton size="sm" title={uiText('RedisBrowser.ScanRefresh')} onClick={() => void scanKeys(true)}>
                 <RefreshCw size={13} className={cn(listLoading && 'animate-spin-slow')} />
               </IconButton>
             </div>
@@ -266,14 +265,14 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                   onClick={() => setTypeFilter(t)}
                   className={cn('h-5 rounded px-1.5 text-[10.5px] font-medium transition-colors', typeFilter === t ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground')}
                 >
-                  {t || '全部'}
+                  {t || uiText('RedisBrowser.All')}
                 </button>
               ))}
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-1">
             {listErr && <div className="p-2 text-[12px] text-destructive break-all">{listErr}</div>}
-            {!listErr && filteredKeys.length === 0 && !listLoading && <div className="p-4 text-center text-[12px] text-muted-foreground">没有匹配的 Key</div>}
+            {!listErr && filteredKeys.length === 0 && !listLoading && <div className="p-4 text-center text-[12px] text-muted-foreground">{uiText('RedisBrowser.NoMatchingKeys')}</div>}
             {filteredKeys.map((k) => (
               <div
                 key={k.key}
@@ -295,12 +294,12 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                 </button>
               </div>
             ))}
-            {listLoading && <div className="flex items-center justify-center gap-1.5 py-2 text-[11.5px] text-muted-foreground"><Spinner size={11} /> 扫描中…</div>}
+            {listLoading && <div className="flex items-center justify-center gap-1.5 py-2 text-[11.5px] text-muted-foreground"><Spinner size={11} />  {uiText('RedisBrowser.Scanning')}</div>}
           </div>
           {!done && (
             <div className="border-t border-border p-2">
               <Button variant="outline" size="sm" className="w-full" loading={listLoading} onClick={() => void scanKeys(false, cursor)}>
-                加载更多（游标 {cursor.slice(0, 8)}…）
+                {uiText('RedisBrowser.LoadMoreCursor')} {cursor.slice(0, 8)}…）
               </Button>
             </div>
           )}
@@ -309,9 +308,9 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
         {/* 右：Key 详情 */}
         <div className="flex min-w-0 flex-1 flex-col">
           {!selKey ? (
-            <Empty icon={<Database size={28} />} title="选择一个 Key 查看和编辑" desc="支持 String / Hash / List / Set / ZSet / Stream 的值编辑、TTL 设置、重命名与删除。" />
+            <Empty icon={<Database size={28} />} title={uiText('RedisBrowser.SelectAKey')} desc={uiText('RedisBrowser.EditValuesManageExpiryRenameOr')} />
           ) : detailLoading && !detail ? (
-            <div className="flex flex-1 items-center justify-center gap-2 text-[12.5px] text-muted-foreground"><Spinner /> 读取 Key…</div>
+            <div className="flex flex-1 items-center justify-center gap-2 text-[12.5px] text-muted-foreground"><Spinner />  {uiText('RedisBrowser.ReadingKey')}</div>
           ) : detailErr ? (
             <div className="p-4"><div className="rounded-lg border border-destructive/30 bg-destructive/8 p-3 text-[12.5px] text-destructive break-all">{detailErr}</div></div>
           ) : detail && value ? (
@@ -319,32 +318,30 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
               <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-2">
                 <Badge color={TYPE_COLOR[detail.type] ?? 'gray'}>{detail.type}</Badge>
                 <span className="min-w-0 max-w-[380px] truncate font-mono text-[13px] font-semibold" title={detail.key}>{detail.key}</span>
-                {detail.size !== undefined && <span className="text-[11.5px] text-muted-foreground">占用 {fmtBytes(detail.size)}</span>}
-                {detail.truncated && <Badge color="amber">值过大，已截断显示</Badge>}
+                {detail.size !== undefined && <span className="text-[11.5px] text-muted-foreground">{uiText('RedisBrowser.Size')} {fmtBytes(detail.size)}</span>}
+                {detail.truncated && <Badge color="amber">{uiText('RedisBrowser.ValueTruncated')}</Badge>}
                 <div className="ml-auto flex items-center gap-1">
                   <Clock size={12} className="text-muted-foreground" />
                   <span className="text-[11.5px] text-muted-foreground">TTL</span>
-                  <Input mono className="h-6 w-[92px] text-[11.5px]" value={ttlInput} onChange={(e) => setTtlInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void saveTtl()} title="秒；-1 表示永不过期" />
+                  <Input mono className="h-6 w-[92px] text-[11.5px]" value={ttlInput} onChange={(e) => setTtlInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void saveTtl()} title={uiText('RedisBrowser.SecondsForNoExpiry')} />
                   <Button variant="outline" size="xs" icon={<Save size={11} />} onClick={() => void saveTtl()}>
-                    设置
-                  </Button>
-                  <span className="w-[54px] text-[11px] text-muted-foreground">{detail.ttl > 0 ? ttlText(detail.ttl) : detail.ttl === -1 ? '永久' : '—'}</span>
-                  <IconButton size="sm" title="重命名 Key" onClick={() => setRenameModal({ value: detail.key })}>
+                    {uiText('Common.Settings')}</Button>
+                  <span className="w-[54px] text-[11px] text-muted-foreground">{detail.ttl > 0 ? ttlText(detail.ttl) : detail.ttl === -1 ? uiText('Common.Persistent') : '—'}</span>
+                  <IconButton size="sm" title={uiText('RedisBrowser.RenameKey')} onClick={() => setRenameModal({ value: detail.key })}>
                     <Pencil size={13} />
                   </IconButton>
                   <Button
                     variant="outline"
                     size="xs"
                     icon={<Bot size={11} />}
-                    onClick={() => void askAiAboutTabContext(tab, '请解释当前 Redis Key 的结构、数据特征、可能的业务用途，以及 TTL、大 Key 等潜在风险。')}
-                    title="把当前 Key 的类型、TTL 和值作为上下文发给 AI 解释"
+                    onClick={() => void askAiAboutTabContext(tab, uiText('RedisBrowser.ExplainThisRedisKeyItsData'))}
+                    title={uiText('RedisBrowser.ShareKeyTypeTtlAndValue')}
                   >
-                    AI 解释
-                  </Button>
-                  <IconButton size="sm" title="刷新值" onClick={() => void loadDetail(selKey)}>
+                    {uiText('Common.Explain')}</Button>
+                  <IconButton size="sm" title={uiText('RedisBrowser.RefreshValue')} onClick={() => void loadDetail(selKey)}>
                     <RefreshCw size={13} />
                   </IconButton>
-                  <IconButton size="sm" title="删除 Key" onClick={() => void deleteKey(detail.key)}>
+                  <IconButton size="sm" title={uiText('RedisBrowser.DeleteKey')} onClick={() => void deleteKey(detail.key)}>
                     <Trash2 size={13} className="text-destructive" />
                   </IconButton>
                 </div>
@@ -355,19 +352,18 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                   <div className="flex h-full flex-col gap-2">
                     <Textarea className="field-mono min-h-[160px] flex-1 text-[12.5px]" value={strVal} onChange={(e) => setStrVal(e.target.value)} spellCheck={false} />
                     <div className="flex items-center justify-between">
-                      <span className="text-[11.5px] text-muted-foreground">{strVal.length} 字符 · {new Blob([strVal]).size} 字节</span>
+                      <span className="text-[11.5px] text-muted-foreground">{strVal.length}  {uiText('RedisBrowser.Characters')} {new Blob([strVal]).size}  {uiText('RedisBrowser.Bytes')}</span>
                       <Button
                         variant="primary"
                         size="sm"
                         icon={<Save size={13} />}
                         onClick={async () => {
                           const t = Number(ttlInput)
-                          const ok = await act(() => api.redis.setString(connectionId, detail.key, strVal, t > 0 ? t : undefined), '已保存')
+                          const ok = await act(() => api.redis.setString(connectionId, detail.key, strVal, t > 0 ? t : undefined), uiText('RedisBrowser.Saved'))
                           if (ok) void scanKeys(true)
                         }}
                       >
-                        保存值
-                      </Button>
+                        {uiText('RedisBrowser.SaveValue')}</Button>
                     </div>
                   </div>
                 )}
@@ -383,12 +379,11 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                         icon={<Plus size={12} />}
                         disabled={!addField.field}
                         onClick={async () => {
-                          const ok = await act(() => api.redis.hashSet(connectionId, detail.key, addField.field, addField.value), '已写入字段')
+                          const ok = await act(() => api.redis.hashSet(connectionId, detail.key, addField.field, addField.value), uiText('RedisBrowser.FieldSaved'))
                           if (ok) setAddField({ field: '', value: '' })
                         }}
                       >
-                        新增/更新字段
-                      </Button>
+                        {uiText('RedisBrowser.AddOrUpdateField')}</Button>
                     </div>
                     <div className="overflow-hidden rounded-lg border border-border bg-card">
                       <table className="w-full text-[12.5px]">
@@ -400,20 +395,20 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                               <td className="px-2.5 py-1.5 font-mono text-[12px]">
                                 {editIdx === i ? (
                                   <div className="flex gap-1">
-                                    <Input autoFocus mono className="h-6 flex-1 text-[12px]" value={editVal} onChange={(ev) => setEditVal(ev.target.value)} onKeyDown={(ev) => ev.key === 'Enter' && void act(() => api.redis.hashSet(connectionId, detail.key, e.field, editVal), '已更新').then(() => setEditIdx(null))} />
-                                    <Button size="xs" variant="primary" onClick={() => void act(() => api.redis.hashSet(connectionId, detail.key, e.field, editVal), '已更新').then(() => setEditIdx(null))}>保存</Button>
+                                    <Input autoFocus mono className="h-6 flex-1 text-[12px]" value={editVal} onChange={(ev) => setEditVal(ev.target.value)} onKeyDown={(ev) => ev.key === 'Enter' && void act(() => api.redis.hashSet(connectionId, detail.key, e.field, editVal), uiText('RedisBrowser.Updated')).then(() => setEditIdx(null))} />
+                                    <Button size="xs" variant="primary" onClick={() => void act(() => api.redis.hashSet(connectionId, detail.key, e.field, editVal), uiText('RedisBrowser.Updated')).then(() => setEditIdx(null))}>{uiText('Common.Save')}</Button>
                                   </div>
                                 ) : (
-                                  <span className="selectable break-all" onDoubleClick={() => { setEditIdx(i); setEditVal(e.value) }} title="双击编辑">{e.value}</span>
+                                  <span className="selectable break-all" onDoubleClick={() => { setEditIdx(i); setEditVal(e.value) }} title={uiText('RedisBrowser.DoubleClickToEdit')}>{e.value}</span>
                                 )}
                               </td>
                               <td className="px-2 py-1.5 text-right">
-                                <IconButton size="sm" title="编辑" onClick={() => { setEditIdx(i); setEditVal(e.value) }}><Pencil size={12} /></IconButton>
-                                <IconButton size="sm" title="删除字段" onClick={() => void act(() => api.redis.hashDel(connectionId, detail.key, e.field), '已删除字段')}><Trash2 size={12} /></IconButton>
+                                <IconButton size="sm" title={uiText('Common.Edit')} onClick={() => { setEditIdx(i); setEditVal(e.value) }}><Pencil size={12} /></IconButton>
+                                <IconButton size="sm" title={uiText('RedisBrowser.DeleteField')} onClick={() => void act(() => api.redis.hashDel(connectionId, detail.key, e.field), uiText('RedisBrowser.FieldDeleted'))}><Trash2 size={12} /></IconButton>
                               </td>
                             </tr>
                           ))}
-                          {value.entries.length === 0 && <tr><td colSpan={3} className="py-6 text-center text-[12px] text-muted-foreground">空 Hash</td></tr>}
+                          {value.entries.length === 0 && <tr><td colSpan={3} className="py-6 text-center text-[12px] text-muted-foreground">{uiText('RedisBrowser.EmptyHash')}</td></tr>}
                         </tbody>
                       </table>
                     </div>
@@ -423,13 +418,13 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                 {value.kind === 'list' && (
                   <div className="space-y-2">
                     <div className="flex gap-1.5">
-                      <Input mono className="h-7 flex-1 text-[12px]" placeholder="新元素值" value={addItem} onChange={(e) => setAddItem(e.target.value)} />
-                      <Button variant="primary" size="sm" icon={<Plus size={12} />} disabled={!addItem} onClick={() => void act(() => api.redis.listPush(connectionId, detail.key, addItem, 'right'), '已追加到尾部').then((ok) => ok && setAddItem(''))}>RPUSH 尾部</Button>
-                      <Button variant="outline" size="sm" icon={<Plus size={12} />} disabled={!addItem} onClick={() => void act(() => api.redis.listPush(connectionId, detail.key, addItem, 'left'), '已插入头部').then((ok) => ok && setAddItem(''))}>LPUSH 头部</Button>
+                      <Input mono className="h-7 flex-1 text-[12px]" placeholder={uiText('RedisBrowser.NewValue')} value={addItem} onChange={(e) => setAddItem(e.target.value)} />
+                      <Button variant="primary" size="sm" icon={<Plus size={12} />} disabled={!addItem} onClick={() => void act(() => api.redis.listPush(connectionId, detail.key, addItem, 'right'), uiText('RedisBrowser.Appended')).then((ok) => ok && setAddItem(''))}>{uiText('RedisBrowser.RpushTail')}</Button>
+                      <Button variant="outline" size="sm" icon={<Plus size={12} />} disabled={!addItem} onClick={() => void act(() => api.redis.listPush(connectionId, detail.key, addItem, 'left'), uiText('RedisBrowser.Prepended')).then((ok) => ok && setAddItem(''))}>{uiText('RedisBrowser.LpushHead')}</Button>
                     </div>
                     <div className="overflow-hidden rounded-lg border border-border bg-card">
                       <table className="w-full text-[12.5px]">
-                        <thead className="bg-panel text-[11px] text-muted-foreground"><tr><th className="w-[50px] px-2.5 py-1.5 text-left font-medium">索引</th><th className="px-2.5 py-1.5 text-left font-medium">值</th><th className="w-[70px] px-2 py-1.5"></th></tr></thead>
+                        <thead className="bg-panel text-[11px] text-muted-foreground"><tr><th className="w-[50px] px-2.5 py-1.5 text-left font-medium">{uiText('Common.Index')}</th><th className="px-2.5 py-1.5 text-left font-medium">{uiText('Common.Value')}</th><th className="w-[70px] px-2 py-1.5"></th></tr></thead>
                         <tbody>
                           {value.items.map((it, i) => (
                             <tr key={i} className="border-t border-border hover:bg-muted/40">
@@ -437,20 +432,20 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                               <td className="selectable px-2.5 py-1.5 font-mono text-[12px] break-all">
                                 {editIdx === i ? (
                                   <div className="flex gap-1">
-                                    <Input autoFocus mono className="h-6 flex-1 text-[12px]" value={editVal} onChange={(ev) => setEditVal(ev.target.value)} onKeyDown={(ev) => ev.key === 'Enter' && void act(() => api.redis.listSet(connectionId, detail.key, i, editVal), '已更新').then(() => setEditIdx(null))} />
-                                    <Button size="xs" variant="primary" onClick={() => void act(() => api.redis.listSet(connectionId, detail.key, i, editVal), '已更新').then(() => setEditIdx(null))}>保存</Button>
+                                    <Input autoFocus mono className="h-6 flex-1 text-[12px]" value={editVal} onChange={(ev) => setEditVal(ev.target.value)} onKeyDown={(ev) => ev.key === 'Enter' && void act(() => api.redis.listSet(connectionId, detail.key, i, editVal), uiText('RedisBrowser.Updated')).then(() => setEditIdx(null))} />
+                                    <Button size="xs" variant="primary" onClick={() => void act(() => api.redis.listSet(connectionId, detail.key, i, editVal), uiText('RedisBrowser.Updated')).then(() => setEditIdx(null))}>{uiText('Common.Save')}</Button>
                                   </div>
                                 ) : (
-                                  <span onDoubleClick={() => { setEditIdx(i); setEditVal(it) }} title="双击编辑">{it}</span>
+                                  <span onDoubleClick={() => { setEditIdx(i); setEditVal(it) }} title={uiText('RedisBrowser.DoubleClickToEdit')}>{it}</span>
                                 )}
                               </td>
                               <td className="px-2 py-1.5 text-right">
-                                <IconButton size="sm" title="编辑" onClick={() => { setEditIdx(i); setEditVal(it) }}><Pencil size={12} /></IconButton>
-                                <IconButton size="sm" title="删除元素" onClick={() => void act(() => api.redis.listRemove(connectionId, detail.key, i), '已删除元素')}><Trash2 size={12} /></IconButton>
+                                <IconButton size="sm" title={uiText('Common.Edit')} onClick={() => { setEditIdx(i); setEditVal(it) }}><Pencil size={12} /></IconButton>
+                                <IconButton size="sm" title={uiText('RedisBrowser.DeleteItem')} onClick={() => void act(() => api.redis.listRemove(connectionId, detail.key, i), uiText('RedisBrowser.ItemDeleted'))}><Trash2 size={12} /></IconButton>
                               </td>
                             </tr>
                           ))}
-                          {value.items.length === 0 && <tr><td colSpan={3} className="py-6 text-center text-[12px] text-muted-foreground">空 List</td></tr>}
+                          {value.items.length === 0 && <tr><td colSpan={3} className="py-6 text-center text-[12px] text-muted-foreground">{uiText('RedisBrowser.EmptyList')}</td></tr>}
                         </tbody>
                       </table>
                     </div>
@@ -460,17 +455,17 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                 {value.kind === 'set' && (
                   <div className="space-y-2">
                     <div className="flex gap-1.5">
-                      <Input mono className="h-7 flex-1 text-[12px]" placeholder="新成员" value={addItem} onChange={(e) => setAddItem(e.target.value)} />
-                      <Button variant="primary" size="sm" icon={<Plus size={12} />} disabled={!addItem} onClick={() => void act(() => api.redis.setAdd(connectionId, detail.key, addItem), '已添加成员').then((ok) => ok && setAddItem(''))}>SADD 添加</Button>
+                      <Input mono className="h-7 flex-1 text-[12px]" placeholder={uiText('RedisBrowser.NewMember')} value={addItem} onChange={(e) => setAddItem(e.target.value)} />
+                      <Button variant="primary" size="sm" icon={<Plus size={12} />} disabled={!addItem} onClick={() => void act(() => api.redis.setAdd(connectionId, detail.key, addItem), uiText('RedisBrowser.MemberAdded')).then((ok) => ok && setAddItem(''))}>{uiText('RedisBrowser.Sadd')}</Button>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {value.members.map((m) => (
                         <span key={m} className="group inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-card px-2 py-1 font-mono text-[12px]">
                           <span className="truncate">{m}</span>
-                          <button className="text-muted-foreground hover:text-destructive" onClick={() => void act(() => api.redis.setRemove(connectionId, detail.key, m), '已移除成员')}><Trash2 size={11} /></button>
+                          <button className="text-muted-foreground hover:text-destructive" onClick={() => void act(() => api.redis.setRemove(connectionId, detail.key, m), uiText('RedisBrowser.MemberRemoved'))}><Trash2 size={11} /></button>
                         </span>
                       ))}
-                      {value.members.length === 0 && <div className="py-4 text-[12px] text-muted-foreground">空 Set</div>}
+                      {value.members.length === 0 && <div className="py-4 text-[12px] text-muted-foreground">{uiText('RedisBrowser.EmptySet')}</div>}
                     </div>
                   </div>
                 )}
@@ -480,7 +475,7 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                     <div className="flex gap-1.5">
                       <Input mono className="h-7 flex-1 text-[12px]" placeholder="member" value={addItem} onChange={(e) => setAddItem(e.target.value)} />
                       <Input mono className="h-7 w-[110px] text-[12px]" placeholder="score" value={addScore} onChange={(e) => setAddScore(e.target.value)} />
-                      <Button variant="primary" size="sm" icon={<Plus size={12} />} disabled={!addItem} onClick={() => void act(() => api.redis.zsetAdd(connectionId, detail.key, addItem, Number(addScore) || 0), '已写入成员').then((ok) => ok && setAddItem(''))}>ZADD 写入</Button>
+                      <Button variant="primary" size="sm" icon={<Plus size={12} />} disabled={!addItem} onClick={() => void act(() => api.redis.zsetAdd(connectionId, detail.key, addItem, Number(addScore) || 0), uiText('RedisBrowser.MemberSaved')).then((ok) => ok && setAddItem(''))}>{uiText('RedisBrowser.Zadd')}</Button>
                     </div>
                     <div className="overflow-hidden rounded-lg border border-border bg-card">
                       <table className="w-full text-[12.5px]">
@@ -491,11 +486,11 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                               <td className="px-2.5 py-1.5 font-mono text-[12px] text-amber-600">{m.score}</td>
                               <td className="selectable px-2.5 py-1.5 font-mono text-[12px] break-all">{m.member}</td>
                               <td className="px-2 py-1.5 text-right">
-                                <IconButton size="sm" title="删除成员" onClick={() => void act(() => api.redis.zsetRemove(connectionId, detail.key, m.member), '已移除成员')}><Trash2 size={12} /></IconButton>
+                                <IconButton size="sm" title={uiText('RedisBrowser.DeleteMember')} onClick={() => void act(() => api.redis.zsetRemove(connectionId, detail.key, m.member), uiText('RedisBrowser.MemberRemoved'))}><Trash2 size={12} /></IconButton>
                               </td>
                             </tr>
                           ))}
-                          {value.members.length === 0 && <tr><td colSpan={3} className="py-6 text-center text-[12px] text-muted-foreground">空 ZSet</td></tr>}
+                          {value.members.length === 0 && <tr><td colSpan={3} className="py-6 text-center text-[12px] text-muted-foreground">{uiText('RedisBrowser.EmptySortedSet')}</td></tr>}
                         </tbody>
                       </table>
                     </div>
@@ -505,7 +500,7 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                 {value.kind === 'stream' && (
                   <div className="space-y-2">
                     <div className="flex gap-1.5">
-                      <Input mono className="h-7 flex-1 text-[12px]" placeholder="字段，每行一个 key=value，如：event=login" value={addStream} onChange={(e) => setAddStream(e.target.value)} />
+                      <Input mono className="h-7 flex-1 text-[12px]" placeholder={uiText('RedisBrowser.OneKeyValuePairPerLine')} value={addStream} onChange={(e) => setAddStream(e.target.value)} />
                       <Button
                         variant="primary"
                         size="sm"
@@ -517,13 +512,12 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                             const idx = line.indexOf('=')
                             if (idx > 0) fields[line.slice(0, idx).trim()] = line.slice(idx + 1).trim()
                           }
-                          if (Object.keys(fields).length === 0) return toast('warning', '请使用 key=value 格式')
-                          const ok = await act(() => api.redis.streamAdd(connectionId, detail.key, fields), '已追加记录')
+                          if (Object.keys(fields).length === 0) return toast('warning', uiText('RedisBrowser.UseKeyValueFormat'))
+                          const ok = await act(() => api.redis.streamAdd(connectionId, detail.key, fields), uiText('RedisBrowser.EntryAdded'))
                           if (ok) setAddStream('')
                         }}
                       >
-                        XADD 追加
-                      </Button>
+                        {uiText('RedisBrowser.Xadd')}</Button>
                     </div>
                     <div className="space-y-1.5">
                       {value.entries.map((en) => (
@@ -534,15 +528,15 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                               <div key={i} className="font-mono text-[12px] break-all"><span className="text-primary">{k}</span> = {v}</div>
                             ))}
                           </div>
-                          <IconButton size="sm" title="删除该条记录" onClick={() => void act(() => api.redis.streamDel(connectionId, detail.key, en.id), '已删除记录')}><Trash2 size={12} /></IconButton>
+                          <IconButton size="sm" title={uiText('RedisBrowser.DeleteEntry')} onClick={() => void act(() => api.redis.streamDel(connectionId, detail.key, en.id), uiText('RedisBrowser.EntryDeleted'))}><Trash2 size={12} /></IconButton>
                         </div>
                       ))}
-                      {value.entries.length === 0 && <div className="py-4 text-center text-[12px] text-muted-foreground">空 Stream</div>}
+                      {value.entries.length === 0 && <div className="py-4 text-center text-[12px] text-muted-foreground">{uiText('RedisBrowser.EmptyStream')}</div>}
                     </div>
                   </div>
                 )}
 
-                {value.kind === 'none' && <div className="text-[12.5px] text-muted-foreground">该类型暂不支持可视化查看，请使用命令控制台（如 ZRANGE / XRANGE 等）。</div>}
+                {value.kind === 'none' && <div className="text-[12.5px] text-muted-foreground">{uiText('RedisBrowser.UseTheCommandConsoleForThis')}</div>}
               </div>
             </>
           ) : null}
@@ -550,54 +544,53 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
       </div>
 
       <div className="flex h-7 shrink-0 items-center gap-3 border-t border-border bg-panel px-3 text-[11px] text-muted-foreground">
-        <span>列表最多展示 300 条/页，详情值超过上限会截断显示；所有写操作都会记录到操作日志</span>
+        <span>{uiText('RedisBrowser.UpToEntriesPerPageLarge')}</span>
         <button className="ml-auto flex items-center gap-1 hover:text-foreground" onClick={() => void refreshAll(true)}>
-          <RefreshCw size={11} /> 刷新当前
-        </button>
+          <RefreshCw size={11} />  {uiText('RedisBrowser.Refresh')}</button>
       </div>
 
       {/* 新建 Key */}
       <Modal
         open={!!newKeyModal}
         onClose={() => setNewKeyModal(null)}
-        title="新建 Key"
+        title={uiText('RedisBrowser.NewKey')}
         width={480}
         footer={
           <>
-            <Button variant="ghost" size="md" onClick={() => setNewKeyModal(null)}>取消</Button>
-            <Button variant="primary" size="md" loading={saving} onClick={() => void doCreateKey()}>创建</Button>
+            <Button variant="ghost" size="md" onClick={() => setNewKeyModal(null)}>{uiText('Common.Cancel')}</Button>
+            <Button variant="primary" size="md" loading={saving} onClick={() => void doCreateKey()}>{uiText('Common.Create')}</Button>
           </>
         }
       >
         {newKeyModal && (
           <div className="space-y-3">
-            <Field label="Key 名称" required>
-              <Input autoFocus mono value={newKeyModal.key} onChange={(e) => setNewKeyModal({ ...newKeyModal, key: e.target.value })} placeholder="例如：user:1001:session" />
+            <Field label={uiText('Common.Key')} required>
+              <Input autoFocus mono value={newKeyModal.key} onChange={(e) => setNewKeyModal({ ...newKeyModal, key: e.target.value })} placeholder={uiText('RedisBrowser.EGUserSession')} />
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="类型">
+              <Field label={uiText('Common.Type')}>
                 <Select value={newKeyModal.type} onChange={(e) => setNewKeyModal({ ...newKeyModal, type: e.target.value, value: '' })}>
                   {['string', 'hash', 'list', 'set', 'zset', 'stream'].map((t) => (
                     <option key={t} value={t}>{t}</option>
                   ))}
                 </Select>
               </Field>
-              <Field label="TTL（秒，-1 永久）">
+              <Field label={uiText('RedisBrowser.TtlSPersist')}>
                 <Input mono value={newKeyModal.ttl} onChange={(e) => setNewKeyModal({ ...newKeyModal, ttl: e.target.value })} />
               </Field>
             </div>
             <Field
-              label="初始值"
+              label={uiText('RedisBrowser.InitialValue')}
               hint={
                 newKeyModal.type === 'hash'
-                  ? '每行一个 field=value'
+                  ? uiText('RedisBrowser.OneEntryPerLine')
                   : newKeyModal.type === 'list' || newKeyModal.type === 'set'
-                    ? '每行一个元素'
+                    ? uiText('RedisBrowser.OneItemPerLine')
                     : newKeyModal.type === 'zset'
-                      ? '每行一个 member|score'
+                      ? uiText('RedisBrowser.OneMemberAndScorePerLine')
                       : newKeyModal.type === 'stream'
-                        ? 'Stream 创建为空流，之后在详情中追加'
-                        : '字符串内容'
+                        ? uiText('RedisBrowser.AddEntriesAfterCreatingTheEmpty')
+                        : uiText('RedisBrowser.StringValue')
               }
             >
               <Textarea rows={4} className="field-mono text-[12px]" value={newKeyModal.value} disabled={newKeyModal.type === 'stream'} onChange={(e) => setNewKeyModal({ ...newKeyModal, value: e.target.value })} />
@@ -610,11 +603,11 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
       <Modal
         open={!!renameModal}
         onClose={() => setRenameModal(null)}
-        title="重命名 Key"
+        title={uiText('RedisBrowser.RenameKey')}
         width={420}
         footer={
           <>
-            <Button variant="ghost" size="md" onClick={() => setRenameModal(null)}>取消</Button>
+            <Button variant="ghost" size="md" onClick={() => setRenameModal(null)}>{uiText('Common.Cancel')}</Button>
             <Button
               variant="primary"
               size="md"
@@ -622,7 +615,7 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                 const newKey = renameModal?.value.trim()
                 if (!newKey || !selKey) return
                 if (newKey === selKey) return setRenameModal(null)
-                const ok = await act(() => api.redis.renameKey(connectionId, selKey, newKey), '已重命名', true)
+                const ok = await act(() => api.redis.renameKey(connectionId, selKey, newKey), uiText('RedisBrowser.Renamed'), true)
                 if (ok) {
                   setRenameModal(null)
                   setSelKey(newKey)
@@ -630,12 +623,11 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                 }
               }}
             >
-              重命名
-            </Button>
+              {uiText('Common.Rename')}</Button>
           </>
         }
       >
-        <Field label="新 Key 名称" hint="若目标 Key 已存在，RENAME 会覆盖它">
+        <Field label={uiText('RedisBrowser.NewKeyName')} hint={uiText('RedisBrowser.RenameWillOverwriteAnExistingDestination')}>
           <Input autoFocus mono value={renameModal?.value ?? ''} onChange={(e) => setRenameModal({ value: e.target.value })} />
         </Field>
       </Modal>

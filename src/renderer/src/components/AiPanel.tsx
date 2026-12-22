@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Bot, Check, Clock, Eraser, Eye, FileText, Paperclip, Plus, RefreshCw, Send, ShieldCheck, Sparkles, SquareTerminal, Trash2, Upload, Wrench, X } from 'lucide-react'
 import type { AiContextSection, AiUsageStats, CustomSkill, PromptTemplate } from '@shared/types'
@@ -35,8 +36,7 @@ export function SimpleMarkdown({ text }: { text: string }): React.JSX.Element {
         <div className="flex items-center justify-between border-b border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-400">
           <span>{lang || 'code'}</span>
           <button className="hover:text-white" onClick={() => void navigator.clipboard.writeText(code)}>
-            复制
-          </button>
+            {uiText('Common.Copy')}</button>
         </div>
         <pre className="selectable max-h-[320px] overflow-auto p-2.5 font-mono text-[12px] leading-relaxed whitespace-pre">{code}</pre>
       </div>
@@ -47,30 +47,27 @@ export function SimpleMarkdown({ text }: { text: string }): React.JSX.Element {
   return <div className="selectable whitespace-pre-wrap break-words text-[13px] leading-[1.65]">{parts}</div>
 }
 
-const QUICK_PROMPTS = ['解释一下当前界面的用法', '帮我写一条 SQL 查询最近 7 天的数据', '如何优化慢查询？']
-const SSH_QUICK_PROMPTS = ['查看远程当前目录内容', '查看服务器磁盘和内存使用情况', '帮我把授权的文件上传到远程目录并运行']
-const LOCAL_QUICK_PROMPTS = ['查看当前目录内容', '在当前目录创建一个 projects 目录', '查看当前目录占用的磁盘空间']
 
 const TOOL_LABELS: Record<string, string> = {
-  sftp_list: '列出远程目录',
-  sftp_mkdir: '创建远程目录',
-  sftp_upload: '上传本地文件',
-  ssh_exec: '执行 SSH 命令',
-  local_exec: '执行本地命令',
-  list_connections: '列出连接',
-  db_schema: '读取数据库 Schema',
-  db_query: '数据库只读查询',
-  db_execute: '执行写操作 SQL',
-  redis_command: '执行 Redis 命令',
-  es_request: 'Elasticsearch 请求',
-  api_request: '发送 HTTP 请求'
+  get sftp_list() { return uiText('AiPanel.ListRemoteFolder') },
+  get sftp_mkdir() { return uiText('AiPanel.CreateRemoteFolder') },
+  get sftp_upload() { return uiText('AiPanel.UploadFiles') },
+  get ssh_exec() { return uiText('AiPanel.RunSshCommand') },
+  get local_exec() { return uiText('AiPanel.RunLocalCommand') },
+  get list_connections() { return uiText('AiPanel.ListConnections') },
+  get db_schema() { return uiText('AiPanel.ReadSchema') },
+  get db_query() { return uiText('AiPanel.QueryDatabase') },
+  get db_execute() { return uiText('AiPanel.WriteSql') },
+  get redis_command() { return uiText('AiPanel.RunRedisCommand') },
+  get es_request() { return uiText('AiPanel.ElasticsearchRequest') },
+  get api_request() { return uiText('AiPanel.SendHttpRequest') }
 }
 const TOOL_STATUS_LABEL: Record<string, string> = {
-  pending: '等待确认',
-  running: '执行中',
-  done: '已完成',
-  error: '失败',
-  rejected: '已拒绝'
+  get pending() { return uiText('AiPanel.AwaitingApproval') },
+  get running() { return uiText('AiPanel.Running2') },
+  get done() { return uiText('AiPanel.Done') },
+  get error() { return uiText('AiPanel.Failed') },
+  get rejected() { return uiText('AiPanel.Rejected') }
 }
 
 function ToolCallCard({ msgId, tc }: { msgId: string; tc: import('../store/aiStore').AiToolCallView }): React.JSX.Element {
@@ -80,9 +77,9 @@ function ToolCallCard({ msgId, tc }: { msgId: string; tc: import('../store/aiSto
     tc.name === 'local_exec'
       ? String(tc.args.command ?? '')
       : tc.name === 'ssh_exec' || tc.name === 'redis_command'
-      ? String(tc.args.connectionId ? `[连接 ${String(tc.args.connectionId)}] ` : '') + String(tc.args.command ?? '')
+      ? String(tc.args.connectionId ? uiText('AiPanel.Connection2', String(tc.args.connectionId)) : '') + String(tc.args.command ?? '')
       : tc.name === 'db_query' || tc.name === 'db_execute'
-        ? `${tc.args.connectionId ? `[连接 ${String(tc.args.connectionId)}${tc.args.database ? ' / ' + String(tc.args.database) : ''}]\n` : ''}${String(tc.args.sql ?? '')}`
+        ? `${tc.args.connectionId ? uiText('AiPanel.Connection', String(tc.args.connectionId), tc.args.database ? ' / ' + String(tc.args.database) : '') : ''}${String(tc.args.sql ?? '')}`
         : tc.name === 'api_request' || tc.name === 'es_request'
           ? `${String(tc.args.method ?? 'GET')} ${String(tc.args.url ?? tc.args.path ?? '')}`
           : tc.name === 'sftp_upload'
@@ -95,11 +92,10 @@ function ToolCallCard({ msgId, tc }: { msgId: string; tc: import('../store/aiSto
     <div className={cn('rounded-lg border p-2 text-[12px]', tc.status === 'error' ? 'border-destructive/40 bg-destructive/5' : 'border-border bg-card')}>
       <div className="flex items-center gap-1.5">
         <Wrench size={12} className="text-primary" />
-        <span className="font-medium">{TOOL_LABELS[tc.name] ?? (tc.name.startsWith('mcp_') ? `MCP 工具 · ${tc.name.replace(/^mcp_/, '')}` : tc.name)}</span>
+        <span className="font-medium">{TOOL_LABELS[tc.name] ?? (tc.name.startsWith('mcp_') ? uiText('AiPanel.McpTool', tc.name.replace(/^mcp_/, '')) : tc.name)}</span>
         {tc.risk === 'danger' && (
           <span className="inline-flex items-center gap-0.5 rounded bg-destructive/15 px-1.5 py-0.5 text-[10px] text-destructive">
-            <AlertTriangle size={10} /> 高风险
-          </span>
+            <AlertTriangle size={10} />  {uiText('AiPanel.HighRisk')}</span>
         )}
         <span
           className={cn(
@@ -113,28 +109,25 @@ function ToolCallCard({ msgId, tc }: { msgId: string; tc: import('../store/aiSto
       {argSummary && (
         <pre className="selectable mt-1.5 max-h-[120px] overflow-auto whitespace-pre-wrap break-all rounded bg-muted/60 px-2 py-1 font-mono text-[11.5px]">{argSummary}</pre>
       )}
-      {tc.risk === 'confirm' && tc.riskReason && <div className="mt-1 text-[10.5px] text-amber-500">注意：{tc.riskReason}</div>}
-      {tc.risk === 'danger' && <div className="mt-1 text-[10.5px] text-destructive">高风险：{tc.riskReason || '可能影响系统或数据，请谨慎确认'}</div>}
+      {tc.risk === 'confirm' && tc.riskReason && <div className="mt-1 text-[10.5px] text-amber-500">{uiText('AiPanel.Caution')}{tc.riskReason}</div>}
+      {tc.risk === 'danger' && <div className="mt-1 text-[10.5px] text-destructive">{uiText('AiPanel.HighRisk2')}{tc.riskReason || uiText('AiPanel.ThisMayAffectYourSystemOr')}</div>}
       {tc.status === 'pending' && (
         <div className="mt-2 flex items-center gap-1.5">
           <Button size="xs" variant="primary" icon={<Check size={11} />} onClick={() => void approve(msgId, tc.id)}>
-            允许执行
-          </Button>
+            {uiText('AiPanel.Allow')}</Button>
           <Button size="xs" variant="outline" icon={<X size={11} />} onClick={() => reject(msgId, tc.id)}>
-            拒绝
-          </Button>
+            {uiText('AiPanel.Reject')}</Button>
         </div>
       )}
       {tc.status === 'running' && (
         <div className="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
-          <Spinner size={11} /> 正在执行…
-        </div>
+          <Spinner size={11} />  {uiText('AiPanel.Running')}</div>
       )}
-      {tc.status === 'rejected' && <div className="mt-1 text-[11px] text-muted-foreground">已拒绝，未执行。</div>}
-      {tc.error && <div className="mt-1.5 whitespace-pre-wrap text-[11.5px] text-destructive">错误：{tc.error}</div>}
+      {tc.status === 'rejected' && <div className="mt-1 text-[11px] text-muted-foreground">{uiText('AiPanel.RejectedNothingRan')}</div>}
+      {tc.error && <div className="mt-1.5 whitespace-pre-wrap text-[11.5px] text-destructive">{uiText('AiPanel.Error')}{tc.error}</div>}
       {tc.status === 'done' && resultText && (
         <details className="mt-1.5">
-          <summary className="cursor-pointer text-[11px] text-muted-foreground">查看执行结果</summary>
+          <summary className="cursor-pointer text-[11px] text-muted-foreground">{uiText('AiPanel.ViewResult')}</summary>
           <pre className="selectable mt-1 max-h-[200px] overflow-auto whitespace-pre-wrap break-all rounded bg-muted/60 px-2 py-1 font-mono text-[11px]">{resultText}</pre>
         </details>
       )}
@@ -206,8 +199,9 @@ export function AiPanel(): React.JSX.Element {
     activeTab?.type === 'terminal' && activeTab.params.termKind !== 'ssh'
       ? String(activeTab.params.path || activeTab.params.title || activeTab.id)
       : null
+  const agentMode = !!(generalAgent || sshConn || localTermId)
   const localShell = localTermId ? String(activeTab?.params.shell || 'bash') : ''
-  const localTermLabel = localTermId ? `本地终端 · ${localShell}` : ''
+  const localTermLabel = localTermId ? uiText('AiPanel.LocalTerminal', localShell) : ''
 
   useEffect(() => {
     if (sshConnId && sshHostLabel) useAiStore.getState().bindAgent('ssh', sshConnId, sshHostLabel)
@@ -248,9 +242,29 @@ export function AiPanel(): React.JSX.Element {
 
   if (!layout.aiPanelOpen) return <></>
 
+  const QUICK_PROMPTS = [
+    uiText('AiPanel.PromptExplainView'),
+    uiText('AiPanel.PromptRecentSql'),
+    uiText('AiPanel.PromptSlowQuery')
+  ]
+  const SSH_QUICK_PROMPTS = [
+    uiText('AiPanel.PromptRemoteDirectory'),
+    uiText('AiPanel.PromptServerUsage'),
+    uiText('AiPanel.PromptUpload')
+  ]
+  const LOCAL_QUICK_PROMPTS = [
+    uiText('AiPanel.PromptLocalDirectory'),
+    uiText('AiPanel.PromptCreateDirectory'),
+    uiText('AiPanel.PromptDiskUsage')
+  ]
+
   const sendText = async (text?: string): Promise<void> => {
     const t = (text ?? input).trim()
-    if (!t) return
+    if (!t || streaming) return
+    if (!providers.length) {
+      toast('info', uiText('AiPanel.AddAModelInSettingsFirst'))
+      return
+    }
     if (generalAgent) {
       setInput('')
       await sendGeneralAgent(t)
@@ -259,7 +273,7 @@ export function AiPanel(): React.JSX.Element {
     if (sshConn && sshConnId) {
       const status = await api.ssh.status(sshConnId).catch(() => ({ connected: false }))
       if (!status.connected) {
-        toast('info', 'SSH 终端尚未连接，请先在终端里重新连接后再使用 SSH 运维 Agent')
+        toast('info', uiText('AiPanel.ReconnectTheSshTerminalBeforeUsing'))
         return
       }
       setInput('')
@@ -274,17 +288,17 @@ export function AiPanel(): React.JSX.Element {
     setInput('')
     const ok = await send(t, activeSkill ? { systemPrompt: activeSkill.systemPrompt } : undefined)
     if (ok && activeSkill) setActiveSkill(null)
-    if (!ok && !useAiStore.getState().messages.some((m) => m.error?.includes('尚未配置'))) toast('info', '提示')
+    if (!ok && useAiStore.getState().providers.length > 0) toast('info', uiText('AiPanel.Tip'))
   }
 
   const attachLocalFiles = async (): Promise<void> => {
     try {
-      const files = await api.dialog.pickFiles({ title: '授权本地文件给 SSH Agent 上传' })
+      const files = await api.dialog.pickFiles({ title: uiText('AiPanel.AllowTheSshAgentToUpload') })
       if (!files.length) return
       files.forEach((f) => addAgentFile(f))
-      toast('success', `已授权 ${files.length} 个本地文件`)
+      toast('success', uiText('AiPanel.AuthorizedLocalFiles', files.length))
     } catch (e) {
-      toast('error', '选择文件失败：' + errMsg(e))
+      toast('error', uiText('AiPanel.FileSelectionFailed') + errMsg(e))
     }
   }
 
@@ -294,53 +308,53 @@ export function AiPanel(): React.JSX.Element {
   const attachCurrentContext = async (): Promise<void> => {
     try {
       if (!activeTab) {
-        return toast('info', '当前页面没有可授权的上下文（请切换到 SQL / 表数据 / Redis / ES / 终端标签页）')
+        return toast('info', uiText('AiPanel.NoShareableContextHereSwitchTo'))
       }
       const p = activeTab.params
       if (SUPPORTED_CONTEXT_TABS.has(activeTab.type)) {
         const res = await attachTabContext(activeTab)
-        toast(res.ok ? 'success' : 'info', res.ok ? `已将当前标签页内容加入授权上下文（${res.count} 项）` : res.message)
+        toast(res.ok ? 'success' : 'info', res.ok ? uiText('AiPanel.AddedContextItems', res.count) : res.message)
         return
       }
       if (activeTab.type === 'terminal') {
         const termId = p.path || p.title || activeTab.id
         const output = getTerminalOutput(termId).trim()
-        const tail = output ? output.slice(-6000) : '（终端暂无输出）'
+        const tail = output ? output.slice(-6000) : uiText('AiPanel.NoTerminalOutput')
         if (p.connectionId) {
           const conn = connections.find((c) => c.id === p.connectionId)
           useAiStore.getState().upsertContexts([
             {
-              title: `SSH 会话：${conn?.name ?? ''}`,
+              title: uiText('AiPanel.SshSession', conn?.name ?? ''),
               module: 'ssh',
               key: `terminal:${activeTab.id}:primary`,
               tabId: activeTab.id,
-              content: `主机：${conn?.config.host}:${conn?.config.port}，用户：${conn?.config.username}。\n最近终端输出：\n${tail}`
+              content: uiText('AiPanel.HostUserRecentOutput', conn?.config.host, conn?.config.port, conn?.config.username, tail)
             }
           ])
-          toast('success', '已加入 SSH 会话上下文')
+          toast('success', uiText('AiPanel.SshSessionAdded'))
         } else {
           useAiStore.getState().upsertContexts([
             {
-              title: `本地终端：${p.shell ?? 'bash'}`,
+              title: uiText('AiPanel.LocalTerminal2', p.shell ?? 'bash'),
               module: 'terminal',
               key: `terminal:${activeTab.id}:primary`,
               tabId: activeTab.id,
-              content: `本地 Shell：${p.shell ?? 'bash'}（本地机器，非远程主机）。\n最近终端输出：\n${tail}`
+              content: uiText('AiPanel.LocalShellLocalMachineRecentOutput', p.shell ?? 'bash', tail)
             }
           ])
-          toast('success', '已加入本地终端上下文')
+          toast('success', uiText('AiPanel.LocalTerminalAdded'))
         }
         return
       }
-      toast('info', '当前标签页没有可授权的上下文（支持 SQL / 表数据 / Redis / ES / 终端）')
+      toast('info', uiText('AiPanel.SelectASqlTableRedisEs'))
     } catch (e) {
-      toast('error', '获取上下文失败：' + errMsg(e))
+      toast('error', uiText('AiPanel.FailedToGetContext') + errMsg(e))
     }
   }
 
   return (
     <div
-      className="relative flex shrink-0 flex-col border-l border-border bg-card"
+      className="assistant-pane relative flex shrink-0 flex-col border-l border-border bg-card"
       style={{ width: layout.aiPanelWidth }}
       onDragOver={(e) => {
         e.preventDefault()
@@ -365,47 +379,43 @@ export function AiPanel(): React.JSX.Element {
       />
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
         <div className="flex items-center gap-2 text-[13px] font-semibold">
-          <Bot size={15} className="text-primary" /> AI 助手
-        </div>
+          <Bot size={15} className="text-primary" />  {uiText('AiPanel.AiAssistant')}</div>
         <div className="flex items-center gap-1">
-          <IconButton title="会话历史（已保存的对话）" size="sm" onClick={() => { setConvOpen(true); void loadConversations() }}>
+          <IconButton title={uiText('AiPanel.ChatHistory')} size="sm" onClick={() => { setConvOpen(true); void loadConversations() }}>
             <Clock size={14} />
           </IconButton>
-          <IconButton title="新对话" size="sm" onClick={clear}>
+          <IconButton title={uiText('AiPanel.NewChat')} size="sm" onClick={clear}>
             <Eraser size={14} />
           </IconButton>
-          <IconButton title="关闭面板" size="sm" onClick={() => updateLayout({ aiPanelOpen: false })}>
+          <IconButton title={uiText('Common.ClosePanel')} size="sm" onClick={() => updateLayout({ aiPanelOpen: false })}>
             <X size={15} />
           </IconButton>
         </div>
       </div>
 
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-        <Select className="h-7 flex-1 text-[12px]" value={providerId ?? ''} onChange={(e) => setProvider(e.target.value || null)}>
-          {providers.length === 0 && <option value="">未配置模型（前往设置）</option>}
+        <Select disabled={!providers.length} className="h-7 min-w-0 flex-1 text-[12px]" value={providerId ?? ''} onChange={(e) => setProvider(e.target.value || null)}>
+          {providers.length === 0 && <option value="">{uiText('AiPanel.NoModelConfigured')}</option>}
           {providers.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name} · {p.model}
             </option>
           ))}
         </Select>
-        <Button size="xs" variant="outline" icon={<Paperclip size={12} />} onClick={() => void attachCurrentContext()} title="把当前标签页的内容作为授权上下文发给 AI">
-          授权当前上下文
-        </Button>
+        <Button size="xs" variant="outline" icon={<Paperclip size={12} />} onClick={() => void attachCurrentContext()} title={uiText('AiPanel.ShareTheActiveTabWithThe')}>
+          {uiText('AiPanel.ShareContext')}</Button>
       </div>
 
       {sshConn && (
         <div className="flex shrink-0 flex-col gap-1.5 border-b border-border bg-primary/5 px-3 py-2">
           <div className="flex items-center gap-1.5">
             <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-primary">
-              <ShieldCheck size={12} /> SSH 运维 Agent
-            </span>
+              <ShieldCheck size={12} />  {uiText('AiPanel.SshAgent')}</span>
             <span className="truncate text-[11px] text-muted-foreground">
-              已绑定 {sshConn.name}（{sshConn.config.host}:{sshConn.config.port}）
+              {uiText('AiPanel.ConnectedTo')} {sshConn.name}（{sshConn.config.host}:{sshConn.config.port}）
             </span>
             <Button size="xs" variant="outline" icon={<Upload size={11} />} onClick={() => void attachLocalFiles()} className="ml-auto shrink-0">
-              授权本地文件
-            </Button>
+              {uiText('AiPanel.ShareLocalFiles')}</Button>
           </div>
           {agentFiles.length > 0 ? (
             <div className="flex flex-wrap gap-1">
@@ -420,7 +430,7 @@ export function AiPanel(): React.JSX.Element {
               ))}
             </div>
           ) : (
-            <div className="text-[10.5px] leading-relaxed text-muted-foreground">先点「授权本地文件」选择要上传的文件；写操作与命令每次都会弹确认，最多 5 步。</div>
+            <div className="text-[10.5px] leading-relaxed text-muted-foreground">{uiText('AiPanel.SelectLocalFilesBeforeUploadingCommands')}</div>
           )}
         </div>
       )}
@@ -428,9 +438,8 @@ export function AiPanel(): React.JSX.Element {
       {localTermId && (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-border bg-primary/5 px-3 py-2">
           <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-primary">
-            <SquareTerminal size={12} /> 本地终端 Agent
-          </span>
-          <span className="truncate text-[11px] text-muted-foreground">已绑定 {localShell} · 命令执行前需确认，最多 5 步</span>
+            <SquareTerminal size={12} />  {uiText('AiPanel.LocalAgent')}</span>
+          <span className="truncate text-[11px] text-muted-foreground">{uiText('AiPanel.ConnectedTo')} {localShell}  {uiText('AiPanel.CommandsRequireApprovalUpToSteps')}</span>
         </div>
       )}
 
@@ -454,27 +463,26 @@ export function AiPanel(): React.JSX.Element {
                 {sensitiveCount > 0 && (
                   <button
                     className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/15 px-1 text-[10px] text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-400"
-                    title="发送前会自动遮盖这些敏感信息；点击预览原文与遮盖效果"
+                    title={uiText('AiPanel.PreviewMatchingSensitiveDataAndReplacements')}
                     onClick={() => {
                       setPreviewRedacted(true)
                       setRedactionPreview(c)
                     }}
                   >
-                    <ShieldCheck size={10} /> 脱敏 {sensitiveCount} 处
-                  </button>
+                    <ShieldCheck size={10} /> {agentMode ? uiText('AiPanel.SensitiveMatches') : uiText('AiPanel.Redacted')} {sensitiveCount}  {uiText('AiPanel.Matches')}</button>
                 )}
                 {stale && (
                   <>
-                    <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-400">内容已更新</span>
+                    <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-400">{uiText('AiPanel.ContentUpdated')}</span>
                     <button
                       className="shrink-0 text-primary hover:text-primary/80 disabled:opacity-50"
-                      title="用当前页面最新内容刷新该上下文"
+                      title={uiText('AiPanel.RefreshFromTheActiveTab')}
                       disabled={refreshingKey === rk}
                       onClick={async () => {
                         setRefreshingKey(rk)
                         const ok = await refreshContextSection(c).catch(() => false)
                         setRefreshingKey(null)
-                        if (ok) toast('success', '上下文已刷新为最新内容')
+                        if (ok) toast('success', uiText('AiPanel.ContextRefreshed'))
                       }}
                     >
                       <RefreshCw size={11} className={refreshingKey === rk ? 'animate-spin-slow' : ''} />
@@ -488,23 +496,28 @@ export function AiPanel(): React.JSX.Element {
             )
           })}
           <button className="text-[11.5px] text-muted-foreground underline hover:text-foreground" onClick={clearContext}>
-            清空上下文
-          </button>
+            {uiText('AiPanel.ClearContext')}</button>
         </div>
       )}
 
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         {messages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+          <div className="flex min-h-full flex-col items-center justify-center gap-3 text-center">
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <Bot size={22} />
             </div>
-            <div className="text-[13.5px] font-medium">有什么可以帮你？</div>
+            <div className="text-[13.5px] font-medium">{providers.length ? uiText('AiPanel.HowCanIHelp') : uiText('AiPanel.ConnectYourFirstAiModel')}</div>
             <div className="max-w-[280px] text-[12px] leading-relaxed text-muted-foreground">
-              AI 只会看到你在对话中发送的内容，以及你点击「授权当前上下文」后加入的数据。
+              {providers.length ? uiText('AiPanel.TheSelectedModelReceivesMessagesAnd') : uiText('AiPanel.AddAModelToExplainSql')}
             </div>
             <div className="mt-1 flex flex-col gap-1.5">
-              {(sshConn ? SSH_QUICK_PROMPTS : localTermId ? LOCAL_QUICK_PROMPTS : QUICK_PROMPTS).map((q) => (
+              {!providers.length ? (
+                <Button variant="primary" size="md" onClick={() => {
+                  updateLayout({ aiPanelOpen: false })
+                  useApp.getState().setActiveModule('settings')
+                  useApp.getState().setSettingsPath('ai')
+                }}>{uiText('AiPanel.ConfigureAi')}</Button>
+              ) : (sshConn ? SSH_QUICK_PROMPTS : localTermId ? LOCAL_QUICK_PROMPTS : QUICK_PROMPTS).map((q) => (
                 <button key={q} className="rounded-lg border border-border bg-panel px-3 py-1.5 text-left text-[12px] text-foreground/80 hover:border-primary/40 hover:bg-accent" onClick={() => void sendText(q)}>
                   {q}
                 </button>
@@ -525,7 +538,7 @@ export function AiPanel(): React.JSX.Element {
                     </div>
                   ) : (
                     <>
-                      {m.content ? <SimpleMarkdown text={m.content} /> : m.streaming ? <div className="flex items-center gap-2 text-[12px] text-muted-foreground"><Spinner size={12} /> 正在思考…</div> : null}
+                      {m.content ? <SimpleMarkdown text={m.content} /> : m.streaming ? <div className="flex items-center gap-2 text-[12px] text-muted-foreground"><Spinner size={12} />  {uiText('AiPanel.Thinking')}</div> : null}
                       {m.toolCalls && m.toolCalls.length > 0 && (
                         <div className="mt-2 space-y-2">
                           {m.toolCalls.map((tc) => (
@@ -544,25 +557,24 @@ export function AiPanel(): React.JSX.Element {
       </div>
 
       <div className="shrink-0 border-t border-border p-2.5">
-        <div className="rounded-lg border border-input bg-card focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/20">
+        <div className="assistant-composer rounded-lg border border-input bg-card focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/20">
           <div className="flex items-center gap-1 px-2 pt-1.5 text-[11px]">
-            <button className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => { setTplOpen(true); setTplEdit(null); loadTemplates() }} title="Prompt 模板库">模板</button>
-            <button className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => { setSkillsOpen(true); setSkillEdit(null); loadSkills() }} title="自定义技能">技能{activeSkill ? ` · ${activeSkill.name}` : ''}</button>
-            <label className="ml-auto flex cursor-pointer items-center gap-1 text-muted-foreground" title="全局 Agent：可多步调用数据库 / Redis / ES / HTTP / SSH / MCP 工具，每次工具调用都需要你确认">
+            <button className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => { setTplOpen(true); setTplEdit(null); loadTemplates() }} title={uiText('AiPanel.PromptTemplates')}>{uiText('AiPanel.Templates')}</button>
+            <button className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => { setSkillsOpen(true); setSkillEdit(null); loadSkills() }} title={uiText('AiPanel.CustomSkills')}>{uiText('AiPanel.Skills')}{activeSkill ? ` · ${activeSkill.name}` : ''}</button>
+            <label className="ml-auto flex cursor-pointer items-center gap-1 text-muted-foreground" title={uiText('AiPanel.AllowMultipleToolCallsWithApproval')}>
               <input type="checkbox" className="accent-[var(--primary)]" checked={generalAgent} onChange={(e) => setGeneralAgent(e.target.checked)} />
-              Agent 模式
-            </label>
+              {uiText('AiPanel.AgentMode')}</label>
           </div>
           {activeSkill && (
             <div className="mx-2 mt-1 flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-[11px] text-primary">
               <Sparkles size={11} />
-              <span className="min-w-0 flex-1 truncate">已启用技能：{activeSkill.name}（{activeSkill.description || '自定义系统提示词'}）</span>
-              <button onClick={() => setActiveSkill(null)} title="取消技能"><X size={11} /></button>
+              <span className="min-w-0 flex-1 truncate">{uiText('AiPanel.ActiveSkill')}{activeSkill.name}（{activeSkill.description || uiText('AiPanel.CustomSystemPrompt')}）</span>
+              <button onClick={() => setActiveSkill(null)} title={uiText('AiPanel.ClearSkill')}><X size={11} /></button>
             </div>
           )}
           <textarea
             className="block max-h-[160px] min-h-[64px] w-full resize-none bg-transparent px-3 py-2 text-[13px] leading-relaxed outline-none placeholder:text-muted-foreground/60"
-            placeholder={generalAgent ? '向全局 Agent 描述任务…（多步执行，每步工具调用都需确认；Enter 发送）' : sshConn ? '告诉 SSH Agent 要做什么…（Enter 发送，Shift+Enter 换行）' : localTermId ? '告诉本地终端 Agent 要做什么…（Enter 发送，Shift+Enter 换行）' : activeSkill ? (activeSkill.inputHint || `输入内容，技能「${activeSkill.name}」将按自定义提示词处理…`) : '向 AI 提问…（Enter 发送，Shift+Enter 换行）'}
+            placeholder={generalAgent ? uiText('AiPanel.DescribeATaskEachToolCall') : sshConn ? uiText('AiPanel.AskTheSshAgentEnterTo') : localTermId ? uiText('AiPanel.AskTheLocalAgentEnterTo') : activeSkill ? (activeSkill.inputHint || uiText('AiPanel.EnterInputFor', activeSkill.name)) : uiText('AiPanel.AskAiEnterToSendShift')}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -573,16 +585,17 @@ export function AiPanel(): React.JSX.Element {
             }}
           />
           <div className="flex items-center justify-between gap-2 px-2 pb-1.5">
-            <span className="truncate text-[11px] text-muted-foreground" title={usage && usage.budgetTokens > 0 ? `本月预算 ${usage.budgetTokens.toLocaleString()} tokens` : '未设置月度预算'}>
+            <span className="truncate text-[11px] text-muted-foreground" title={usage && usage.budgetTokens > 0 ? uiText('AiPanel.MonthlyBudgetTokens', usage.budgetTokens.toLocaleString()) : uiText('AiPanel.NoMonthlyBudget')}>
               {streaming
-                ? '生成中…'
-                : usage
-                  ? `本月 ${usage.monthTokens.toLocaleString()} tokens${usage.budgetTokens > 0 ? ` / ${usage.budgetTokens.toLocaleString()}` : ''}${usage.monthCostUsd > 0 ? ` · $${usage.monthCostUsd.toFixed(4)}` : ''}${redactionSettings?.enabled ? ' · 已开启脱敏' : ''}`
-                  : 'AI 输出仅供参考，请确认后再执行'}
+                ? uiText('AiPanel.Generating')
+                : agentMode
+                  ? uiText('AiPanel.AgentSendsToolOutputToThe')
+                  : usage
+                  ? uiText('AiPanel.ThisMonthTokens', usage.monthTokens.toLocaleString(), usage.budgetTokens > 0 ? ` / ${usage.budgetTokens.toLocaleString()}` : '', usage.monthCostUsd > 0 ? ` · $${usage.monthCostUsd.toFixed(4)}` : '', redactionSettings?.enabled ? uiText('AiPanel.RedactionEnabled') : '')
+                  : uiText('AiPanel.ReviewAiOutputBeforeRunningIt')}
             </span>
-            <Button variant="primary" size="xs" icon={<Send size={12} />} disabled={!input.trim() || streaming} onClick={() => void sendText()}>
-              发送
-            </Button>
+            <Button variant="primary" size="xs" icon={<Send size={12} />} disabled={!input.trim() || streaming || !providers.length} onClick={() => void sendText()}>
+              {uiText('Common.Send')}</Button>
           </div>
         </div>
       </div>
@@ -593,28 +606,28 @@ export function AiPanel(): React.JSX.Element {
       <Modal
         open={convOpen}
         onClose={() => setConvOpen(false)}
-        title="会话历史"
+        title={uiText('AiPanel.ChatHistory2')}
         width={620}
         footer={
           <div className="flex w-full items-center justify-between">
-            <Button variant="outline" size="md" icon={<Plus size={13} />} onClick={() => { clear(); setConvOpen(false) }}>新对话</Button>
-            <Button variant="ghost" size="md" onClick={() => setConvOpen(false)}>关闭</Button>
+            <Button variant="outline" size="md" icon={<Plus size={13} />} onClick={() => { clear(); setConvOpen(false) }}>{uiText('AiPanel.NewChat')}</Button>
+            <Button variant="ghost" size="md" onClick={() => setConvOpen(false)}>{uiText('Common.Close')}</Button>
           </div>
         }
       >
         {conversations.length === 0 ? (
-          <div className="py-8 text-center text-[12.5px] text-muted-foreground">暂无历史对话。发送第一条消息后会自动保存到这里。</div>
+          <div className="py-8 text-center text-[12.5px] text-muted-foreground">{uiText('AiPanel.YourChatsWillAppearHereAfter')}</div>
         ) : (
           <div className="max-h-[420px] space-y-1.5 overflow-y-auto">
             {conversations.map((c) => (
               <div key={c.id} className={cn('flex items-center gap-2 rounded-lg border px-3 py-2', c.id === conversationId ? 'border-primary/50 bg-primary/5' : 'border-border bg-card')}>
                 <button className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left" onClick={() => { selectConversation(c.id); setConvOpen(false) }}>
-                  <span className="w-full truncate text-[12.5px] font-medium">{c.title || '未命名对话'}</span>
-                  <span className="text-[10.5px] text-muted-foreground">{c.messages.length} 条消息 · 更新于 {new Date(c.updatedAt).toLocaleString()}</span>
+                  <span className="w-full truncate text-[12.5px] font-medium">{c.title || uiText('AiPanel.UntitledChat')}</span>
+                  <span className="text-[10.5px] text-muted-foreground">{c.messages.length}  {uiText('AiPanel.MessagesUpdated')} {new Date(c.updatedAt).toLocaleString()}</span>
                 </button>
                 <IconButton
                   size="sm"
-                  title="删除会话"
+                  title={uiText('AiPanel.DeleteChat')}
                   onClick={(e) => {
                     e.stopPropagation()
                     void deleteConversation(c.id)
@@ -632,12 +645,12 @@ export function AiPanel(): React.JSX.Element {
       <Modal
         open={tplOpen}
         onClose={() => setTplOpen(false)}
-        title="Prompt 模板库"
+        title={uiText('AiPanel.PromptTemplates')}
         width={680}
         footer={
           <>
-            {!tplEdit && <Button variant="outline" size="md" icon={<Plus size={13} />} onClick={() => setTplEdit({ title: '', category: '', content: '' })}>新建模板</Button>}
-            <Button variant="ghost" size="md" onClick={() => setTplOpen(false)}>关闭</Button>
+            {!tplEdit && <Button variant="outline" size="md" icon={<Plus size={13} />} onClick={() => setTplEdit({ title: '', category: '', content: '' })}>{uiText('AiPanel.NewTemplate')}</Button>}
+            <Button variant="ghost" size="md" onClick={() => setTplOpen(false)}>{uiText('Common.Close')}</Button>
           </>
         }
       >
@@ -645,52 +658,51 @@ export function AiPanel(): React.JSX.Element {
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <div className="mb-1 text-[12px] font-medium">模板名称</div>
-                <input className="field-sm w-full" autoFocus value={tplEdit.title} onChange={(e) => setTplEdit({ ...tplEdit, title: e.target.value })} placeholder="如：SQL 性能审查" />
+                <div className="mb-1 text-[12px] font-medium">{uiText('AiPanel.TemplateName')}</div>
+                <input className="field-sm w-full" autoFocus value={tplEdit.title} onChange={(e) => setTplEdit({ ...tplEdit, title: e.target.value })} placeholder={uiText('AiPanel.SqlPerformanceReview')} />
               </div>
               <div>
-                <div className="mb-1 text-[12px] font-medium">分类（可选）</div>
-                <input className="field-sm w-full" value={tplEdit.category} onChange={(e) => setTplEdit({ ...tplEdit, category: e.target.value })} placeholder="如：排错 / 开发 / 运维" />
+                <div className="mb-1 text-[12px] font-medium">{uiText('AiPanel.CategoryOptional')}</div>
+                <input className="field-sm w-full" value={tplEdit.category} onChange={(e) => setTplEdit({ ...tplEdit, category: e.target.value })} placeholder={uiText('AiPanel.EGDebuggingDevelopmentDba')} />
               </div>
             </div>
             <div>
-              <div className="mb-1 text-[12px] font-medium">模板内容</div>
-              <textarea className="field h-[160px] resize-none py-2 text-[12.5px]" value={tplEdit.content} onChange={(e) => setTplEdit({ ...tplEdit, content: e.target.value })} placeholder="提示词内容，可留出需要用户补充的位置" />
+              <div className="mb-1 text-[12px] font-medium">{uiText('AiPanel.TemplateContent')}</div>
+              <textarea className="field h-[160px] resize-none py-2 text-[12.5px]" value={tplEdit.content} onChange={(e) => setTplEdit({ ...tplEdit, content: e.target.value })} placeholder={uiText('AiPanel.EnterAPromptWithPlaceholdersFor')} />
             </div>
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setTplEdit(null)}>返回列表</Button>
+              <Button variant="ghost" size="sm" onClick={() => setTplEdit(null)}>{uiText('AiPanel.Back')}</Button>
               <Button
                 variant="primary"
                 size="sm"
                 onClick={async () => {
-                  if (!tplEdit.title.trim() || !tplEdit.content.trim()) return toast('warning', '请填写模板名称与内容')
+                  if (!tplEdit.title.trim() || !tplEdit.content.trim()) return toast('warning', uiText('AiPanel.EnterANameAndTemplateContent'))
                   try {
                     await api.ai.saveTemplate({ id: tplEdit.id, title: tplEdit.title.trim(), category: tplEdit.category.trim(), content: tplEdit.content.trim() })
                     setTplEdit(null)
                     loadTemplates()
-                    toast('success', '模板已保存')
+                    toast('success', uiText('AiPanel.TemplateSaved'))
                   } catch (e) {
                     toast('error', errMsg(e))
                   }
                 }}
               >
-                保存模板
-              </Button>
+                {uiText('Common.SaveTemplate')}</Button>
             </div>
           </div>
         ) : (
           <div className="max-h-[440px] space-y-1.5 overflow-y-auto">
-            {templates.length === 0 && <div className="py-8 text-center text-[12.5px] text-muted-foreground">暂无模板</div>}
+            {templates.length === 0 && <div className="py-8 text-center text-[12.5px] text-muted-foreground">{uiText('AiPanel.NoTemplates')}</div>}
             {templates.map((tpl) => (
               <div key={tpl.id} className="rounded-lg border border-border bg-card p-2.5">
                 <div className="flex items-center gap-2">
                   <span className="text-[12.5px] font-medium">{tpl.title}</span>
                   {tpl.category && <Badge color="blue">{tpl.category}</Badge>}
-                  {tpl.builtin && <Badge color="gray">内置</Badge>}
+                  {tpl.builtin && <Badge color="gray">{uiText('AiPanel.BuiltIn')}</Badge>}
                   <div className="ml-auto flex items-center gap-1">
-                    <Button variant="primary" size="xs" onClick={() => { setInput((prev) => (prev.trim() ? prev + '\n' : '') + tpl.content); setTplOpen(false); toast('success', `已填入模板「${tpl.title}」`) }}>使用</Button>
-                    <Button variant="ghost" size="xs" onClick={() => setTplEdit({ id: tpl.id, title: tpl.title, category: tpl.category, content: tpl.content })}>编辑</Button>
-                    <IconButton size="sm" title="删除模板" onClick={async () => { await api.ai.deleteTemplate(tpl.id).catch(() => undefined); loadTemplates() }}><Trash2 size={12} className="text-destructive" /></IconButton>
+                    <Button variant="primary" size="xs" onClick={() => { setInput((prev) => (prev.trim() ? prev + '\n' : '') + tpl.content); setTplOpen(false); toast('success', uiText('AiPanel.Applied', tpl.title)) }}>{uiText('AiPanel.Use')}</Button>
+                    <Button variant="ghost" size="xs" onClick={() => setTplEdit({ id: tpl.id, title: tpl.title, category: tpl.category, content: tpl.content })}>{uiText('Common.Edit')}</Button>
+                    <IconButton size="sm" title={uiText('Common.DeleteTemplate')} onClick={async () => { await api.ai.deleteTemplate(tpl.id).catch(() => undefined); loadTemplates() }}><Trash2 size={12} className="text-destructive" /></IconButton>
                   </div>
                 </div>
                 <div className="mt-1 line-clamp-2 whitespace-pre-wrap text-[11.5px] text-muted-foreground">{tpl.content}</div>
@@ -704,12 +716,12 @@ export function AiPanel(): React.JSX.Element {
       <Modal
         open={skillsOpen}
         onClose={() => setSkillsOpen(false)}
-        title="自定义 AI 技能"
+        title={uiText('AiPanel.CustomAiSkills')}
         width={680}
         footer={
           <>
-            {!skillEdit && <Button variant="outline" size="md" icon={<Plus size={13} />} onClick={() => setSkillEdit({ name: '', description: '', inputHint: '', systemPrompt: '' })}>新建技能</Button>}
-            <Button variant="ghost" size="md" onClick={() => setSkillsOpen(false)}>关闭</Button>
+            {!skillEdit && <Button variant="outline" size="md" icon={<Plus size={13} />} onClick={() => setSkillEdit({ name: '', description: '', inputHint: '', systemPrompt: '' })}>{uiText('AiPanel.NewSkill')}</Button>}
+            <Button variant="ghost" size="md" onClick={() => setSkillsOpen(false)}>{uiText('Common.Close')}</Button>
           </>
         }
       >
@@ -717,54 +729,53 @@ export function AiPanel(): React.JSX.Element {
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <div className="mb-1 text-[12px] font-medium">技能名称</div>
-                <input className="field-sm w-full" autoFocus value={skillEdit.name} onChange={(e) => setSkillEdit({ ...skillEdit, name: e.target.value })} placeholder="如：DBA 助手" />
+                <div className="mb-1 text-[12px] font-medium">{uiText('AiPanel.SkillName')}</div>
+                <input className="field-sm w-full" autoFocus value={skillEdit.name} onChange={(e) => setSkillEdit({ ...skillEdit, name: e.target.value })} placeholder={uiText('AiPanel.DbaAssistant')} />
               </div>
               <div>
-                <div className="mb-1 text-[12px] font-medium">简介</div>
-                <input className="field-sm w-full" value={skillEdit.description} onChange={(e) => setSkillEdit({ ...skillEdit, description: e.target.value })} placeholder="一句话说明适用场景" />
+                <div className="mb-1 text-[12px] font-medium">{uiText('AiPanel.Description')}</div>
+                <input className="field-sm w-full" value={skillEdit.description} onChange={(e) => setSkillEdit({ ...skillEdit, description: e.target.value })} placeholder={uiText('AiPanel.WhenToUseThisSkill')} />
               </div>
             </div>
             <div>
-              <div className="mb-1 text-[12px] font-medium">输入框提示（可选）</div>
-              <input className="field-sm w-full" value={skillEdit.inputHint} onChange={(e) => setSkillEdit({ ...skillEdit, inputHint: e.target.value })} placeholder="启用该技能后输入框的 placeholder" />
+              <div className="mb-1 text-[12px] font-medium">{uiText('AiPanel.InputHintOptional')}</div>
+              <input className="field-sm w-full" value={skillEdit.inputHint} onChange={(e) => setSkillEdit({ ...skillEdit, inputHint: e.target.value })} placeholder={uiText('AiPanel.InputHintWhenThisSkillIs')} />
             </div>
             <div>
-              <div className="mb-1 text-[12px] font-medium">系统提示词（System Prompt）</div>
-              <textarea className="field h-[150px] resize-none py-2 font-mono text-[12px]" value={skillEdit.systemPrompt} onChange={(e) => setSkillEdit({ ...skillEdit, systemPrompt: e.target.value })} placeholder="例如：你是一位资深 DBA，请用简洁的中文回答，优先给出可执行的命令与风险提示…" />
+              <div className="mb-1 text-[12px] font-medium">{uiText('AiPanel.SystemPrompt')}</div>
+              <textarea className="field h-[150px] resize-none py-2 font-mono text-[12px]" value={skillEdit.systemPrompt} onChange={(e) => setSkillEdit({ ...skillEdit, systemPrompt: e.target.value })} placeholder={uiText('AiPanel.YouAreASeniorDbaGive')} />
             </div>
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setSkillEdit(null)}>返回列表</Button>
+              <Button variant="ghost" size="sm" onClick={() => setSkillEdit(null)}>{uiText('AiPanel.Back')}</Button>
               <Button
                 variant="primary"
                 size="sm"
                 onClick={async () => {
-                  if (!skillEdit.name.trim() || !skillEdit.systemPrompt.trim()) return toast('warning', '请填写技能名称与系统提示词')
+                  if (!skillEdit.name.trim() || !skillEdit.systemPrompt.trim()) return toast('warning', uiText('AiPanel.EnterANameAndSystemPrompt'))
                   try {
                     await api.ai.saveCustomSkill({ id: skillEdit.id, name: skillEdit.name.trim(), description: skillEdit.description.trim(), inputHint: skillEdit.inputHint.trim(), systemPrompt: skillEdit.systemPrompt.trim() })
                     setSkillEdit(null)
                     loadSkills()
-                    toast('success', '技能已保存')
+                    toast('success', uiText('AiPanel.SkillSaved'))
                   } catch (e) {
                     toast('error', errMsg(e))
                   }
                 }}
               >
-                保存技能
-              </Button>
+                {uiText('AiPanel.SaveSkill')}</Button>
             </div>
           </div>
         ) : (
           <div className="max-h-[440px] space-y-1.5 overflow-y-auto">
-            {customSkills.length === 0 && <div className="py-8 text-center text-[12.5px] text-muted-foreground">还没有自定义技能。创建一个专属 System Prompt 的技能，启用后对话会按该设定回答。</div>}
+            {customSkills.length === 0 && <div className="py-8 text-center text-[12.5px] text-muted-foreground">{uiText('AiPanel.CreateASkillToReuseA')}</div>}
             {customSkills.map((sk) => (
               <div key={sk.id} className="rounded-lg border border-border bg-card p-2.5">
                 <div className="flex items-center gap-2">
                   <span className="text-[12.5px] font-medium">{sk.name}</span>
                   <div className="ml-auto flex items-center gap-1">
-                    <Button variant="primary" size="xs" onClick={() => { setActiveSkill(sk); setSkillsOpen(false); toast('success', `已启用技能「${sk.name}」，发送消息时生效`) }}>使用</Button>
-                    <Button variant="ghost" size="xs" onClick={() => setSkillEdit({ id: sk.id, name: sk.name, description: sk.description, inputHint: sk.inputHint, systemPrompt: sk.systemPrompt })}>编辑</Button>
-                    <IconButton size="sm" title="删除技能" onClick={async () => { await api.ai.deleteCustomSkill(sk.id).catch(() => undefined); if (activeSkill?.id === sk.id) setActiveSkill(null); loadSkills() }}><Trash2 size={12} className="text-destructive" /></IconButton>
+                    <Button variant="primary" size="xs" onClick={() => { setActiveSkill(sk); setSkillsOpen(false); toast('success', uiText('AiPanel.SkillWillApplyToYourNext', sk.name)) }}>{uiText('AiPanel.Use')}</Button>
+                    <Button variant="ghost" size="xs" onClick={() => setSkillEdit({ id: sk.id, name: sk.name, description: sk.description, inputHint: sk.inputHint, systemPrompt: sk.systemPrompt })}>{uiText('Common.Edit')}</Button>
+                    <IconButton size="sm" title={uiText('AiPanel.DeleteSkill')} onClick={async () => { await api.ai.deleteCustomSkill(sk.id).catch(() => undefined); if (activeSkill?.id === sk.id) setActiveSkill(null); loadSkills() }}><Trash2 size={12} className="text-destructive" /></IconButton>
                   </div>
                 </div>
                 {sk.description && <div className="mt-1 text-[11.5px] text-muted-foreground">{sk.description}</div>}
@@ -778,12 +789,11 @@ export function AiPanel(): React.JSX.Element {
       <Modal
         open={!!redactionPreview}
         onClose={() => setRedactionPreview(null)}
-        title="发送前脱敏预览"
+        title={uiText('AiPanel.RedactionPreview')}
         width={680}
         footer={
           <Button variant="primary" size="md" onClick={() => setRedactionPreview(null)}>
-            知道了
-          </Button>
+            {uiText('AiPanel.GotIt')}</Button>
         }
       >
         {redactionPreview && redactionSettings && (
@@ -792,11 +802,10 @@ export function AiPanel(): React.JSX.Element {
               <div className="min-w-0">
                 <div className="truncate text-[12.5px] font-medium">{redactionPreview.title}</div>
                 <div className="mt-0.5 text-[11.5px] text-muted-foreground">
-                  发送前将自动遮盖 {findSensitive(redactionPreview.content, redactionSettings.rules ?? []).length} 处敏感信息（可在「设置 → AI 模型」中调整规则）
-                </div>
+                  {uiText('AiPanel.MatchesToRedact')} {findSensitive(redactionPreview.content, redactionSettings.rules ?? []).length}  {uiText('AiPanel.MatchesEditRulesUnderAiModels')}</div>
               </div>
               <label className="flex shrink-0 items-center gap-1.5 text-[12px] text-muted-foreground">
-                {previewRedacted ? '显示脱敏后' : '显示原文'}
+                {previewRedacted ? uiText('AiPanel.ShowRedacted') : uiText('AiPanel.ShowOriginal')}
                 <Toggle checked={previewRedacted} onChange={setPreviewRedacted} />
               </label>
             </div>

@@ -1,3 +1,4 @@
+import { uiText } from './i18n'
 import { api, errMsg } from './utils'
 import { useApp } from '../store/appStore'
 
@@ -25,18 +26,20 @@ export async function executeSqlWithConfirm(
       const confs = res.confirmations ?? []
       const double = confs.some((c) => c.doubleConfirm)
       const ok = await app.confirm({
-        title: '确认执行 SQL',
-        message: `即将在${env?.isProduction ? '生产环境 ' : ''}${env?.name ?? ''}执行 ${confs.length} 条需要确认的语句：`,
-        details: confs.map((c) => `[${c.kind}${c.risk === 'danger' ? ' · 高危' : ''}] ${c.statement.slice(0, 200)}${c.reason ? `（${c.reason}）` : ''}`),
+        title: uiText('Feedback.ConfirmSql'),
+        message: env?.isProduction
+          ? uiText('Feedback.ProdConfirm', env.name, confs.length)
+          : uiText('Feedback.SqlConfirm', env?.name ?? req.connectionId, confs.length),
+        details: confs.map((c) => `[${c.kind}${c.risk === 'danger' ? uiText('Feedback.Danger') : ''}] ${c.statement.slice(0, 200)}${c.reason ? `（${c.reason}）` : ''}`),
         tone: double ? 'danger' : 'primary',
-        confirmLabel: '确认执行',
-        requireCheck: double ? '我已知晓风险并确认执行高危语句' : undefined
+        confirmLabel: uiText('Feedback.ConfirmRun'),
+        requireCheck: double ? uiText('Feedback.ConfirmRisk') : undefined
       })
-      if (!ok) return { ok: false, executed: 0, errors: ['已取消执行'] }
+      if (!ok) return { ok: false, executed: 0, errors: [uiText('Feedback.Canceled')] }
       res = await api.db.execute({ ...req, confirmed: true })
     }
-    if (res.status === 'blocked') return { ok: false, executed: 0, errors: [res.error || '操作被策略禁止'] }
-    if (res.status === 'error') return { ok: false, executed: 0, errors: [res.error || '执行失败'] }
+    if (res.status === 'blocked') return { ok: false, executed: 0, errors: [res.error || uiText('Feedback.Blocked')] }
+    if (res.status === 'error') return { ok: false, executed: 0, errors: [res.error || uiText('Feedback.ExecutionFailed')] }
     const errors = (res.results ?? []).filter((r) => r.error).map((r) => r.error!.message)
     return { ok: errors.length === 0, executed: (res.results ?? []).length, errors }
   } catch (e) {

@@ -27,7 +27,11 @@ export function findSensitive(text: string, rules: RedactionRule[]): SensitiveMa
     if (!re) continue
     let m: RegExpExecArray | null
     let guard = 0
-    while ((m = re.exec(text)) !== null && guard++ < 50000) {
+    while ((m = re.exec(text)) !== null) {
+      if (++guard > 50000) {
+        // Never send an unscanned suffix when a rule exceeds the match budget.
+        return [{ ruleId: rule.id, ruleName: rule.name, start: 0, end: text.length, text, replacement: '[已遮盖]' }]
+      }
       if (m[0].length === 0) {
         re.lastIndex++
         continue
@@ -49,6 +53,12 @@ export function findSensitive(text: string, rules: RedactionRule[]): SensitiveMa
   for (const m of all) {
     if (m.start >= lastEnd) {
       chosen.push(m)
+      lastEnd = m.end
+    } else if (m.end > lastEnd) {
+      // Overlapping rules can cover different parts of the same credential.
+      const previous = chosen[chosen.length - 1]
+      previous.end = m.end
+      previous.text = text.slice(previous.start, m.end)
       lastEnd = m.end
     }
   }

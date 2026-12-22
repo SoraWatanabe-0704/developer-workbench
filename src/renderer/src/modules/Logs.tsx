@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Download, FileClock, Filter, RefreshCw, Trash2 } from 'lucide-react'
 import type { OperationLogEntry } from '@shared/types'
@@ -8,28 +9,28 @@ import { Badge, Button, Empty, Select, Spinner } from '../components/ui'
 const PAGE_SIZE = 100
 
 const RESULT_META: Record<OperationLogEntry['result'], { label: string; color: 'green' | 'red' | 'amber' | 'blue' }> = {
-  success: { label: '成功', color: 'green' },
-  failure: { label: '失败', color: 'red' },
-  cancelled: { label: '已取消', color: 'amber' },
-  pending: { label: '待确认', color: 'blue' }
+  success: { get label() { return uiText('Common.Success') }, color: 'green' },
+  failure: { get label() { return uiText('Common.Failed') }, color: 'red' },
+  cancelled: { get label() { return uiText('Common.Canceled') }, color: 'amber' },
+  pending: { get label() { return uiText('Logs.Pending') }, color: 'blue' }
 }
 
 const MODULE_LABEL: Record<string, string> = {
   sql: 'SQL',
-  database: '数据库',
-  connections: '连接',
+  get database() { return uiText('Logs.Databases') },
+  get connections() { return uiText('Common.Connections') },
   ssh: 'SSH',
-  terminal: '终端',
+  get terminal() { return uiText('Logs.Terminal') },
   sftp: 'SFTP',
   redis: 'Redis',
   es: 'Elasticsearch',
   elasticsearch: 'Elasticsearch',
   api: 'API Client',
-  ai: 'AI 助手',
-  settings: '设置',
-  backup: '备份恢复',
-  environment: '环境',
-  environments: '环境'
+  get ai() { return uiText('Logs.AiAssistant') },
+  get settings() { return uiText('Logs.Settings') },
+  get backup() { return uiText('Logs.BackupAndRestore') },
+  get environment() { return uiText('Common.Environments') },
+  get environments() { return uiText('Common.Environments') }
 }
 
 function moduleLabel(m: string): string {
@@ -99,7 +100,7 @@ export function Logs(): React.JSX.Element {
       setTotal(cnt)
       setHasMore(list.length === PAGE_SIZE)
     } catch (e) {
-      toast('error', '加载日志失败：' + errMsg(e))
+      toast('error', uiText('Logs.CannotLoadLogs') + errMsg(e))
     } finally {
       setLoading(false)
     }
@@ -153,9 +154,9 @@ export function Logs(): React.JSX.Element {
       const p = await api.dialog.pickSavePath(`workbench-logs.${format}`, [{ name: format.toUpperCase(), extensions: [format] }])
       if (!p) return
       await api.file.writeText(p, text)
-      toast('success', `已导出到 ${p}`)
+      toast('success', uiText('Common.ExportedTo', p))
     } catch (e) {
-      toast('error', '导出失败：' + errMsg(e))
+      toast('error', uiText('Common.ExportFailed') + errMsg(e))
     }
   }
 
@@ -195,12 +196,12 @@ export function Logs(): React.JSX.Element {
       <div className="flex shrink-0 flex-col border-b border-border bg-panel">
         <div className="flex h-10 items-center gap-2 px-4">
           <FileClock size={16} className="shrink-0 text-primary" />
-          <span className="shrink-0 whitespace-nowrap text-[14px] font-semibold">操作日志</span>
-          <Badge color="gray" className="shrink-0 whitespace-nowrap">共 {total} 条</Badge>
+          <span className="shrink-0 whitespace-nowrap text-[14px] font-semibold">{uiText('Common.ActivityLog')}</span>
+          <Badge color="gray" className="shrink-0 whitespace-nowrap">{uiText('Common.Total')} {total}  {uiText('Common.Entries')}</Badge>
           <div className="ml-auto flex shrink-0 items-center gap-1">
-            <Button variant="ghost" size="sm" icon={<RefreshCw size={13} />} loading={loading} onClick={() => void reload()}>刷新</Button>
-            <Button variant="ghost" size="sm" icon={<Download size={13} />} onClick={() => void exportLogs('csv')}>导出 CSV</Button>
-            <Button variant="ghost" size="sm" icon={<Download size={13} />} onClick={() => void exportLogs('json')}>导出 JSON</Button>
+            <Button variant="ghost" size="sm" icon={<RefreshCw size={13} />} loading={loading} onClick={() => void reload()}>{uiText('Common.Refresh')}</Button>
+            <Button variant="ghost" size="sm" icon={<Download size={13} />} onClick={() => void exportLogs('csv')}>{uiText('Common.ExportCsv')}</Button>
+            <Button variant="ghost" size="sm" icon={<Download size={13} />} onClick={() => void exportLogs('json')}>{uiText('Common.ExportJson')}</Button>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-border/60 px-4 py-1.5">
@@ -215,7 +216,7 @@ export function Logs(): React.JSX.Element {
                 useApp.getState().setLogsPath(v)
               }}
             >
-              <option value="">全部模块</option>
+              <option value="">{uiText('Logs.AllModules')}</option>
               {modules.map((m) => (
                 <option key={m} value={m}>{moduleLabel(m)}</option>
               ))}
@@ -223,7 +224,7 @@ export function Logs(): React.JSX.Element {
           </div>
           <div className="w-[120px] shrink-0">
             <Select className="h-7 w-full text-[12px]" value={resultFilter} onChange={(e) => setResultFilter(e.target.value)}>
-              <option value="">全部结果</option>
+              <option value="">{uiText('Logs.AllResults')}</option>
               {Object.entries(RESULT_META).map(([k, v]) => (
                 <option key={k} value={k}>{v.label}</option>
               ))}
@@ -231,50 +232,48 @@ export function Logs(): React.JSX.Element {
           </div>
           <div className="w-[120px] shrink-0">
             <Select className="h-7 w-full text-[12px]" value={range} onChange={(e) => setRange(e.target.value)}>
-              <option value="all">全部时间</option>
-              <option value="today">今天</option>
-              <option value="7d">最近 7 天</option>
-              <option value="30d">最近 30 天</option>
+              <option value="all">{uiText('Logs.AllTime')}</option>
+              <option value="today">{uiText('Logs.Today')}</option>
+              <option value="7d">{uiText('Logs.LastDays')}</option>
+              <option value="30d">{uiText('Logs.LastDays2')}</option>
             </Select>
           </div>
           <div className="mx-0.5 h-5 w-px shrink-0 bg-border" />
           <label className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] text-muted-foreground">
-            <input type="checkbox" className="accent-[var(--primary)]" checked={aiOnly} onChange={(e) => setAiOnly(e.target.checked)} /> 仅 AI 生成
-          </label>
-          <label className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] text-muted-foreground" title="开启后新产生的操作日志会实时出现在列表顶部">
-            <input type="checkbox" className="accent-[var(--primary)]" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} /> 实时追加
-          </label>
+            <input type="checkbox" className="accent-[var(--primary)]" checked={aiOnly} onChange={(e) => setAiOnly(e.target.checked)} />  {uiText('Logs.AiOnly')}</label>
+          <label className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] text-muted-foreground" title={uiText('Logs.ShowNewActivityAtTheTop')}>
+            <input type="checkbox" className="accent-[var(--primary)]" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} />  {uiText('Logs.LiveUpdates')}</label>
         </div>
       </div>
 
       {/* 统计条 */}
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-panel/50 px-4 py-2 text-[12px]">
-        <span className="flex shrink-0 items-center gap-1 whitespace-nowrap text-muted-foreground"><Filter size={12} /> 当前已加载 {entries.length} 条</span>
-        <span className="shrink-0 whitespace-nowrap text-emerald-600">成功 {stat.success}</span>
-        <span className="shrink-0 whitespace-nowrap text-destructive">失败 {stat.failure}</span>
-        <span className="shrink-0 whitespace-nowrap text-amber-600">已取消 {stat.cancelled}</span>
-        <span className="shrink-0 whitespace-nowrap text-primary">AI 生成 {stat.ai}</span>
-        <span className="shrink-0 whitespace-nowrap text-violet-600">人工确认 {stat.confirmed}</span>
-        <span className="ml-auto hidden min-w-0 truncate whitespace-nowrap text-muted-foreground lg:inline" title="所有 AI 生成及高危操作都会带 AI / 确认 标记；日志保存在本机，导出前请确认不含敏感信息">所有 AI 生成及高危操作都会带 AI / 确认 标记；日志保存在本机，导出前请确认不含敏感信息</span>
+        <span className="flex shrink-0 items-center gap-1 whitespace-nowrap text-muted-foreground"><Filter size={12} />  {uiText('Logs.Loaded')} {entries.length}  {uiText('Common.Entries')}</span>
+        <span className="shrink-0 whitespace-nowrap text-emerald-600">{uiText('Common.Success')} {stat.success}</span>
+        <span className="shrink-0 whitespace-nowrap text-destructive">{uiText('Common.Failed')} {stat.failure}</span>
+        <span className="shrink-0 whitespace-nowrap text-amber-600">{uiText('Common.Canceled')} {stat.cancelled}</span>
+        <span className="shrink-0 whitespace-nowrap text-primary">{uiText('Common.AiGenerated')} {stat.ai}</span>
+        <span className="shrink-0 whitespace-nowrap text-violet-600">{uiText('Logs.ConfirmedByUser')} {stat.confirmed}</span>
+        <span className="ml-auto hidden min-w-0 truncate whitespace-nowrap text-muted-foreground lg:inline" title={uiText('Logs.ReviewLogsBeforeExportingAiAnd')}>{uiText('Logs.ReviewLogsBeforeExportingAiAnd')}</span>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {loading && entries.length === 0 ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-[12.5px] text-muted-foreground"><Spinner /> 加载日志…</div>
+          <div className="flex items-center justify-center gap-2 py-12 text-[12.5px] text-muted-foreground"><Spinner />  {uiText('Logs.LoadingLogs')}</div>
         ) : entries.length === 0 ? (
-          <Empty icon={<FileClock size={28} />} title="暂无操作日志" desc="执行 SQL、SSH 命令、Redis 操作、API 请求、AI 调用等操作后，会按时间记录在这里。" />
+          <Empty icon={<FileClock size={28} />} title={uiText('Logs.NoActivity')} desc={uiText('Logs.DatabaseSshRedisAndApiActivity')} />
         ) : (
           <table className="w-full text-[12px]">
             <thead className="sticky top-0 z-10 bg-panel text-[11.5px] text-muted-foreground shadow-[0_1px_0_var(--border)]">
               <tr>
                 <th className="w-[26px] px-1 py-2"></th>
-                <th className="w-[140px] px-2 py-2 text-left font-medium">时间</th>
-                <th className="w-[96px] px-2 py-2 text-left font-medium">模块</th>
-                <th className="px-2 py-2 text-left font-medium">操作</th>
-                <th className="px-2 py-2 text-left font-medium">目标</th>
-                <th className="w-[140px] px-2 py-2 text-left font-medium">连接 / 环境</th>
-                <th className="w-[86px] px-2 py-2 text-left font-medium">结果</th>
-                <th className="w-[100px] px-2 py-2 text-left font-medium">标记</th>
+                <th className="w-[140px] px-2 py-2 text-left font-medium">{uiText('Common.Time')}</th>
+                <th className="w-[96px] px-2 py-2 text-left font-medium">{uiText('Common.Modules')}</th>
+                <th className="px-2 py-2 text-left font-medium">{uiText('Common.Actions')}</th>
+                <th className="px-2 py-2 text-left font-medium">{uiText('Logs.Target')}</th>
+                <th className="w-[140px] px-2 py-2 text-left font-medium">{uiText('Logs.ConnectionEnvironment')}</th>
+                <th className="w-[86px] px-2 py-2 text-left font-medium">{uiText('Common.Result')}</th>
+                <th className="w-[100px] px-2 py-2 text-left font-medium">{uiText('Logs.Tags')}</th>
               </tr>
             </thead>
             <tbody>
@@ -296,8 +295,8 @@ export function Logs(): React.JSX.Element {
                       <td className="px-2 py-2"><Badge color={rm.color}>{rm.label}</Badge></td>
                       <td className="px-2 py-2">
                         <div className="flex gap-1">
-                          {e.aiGenerated && <Badge color="purple">AI 生成</Badge>}
-                          {e.userConfirmed && <Badge color="blue">已确认</Badge>}
+                          {e.aiGenerated && <Badge color="purple">{uiText('Common.AiGenerated')}</Badge>}
+                          {e.userConfirmed && <Badge color="blue">{uiText('Common.Confirmed')}</Badge>}
                         </div>
                       </td>
                     </tr>
@@ -306,19 +305,19 @@ export function Logs(): React.JSX.Element {
                         <td colSpan={8} className="px-4 py-3">
                           <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
                             <div className="space-y-1 text-[12px]">
-                              <div><span className="text-muted-foreground">日志 ID：</span><span className="font-mono text-[11.5px]">{e.id}</span></div>
-                              <div><span className="text-muted-foreground">精确时间：</span><span className="font-mono text-[11.5px]">{new Date(e.ts).toLocaleString()}</span></div>
-                              <div><span className="text-muted-foreground">连接：</span>{e.connectionName || '—'}{e.connectionId ? <span className="ml-1 font-mono text-[11px] text-muted-foreground">({e.connectionId})</span> : null}</div>
-                              <div><span className="text-muted-foreground">环境：</span>{e.environment || '—'}</div>
+                              <div><span className="text-muted-foreground">{uiText('Logs.LogId')}</span><span className="font-mono text-[11.5px]">{e.id}</span></div>
+                              <div><span className="text-muted-foreground">{uiText('Logs.Timestamp')}</span><span className="font-mono text-[11.5px]">{new Date(e.ts).toLocaleString()}</span></div>
+                              <div><span className="text-muted-foreground">{uiText('Logs.Connection')}</span>{e.connectionName || '—'}{e.connectionId ? <span className="ml-1 font-mono text-[11px] text-muted-foreground">({e.connectionId})</span> : null}</div>
+                              <div><span className="text-muted-foreground">{uiText('Logs.Environment')}</span>{e.environment || '—'}</div>
                               <div className="flex flex-wrap gap-1.5 pt-1">
-                                {e.aiGenerated && <Badge color="purple">AI 生成内容</Badge>}
-                                {e.userConfirmed && <Badge color="blue">经用户确认</Badge>}
-                                {!e.aiGenerated && !e.userConfirmed && <Badge color="gray">人工直接操作</Badge>}
+                                {e.aiGenerated && <Badge color="purple">{uiText('Logs.AiGenerated2')}</Badge>}
+                                {e.userConfirmed && <Badge color="blue">{uiText('Logs.ConfirmedByUser2')}</Badge>}
+                                {!e.aiGenerated && !e.userConfirmed && <Badge color="gray">{uiText('Logs.Manual')}</Badge>}
                               </div>
                             </div>
                             <div>
-                              <div className="mb-1 text-[11.5px] text-muted-foreground">详情</div>
-                              <pre className="selectable max-h-[260px] overflow-auto whitespace-pre-wrap break-all rounded-lg border border-border bg-card p-2.5 font-mono text-[11.5px] leading-relaxed">{e.detail || '（无详情）'}</pre>
+                              <div className="mb-1 text-[11.5px] text-muted-foreground">{uiText('Logs.Details')}</div>
+                              <pre className="selectable max-h-[260px] overflow-auto whitespace-pre-wrap break-all rounded-lg border border-border bg-card p-2.5 font-mono text-[11.5px] leading-relaxed">{e.detail || uiText('Logs.NoDetails')}</pre>
                             </div>
                           </div>
                         </td>
@@ -332,14 +331,14 @@ export function Logs(): React.JSX.Element {
         )}
         {hasMore && (
           <div className="flex justify-center py-3">
-            <Button variant="outline" size="sm" loading={loadingMore} onClick={() => void loadMore()}>加载更多（已加载 {entries.length} 条）</Button>
+            <Button variant="outline" size="sm" loading={loadingMore} onClick={() => void loadMore()}>{uiText('Logs.LoadMore')} {entries.length}  {uiText('Logs.Entries')}</Button>
           </div>
         )}
       </div>
 
       <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border bg-panel px-4 py-1 text-[11.5px] text-muted-foreground">
-        <span className="shrink-0">筛选条件：{moduleFilter ? moduleLabel(moduleFilter) : '全部模块'} · {resultFilter ? RESULT_META[resultFilter as OperationLogEntry['result']]?.label : '全部结果'} · {range === 'all' ? '全部时间' : range === 'today' ? '今天' : range === '7d' ? '最近 7 天' : '最近 30 天'}{aiOnly ? ' · 仅 AI 生成' : ''}</span>
-        <button className="ml-auto flex items-center gap-1 hover:text-foreground" onClick={clearVisible}><Trash2 size={11} /> 折叠全部</button>
+        <span className="shrink-0">{uiText('Logs.Filters')}{moduleFilter ? moduleLabel(moduleFilter) : uiText('Logs.AllModules')} · {resultFilter ? RESULT_META[resultFilter as OperationLogEntry['result']]?.label : uiText('Logs.AllResults')} · {range === 'all' ? uiText('Logs.AllTime') : range === 'today' ? uiText('Logs.Today') : range === '7d' ? uiText('Logs.LastDays') : uiText('Logs.LastDays2')}{aiOnly ? uiText('Logs.AiOnly2') : ''}</span>
+        <button className="ml-auto flex items-center gap-1 hover:text-foreground" onClick={clearVisible}><Trash2 size={11} />  {uiText('Logs.CollapseAll')}</button>
       </div>
     </div>
   )

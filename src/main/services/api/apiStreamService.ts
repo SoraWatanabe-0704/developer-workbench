@@ -166,6 +166,7 @@ export class ApiStreamService {
 
   /** 启动 SSE 请求（在后台读取流并逐条推送事件） */
   startSse(req: ApiStreamRequest, emit: (ev: ApiStreamEvent) => void): void {
+    if (this.sseControllers.has(req.streamId)) throw new Error('SSE 请求标识已在使用')
     const request = req.request
     const scope = this.http.buildVariableScope({ request, environmentId: req.environmentId, collectionVariables: req.collectionVariables })
     let url = interpolate(request.url.trim(), scope)
@@ -241,7 +242,7 @@ export class ApiStreamService {
         if (err.name === 'AbortError') emit({ id: req.streamId, type: 'close', data: '已停止' })
         else emit({ id: req.streamId, type: 'error', error: err.message || String(err) })
       } finally {
-        this.sseControllers.delete(req.streamId)
+        if (this.sseControllers.get(req.streamId) === ctrl) this.sseControllers.delete(req.streamId)
       }
     })()
   }
@@ -249,13 +250,13 @@ export class ApiStreamService {
   cancelSse(streamId: string): void {
     const ctrl = this.sseControllers.get(streamId)
     if (ctrl) {
-      this.sseControllers.delete(streamId)
       ctrl.abort()
     }
   }
 
   /** 建立 WebSocket 连接 */
   wsConnect(req: ApiWsRequest, emit: (ev: ApiStreamEvent) => void): void {
+    if (this.sockets.has(req.wsId)) throw new Error("WebSocket 标识已在使用")
     const scope: Record<string, string> = {}
     Object.assign(scope, this.scopeFor(req.environmentId))
     let url = interpolate(req.url.trim(), scope)
@@ -326,11 +327,47 @@ export class ApiStreamService {
     } catch {
       /* ignore */
     }
-    this.sockets.delete(wsId)
   }
 
   closeAll(): void {
     for (const id of [...this.sseControllers.keys()]) this.cancelSse(id)
     for (const id of [...this.sockets.keys()]) this.wsClose(id)
+  }
+}
+
+
+export class WindowStreams {
+  private services = new Map<Electron.WebContents, ApiStreamService>()
+  constructor(private store: ApiStore, private http: HttpClientService) {}
+
+  forWindow(sender: Electron.WebContents): ApiStreamService {
+    const existing = this.services.get(sender)
+    if (existing) return existing
+    const streams = new ApiStreamService(this.store, this.http)
+    this.services.set(sender, streams)
+    const dispose = (): void => {
+      this.services.delete(sender)
+      sender.removeListener('destroyed', dispose)
+      sender.removeListener('did-start-navigation', navigation)
+      streams.closeAll()
+    }
+    const navigation = (_event: Electron.Event, _url: string, inPlace: boolean, mainFrame: boolean): void => {
+      if (mainFrame && !inPlace) dispose()
+    }
+    sender.once('destroyed', dispose)
+    sender.on('did-start-navigation', navigation)
+    return streams
+  }
+
+  eventsFor(sender: Electron.WebContents): (ev: ApiStreamEvent) => void {
+    const owner = this.forWindow(sender)
+    return ev => {
+      if (this.services.get(sender) === owner && !sender.isDestroyed()) sender.send('api:streamEvent', ev)
+    }
+  }
+
+  closeAll(): void {
+    for (const streams of this.services.values()) streams.closeAll()
+    this.services.clear()
   }
 }

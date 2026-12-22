@@ -1,3 +1,4 @@
+import { SessionCookies } from './cookies'
 import { readFileSync } from 'fs'
 import { basename } from 'path'
 import type { ApiAuth, ApiRequestConfig, ApiSendOptions, ApiSendResult, ApiTestResult, KeyValueItem } from '../../../shared/types'
@@ -21,8 +22,7 @@ function varsToScope(items: KeyValueItem[] | undefined, scope: Record<string, st
 }
 
 export class HttpClientService {
-  /** 简易 Cookie Jar：按 host 保存 name=value（会话级，可清空） */
-  private cookies = new Map<string, Map<string, string>>()
+  private cookies = new SessionCookies()
 
   constructor(
     private apiStore: ApiStore,
@@ -31,45 +31,8 @@ export class HttpClientService {
     private opLog: OperationLogger
   ) {}
 
-  private hostOf(url: string): string {
-    try {
-      return new URL(url).hostname.toLowerCase()
-    } catch {
-      return ''
-    }
-  }
-
-  private cookieHeaderFor(url: string): string {
-    const host = this.hostOf(url)
-    const jar = this.cookies.get(host)
-    if (!jar || jar.size === 0) return ''
-    return [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ')
-  }
-
-  private storeSetCookies(url: string, setCookies: string[]): void {
-    const host = this.hostOf(url)
-    if (!host || setCookies.length === 0) return
-    const jar = this.cookies.get(host) ?? new Map<string, string>()
-    for (const raw of setCookies) {
-      const pair = raw.split(';')[0] ?? ''
-      const eq = pair.indexOf('=')
-      if (eq <= 0) continue
-      const name = pair.slice(0, eq).trim()
-      const value = pair.slice(eq + 1).trim()
-      if (!name) continue
-      // 过期/删除 Cookie
-      if (/max-age=0/i.test(raw)) jar.delete(name)
-      else jar.set(name, value)
-    }
-    this.cookies.set(host, jar)
-  }
-
-  listCookies(): { domain: string; name: string; value: string }[] {
-    const out: { domain: string; name: string; value: string }[] = []
-    for (const [domain, jar] of this.cookies) {
-      for (const [name, value] of jar) out.push({ domain, name, value })
-    }
-    return out.sort((a, b) => a.domain.localeCompare(b.domain) || a.name.localeCompare(b.name))
+  listCookies() {
+    return this.cookies.list()
   }
 
   clearCookies(): void {
@@ -298,12 +261,6 @@ export class HttpClientService {
         }
       }
 
-      // Cookie Jar：未显式设置 Cookie 时自动附带该 host 已保存的 Cookie
-      if (this.settings.get().apiUseCookies !== false && !headers.some((h) => h.key.toLowerCase() === 'cookie')) {
-        const cookie = this.cookieHeaderFor(finalUrl)
-        if (cookie) headers.push({ key: 'Cookie', value: cookie })
-      }
-
       // 发送请求
       const timeoutMs = req.timeoutMs && req.timeoutMs > 0 ? req.timeoutMs : 30000
       const ctrl = new AbortController()
@@ -312,13 +269,17 @@ export class HttpClientService {
       for (const h of headers) reqHeaders[h.key] = h.value
       let res: Response
       try {
-        res = await this.doFetch(finalUrl, {
+        const init: RequestInit = {
           method: req.method,
           headers: reqHeaders,
           body: req.method === 'GET' || req.method === 'HEAD' ? undefined : bodyInit,
           redirect: req.followRedirects === false ? 'manual' : 'follow',
-          signal: ctrl.signal
-        })
+          signal: ctrl.signal,
+          credentials: 'omit'
+        }
+        res = this.settings.get().apiUseCookies === false
+          ? await this.doFetch(finalUrl, init)
+          : await this.cookies.send(finalUrl, init, (url, options) => this.doFetch(url, options))
       } catch (e) {
         clearTimeout(timer)
         const err = e as Error
@@ -326,13 +287,6 @@ export class HttpClientService {
         return emptyResult(msg)
       }
       clearTimeout(timer)
-
-      // 保存响应的 Set-Cookie
-      if (this.settings.get().apiUseCookies !== false) {
-        const getSetCookie = (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie
-        const setCookies = typeof getSetCookie === 'function' ? getSetCookie.call(res.headers) : (res.headers.get('set-cookie') ? [res.headers.get('set-cookie') as string] : [])
-        this.storeSetCookies(finalUrl, setCookies)
-      }
 
       const ab = await res.arrayBuffer()
       const buf = Buffer.from(ab)

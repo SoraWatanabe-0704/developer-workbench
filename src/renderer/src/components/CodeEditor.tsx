@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import Editor, { type OnMount } from '@monaco-editor/react'
 import type { editor } from 'monaco-editor'
 import { useApp } from '../store/appStore'
@@ -27,7 +28,7 @@ export function CodeEditor({ value, onChange, language = 'plaintext', height = '
         value={value}
         onChange={(v) => onChange?.(v ?? '')}
         onMount={onMount}
-        loading={<div className="flex h-full items-center justify-center text-[12px] text-muted-foreground">编辑器加载中…</div>}
+        loading={<div className="flex h-full items-center justify-center text-[12px] text-muted-foreground">{uiText('CodeEditor.LoadingEditor')}</div>}
         options={{
           fontSize,
           fontFamily,

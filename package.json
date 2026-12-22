@@ -18,7 +18,8 @@
     "dist": "npm run build && electron-builder",
     "dist:win": "npm run build && electron-builder --win",
     "dist:mac": "npm run build && electron-builder --mac",
-    "dist:linux": "npm run build && electron-builder --linux"
+    "dist:linux": "npm run build && electron-builder --linux",
+    "test:e2e": "npm run build && electron scripts/test-electron.cjs"
   },
   "dependencies": {
     "@elastic/elasticsearch": "^8.19.2",
@@ -30,6 +31,7 @@
     "oracledb": "^6.10.0",
     "pg": "^8.23.1",
     "ssh2": "^1.17.0",
+    "tough-cookie": "^6.1.1",
     "yaml": "^2.6.0"
   },
   "devDependencies": {

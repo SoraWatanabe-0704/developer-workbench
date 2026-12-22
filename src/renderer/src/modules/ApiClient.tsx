@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bot,
@@ -133,7 +134,7 @@ function KVEditor({ items, onChange, keyPlaceholder = 'Key', valuePlaceholder = 
                 />
               </td>
               <td className="px-1 py-1 text-center">
-                <button className="text-muted-foreground hover:text-destructive" title="删除该行" onClick={() => remove(it.id)}>
+                <button className="text-muted-foreground hover:text-destructive" title={uiText('ApiClient.DeleteRow')} onClick={() => remove(it.id)}>
                   <X size={12} />
                 </button>
               </td>
@@ -231,7 +232,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       try {
         const item = await api.api.getItem(id)
         if (!item) {
-          setLoadErr('请求不存在，可能已被删除')
+          setLoadErr(uiText('ApiClient.RequestMissingOrDeleted'))
           setCfg(null)
           return
         }
@@ -281,14 +282,14 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     if (!c || !id) return false
     setSaving(true)
     try {
-      const updated = await api.api.updateItem(id, { name: nameRef.current.trim() || '未命名请求', data: c })
+      const updated = await api.api.updateItem(id, { name: nameRef.current.trim() || uiText('ApiClient.UntitledRequest'), data: c })
       bump()
       updateTab(tab.id, { title: updated.name })
       setDirty(false)
-      if (!silent) toast('success', '请求已保存')
+      if (!silent) toast('success', uiText('ApiClient.RequestSaved'))
       return true
     } catch (e) {
-      toast('error', '保存失败：' + errMsg(e))
+      toast('error', uiText('Common.SaveFailed') + errMsg(e))
       return false
     } finally {
       setSaving(false)
@@ -327,7 +328,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     const id = reqIdRef.current
     if (!c || !id) return
     if (!c.url.trim()) {
-      toast('warning', '请输入请求 URL')
+      toast('warning', uiText('ApiClient.EnterRequestUrl'))
       return
     }
     setSending(true)
@@ -346,11 +347,11 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       })
       setResponse(res)
       if (res.variableChanges && res.variableChanges.length > 0) {
-        toast('info', `脚本修改了 ${res.variableChanges.length} 个变量`)
+        toast('info', uiText('ApiClient.ScriptChangedVariables', res.variableChanges.length))
       }
       void loadEnvAndHistory()
     } catch (e) {
-      toast('error', '发送失败：' + errMsg(e))
+      toast('error', uiText('Common.SendFailed') + errMsg(e))
     } finally {
       setSending(false)
     }
@@ -366,7 +367,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     try {
       const next = await api.api.setActiveEnv(id || null)
       setActiveEnv(next)
-      toast('success', next ? `当前环境：${envs.find((e) => e.id === next)?.name ?? next}` : '已切换为「无环境」')
+      toast('success', next ? uiText('ApiClient.Environment', envs.find((e) => e.id === next)?.name ?? next) : uiText('ApiClient.EnvironmentCleared'))
     } catch (e) {
       toast('error', errMsg(e))
     }
@@ -383,7 +384,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
 
   const saveEnvDraft = async (): Promise<void> => {
     if (!envEdit) return
-    if (!envEdit.name.trim()) return toast('warning', '请输入环境名称')
+    if (!envEdit.name.trim()) return toast('warning', uiText('Common.EnterEnvironmentName'))
     setEnvSaving(true)
     try {
       const vars = envEdit.vars.filter((v) => v.key.trim())
@@ -391,7 +392,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       else await api.api.createEnvironment({ name: envEdit.name.trim(), vars, isProduction: envEdit.isProduction })
       await loadEnvAndHistory()
       setEnvEdit(null)
-      toast('success', envEdit.id ? 'API 环境已更新' : 'API 环境已创建')
+      toast('success', envEdit.id ? uiText('ApiClient.ApiEnvironmentUpdated') : uiText('ApiClient.ApiEnvironmentCreated'))
     } catch (e) {
       toast('error', errMsg(e))
     } finally {
@@ -400,14 +401,14 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   }
 
   const removeEnvDraft = async (e: ApiVarEnvironment): Promise<void> => {
-    const ok = await confirm({ title: '删除 API 环境', message: `确定删除环境「${e.name}」吗？该环境下的变量会一并删除。`, tone: 'danger', confirmLabel: '删除环境' })
+    const ok = await confirm({ title: uiText('ApiClient.DeleteApiEnvironment'), message: uiText('ApiClient.DeleteAndItsVariables', e.name), tone: 'danger', confirmLabel: uiText('Common.DeleteEnvironment') })
     if (!ok) return
     try {
       await api.api.deleteEnvironment(e.id)
       if (activeEnv === e.id) await api.api.setActiveEnv(null)
       await loadEnvAndHistory()
       setEnvEdit(null)
-      toast('success', 'API 环境已删除')
+      toast('success', uiText('ApiClient.ApiEnvironmentDeleted'))
     } catch (err) {
       toast('error', errMsg(err))
     }
@@ -417,12 +418,12 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     setHistoryOpen(false)
     const hasUnsaved = dirtyRef.current
     if (hasUnsaved) {
-      const ok = await confirm({ title: '载入历史请求', message: '当前请求有未保存的修改，载入历史会覆盖编辑器内容，是否继续？', confirmLabel: '继续载入', tone: 'primary' })
+      const ok = await confirm({ title: uiText('ApiClient.LoadFromHistory'), message: uiText('ApiClient.ReplaceUnsavedChangesWithThisRequest'), confirmLabel: uiText('ApiClient.Continue'), tone: 'primary' })
       if (!ok) return
     }
     setCfg(normalizeConfig(h.request))
     setDirty(true)
-    toast('info', '已载入历史请求（尚未保存）')
+    toast('info', uiText('ApiClient.RequestLoadedUnsaved'))
   }
 
   // ---------------------------- AI 辅助 ----------------------------
@@ -433,7 +434,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       const res = await api.ai.skill({ skill: 'api-generate', messages: [], skillParams: { description: genOpen.desc.trim(), baseUrl: '' } })
       if (!res.ok) {
         setGenOpen({ ...genOpen, loading: false })
-        toast('error', res.error || 'AI 生成失败')
+        toast('error', res.error || uiText('ApiClient.GenerationFailed'))
         return
       }
       const raw = typeof res.data?.config === 'string' ? res.data.config : ''
@@ -445,7 +446,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       }
       if (!parsed) {
         setGenOpen({ ...genOpen, loading: false })
-        setAiModal({ title: 'AI 生成请求', loading: false, text: res.text })
+        setAiModal({ title: uiText('ApiClient.GenerateRequest'), loading: false, text: res.text })
         return
       }
       const n: ApiRequestConfig = normalizeConfig(parsed)
@@ -456,7 +457,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       setCfg(n)
       setDirty(true)
       setGenOpen(null)
-      toast('success', 'AI 已生成请求配置，请检查后保存 / 发送')
+      toast('success', uiText('ApiClient.ReviewTheGeneratedRequestBeforeSaving'))
     } catch (e) {
       setGenOpen({ ...genOpen, loading: false })
       toast('error', errMsg(e))
@@ -464,28 +465,28 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   }
 
   const aiExplainResponse = async (): Promise<void> => {
-    if (!response || !cfgRef.current) return toast('info', '请先发送请求获得响应')
+    if (!response || !cfgRef.current) return toast('info', uiText('ApiClient.SendARequestFirst'))
     const c = cfgRef.current
-    setAiModal({ title: 'AI 解释响应', loading: true })
+    setAiModal({ title: uiText('ApiClient.ExplainResponse'), loading: true })
     try {
       const res = await api.ai.skill({
         skill: 'api-explain-response',
         messages: [],
         skillParams: {
-          requestSummary: `${c.method} ${response.finalUrl}\n请求头：${response.resolvedHeaders.map((h) => `${h.key}: ${h.value}`).join('\n')}\n请求体：${c.body.type === 'json' || c.body.type === 'raw' ? (c.body.raw || '').slice(0, 2000) : ''}`,
+          requestSummary: uiText('ApiClient.HeadersBody', c.method, response.finalUrl, response.resolvedHeaders.map((h) => `${h.key}: ${h.value}`).join('\n'), c.body.type === 'json' || c.body.type === 'raw' ? (c.body.raw || '').slice(0, 2000) : ''),
           responsePreview: `HTTP ${response.status} ${response.statusText}\nheaders: ${JSON.stringify(response.headers)}\n\n${response.bodyText}`
         }
       })
-      setAiModal({ title: 'AI 解释响应', loading: false, text: res.ok ? res.text : `失败：${res.error || '未知错误'}` })
+      setAiModal({ title: uiText('ApiClient.ExplainResponse'), loading: false, text: res.ok ? res.text : uiText('ApiClient.Failed', res.error || uiText('ApiClient.UnknownError')) })
     } catch (e) {
-      setAiModal({ title: 'AI 解释响应', loading: false, text: `失败：${errMsg(e)}` })
+      setAiModal({ title: uiText('ApiClient.ExplainResponse'), loading: false, text: uiText('ApiClient.Failed', errMsg(e)) })
     }
   }
 
   const aiGenerateTests = async (): Promise<void> => {
-    if (!response || !cfgRef.current) return toast('info', '请先发送请求获得响应')
+    if (!response || !cfgRef.current) return toast('info', uiText('ApiClient.SendARequestFirst'))
     const c = cfgRef.current
-    setAiModal({ title: 'AI 生成测试脚本', loading: true })
+    setAiModal({ title: uiText('ApiClient.GenerateTestScript'), loading: true })
     try {
       const res = await api.ai.skill({
         skill: 'api-generate-tests',
@@ -498,59 +499,59 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       })
       const script = typeof res.data?.script === 'string' ? res.data.script : ''
       if (!res.ok || !script) {
-        setAiModal({ title: 'AI 生成测试脚本', loading: false, text: res.ok ? res.text || 'AI 未返回可用脚本' : `失败：${res.error || '未知错误'}` })
+        setAiModal({ title: uiText('ApiClient.GenerateTestScript'), loading: false, text: res.ok ? res.text || uiText('ApiClient.NoScriptReturned') : uiText('ApiClient.Failed', res.error || uiText('ApiClient.UnknownError')) })
         return
       }
       setAiModal({
-        title: 'AI 生成测试脚本',
+        title: uiText('ApiClient.GenerateTestScript'),
         loading: false,
         text: res.text,
-        actionLabel: '追加到当前请求的 Tests 脚本',
+        actionLabel: uiText('ApiClient.AppendToTests'),
         onAction: () => {
           const cur = cfgRef.current?.scripts.test || ''
-          patchScripts({ test: cur ? `${cur}\n\n// ---- AI 生成的测试 ----\n${script}` : script })
+          patchScripts({ test: cur ? uiText('ApiClient.AiGeneratedTests', cur, script) : script })
           setAiModal(null)
           setReqTab('scripts')
-          toast('success', '测试脚本已追加，记得保存')
+          toast('success', uiText('ApiClient.TestAppendedSaveToKeepIt'))
         }
       })
     } catch (e) {
-      setAiModal({ title: 'AI 生成测试脚本', loading: false, text: `失败：${errMsg(e)}` })
+      setAiModal({ title: uiText('ApiClient.GenerateTestScript'), loading: false, text: uiText('ApiClient.Failed', errMsg(e)) })
     }
   }
 
   const aiGenerateTypes = async (): Promise<void> => {
-    if (!response) return toast('info', '请先发送请求获得响应')
+    if (!response) return toast('info', uiText('ApiClient.SendARequestFirst'))
     let json = response.bodyText
     try {
       json = JSON.stringify(JSON.parse(response.bodyText), null, 2)
     } catch {
-      toast('warning', '响应体不是合法 JSON，无法生成类型定义')
+      toast('warning', uiText('ApiClient.CannotGenerateTypesFromANon'))
       return
     }
-    setAiModal({ title: 'AI 生成类型定义', loading: true })
+    setAiModal({ title: uiText('ApiClient.GenerateTypes'), loading: true })
     try {
       const res = await api.ai.skill({ skill: 'api-generate-types', messages: [], skillParams: { json, target: 'typescript' } })
       const code = typeof res.data?.code === 'string' ? res.data.code : ''
       setAiModal({
-        title: 'AI 生成类型定义',
+        title: uiText('ApiClient.GenerateTypes'),
         loading: false,
-        text: res.ok ? res.text : `失败：${res.error || '未知错误'}`,
-        actionLabel: code ? '复制类型定义' : undefined,
+        text: res.ok ? res.text : uiText('ApiClient.Failed', res.error || uiText('ApiClient.UnknownError')),
+        actionLabel: code ? uiText('ApiClient.CopyTypes') : undefined,
         onAction: code
           ? () => {
-              void navigator.clipboard.writeText(code).then(() => toast('success', '已复制到剪贴板')).catch(() => toast('error', '复制失败'))
+              void navigator.clipboard.writeText(code).then(() => toast('success', uiText('ApiClient.Copied'))).catch(() => toast('error', uiText('Common.CopyFailed')))
             }
           : undefined
       })
     } catch (e) {
-      setAiModal({ title: 'AI 生成类型定义', loading: false, text: `失败：${errMsg(e)}` })
+      setAiModal({ title: uiText('ApiClient.GenerateTypes'), loading: false, text: uiText('ApiClient.Failed', errMsg(e)) })
     }
   }
 
   const copyResponseBody = (): void => {
     if (!response) return
-    void navigator.clipboard.writeText(response.bodyText).then(() => toast('success', '已复制响应体')).catch(() => toast('error', '复制失败'))
+    void navigator.clipboard.writeText(response.bodyText).then(() => toast('success', uiText('ApiClient.ResponseCopied'))).catch(() => toast('error', uiText('Common.CopyFailed')))
   }
 
   const prettyBody = useMemo(() => {
@@ -570,26 +571,25 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
 
   const removeRequest = async (): Promise<void> => {
     if (!reqId) return
-    const ok = await confirm({ title: '删除请求', message: `确定删除请求「${name}」吗？删除后不可恢复。`, tone: 'danger', confirmLabel: '删除', requireCheck: '我确认删除该请求' })
+    const ok = await confirm({ title: uiText('Common.DeleteRequest'), message: uiText('ApiClient.PermanentlyDeleteRequest', name), tone: 'danger', confirmLabel: uiText('Common.Delete'), requireCheck: uiText('ApiClient.IConfirmDeletionOfThisRequest') })
     if (!ok) return
     try {
       await api.api.deleteItem(reqId)
       bump()
       closeTab(tab.id)
-      toast('success', '请求已删除')
+      toast('success', uiText('ApiClient.RequestDeleted'))
     } catch (e) {
       toast('error', errMsg(e))
     }
   }
 
   if (loadErr) {
-    return <Empty title="无法打开请求" desc={loadErr} />
+    return <Empty title={uiText('ApiClient.CannotOpenRequest')} desc={loadErr} />
   }
   if (!cfg) {
     return (
       <div className="flex h-full items-center justify-center gap-2 text-[12.5px] text-muted-foreground">
-        <Spinner /> 加载请求…
-      </div>
+        <Spinner />  {uiText('ApiClient.Loading')}</div>
     )
   }
 
@@ -600,7 +600,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       {/* 顶部：名称 + 环境 + 历史 + AI */}
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
+      <div className="work-toolbar flex min-h-11 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
         <span className="h-[9px] w-[9px] shrink-0 rounded-full" style={{ background: methodColor(cfg.method) }} />
         <input
           className="min-w-[100px] max-w-[260px] rounded border border-transparent bg-transparent px-1.5 py-0.5 text-[13px] font-semibold outline-none hover:border-border focus:border-primary focus:bg-card"
@@ -609,9 +609,9 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             setName(e.target.value)
             setDirty(true)
           }}
-          title="请求名称（点击可重命名）"
+          title={uiText('ApiClient.ClickToRenameRequest')}
         />
-        {dirty && <Badge color="amber">未保存</Badge>}
+        {dirty && <Badge color="amber">{uiText('Common.Unsaved')}</Badge>}
         <div className="ml-auto flex items-center gap-1.5">
           <Globe size={13} className="text-muted-foreground" />
           <div className="w-[160px] shrink-0">
@@ -619,49 +619,43 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               className="h-7 w-full text-[12px]"
               value={activeEnv ?? ''}
               onChange={(e) => void changeEnv(e.target.value)}
-              title="当前 API 环境（点击右侧「环境」维护环境与变量）"
+              title={uiText('ApiClient.ActiveApiEnvironment')}
             >
-              <option value="">无环境</option>
+              <option value="">{uiText('Common.None')}</option>
               {envs.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {e.name}{e.isProduction ? '（生产）' : ''}
+                  {e.name}{e.isProduction ? uiText('Common.Production') : ''}
                 </option>
               ))}
             </Select>
           </div>
-          <Button variant="ghost" size="sm" icon={<Globe size={13} />} onClick={openEnvMgr} title="管理 API 环境与变量（base_url、token 等）">
-            环境
-          </Button>
+          <Button variant="ghost" size="sm" icon={<Globe size={13} />} onClick={openEnvMgr} title={uiText('ApiClient.ManageApiEnvironmentsAndVariables')}>
+            {uiText('Common.Environment')}</Button>
           <Button variant="ghost" size="sm" icon={<Clock size={13} />} onClick={() => { setHistoryOpen(true); void loadEnvAndHistory() }}>
-            历史
-          </Button>
+            {uiText('ApiClient.History')}</Button>
           <Button variant="ghost" size="sm" icon={<Bot size={13} />} onClick={() => setGenOpen({ desc: '', loading: false })}>
-            AI 生成请求
-          </Button>
-          <Button variant="ghost" size="sm" icon={<Terminal size={13} />} onClick={() => setCurlOpen(true)} title="从浏览器 Copy as cURL 粘贴导入">
-            cURL 导入
-          </Button>
-          <Button variant="ghost" size="sm" icon={<Play size={13} />} disabled={!collectionId} onClick={() => setRunnerOpen(true)} title={collectionId ? '批量运行集合内全部请求并汇总断言结果' : '打开集合内的请求后可运行集合'}>
-            运行集合
-          </Button>
+            {uiText('ApiClient.GenerateRequest')}</Button>
+          <Button variant="ghost" size="sm" icon={<Terminal size={13} />} onClick={() => setCurlOpen(true)} title={uiText('ApiClient.ImportFromBrowser')}>
+            {uiText('ApiClient.ImportCurl')}</Button>
+          <Button variant="ghost" size="sm" icon={<Play size={13} />} disabled={!collectionId} onClick={() => setRunnerOpen(true)} title={collectionId ? uiText('ApiClient.RunTheCollectionAndSummarizeAssertions') : uiText('ApiClient.OpenACollectionRequestToRun')}>
+            {uiText('ApiClient.RunCollection')}</Button>
           <Button variant="outline" size="sm" icon={<Save size={13} />} loading={saving} onClick={() => void save()} title="Ctrl/⌘ + S">
-            保存
-          </Button>
-          <IconButton size="sm" title="删除请求" onClick={() => void removeRequest()}>
+            {uiText('Common.Save')}</Button>
+          <IconButton size="sm" title={uiText('Common.DeleteRequest')} onClick={() => void removeRequest()}>
             <Trash2 size={13} />
           </IconButton>
         </div>
       </div>
       {dirty && response && (
-        <div className="shrink-0 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[11.5px] text-amber-700 dark:text-amber-400">有未保存的修改：发送时会自动保存当前请求。</div>
+        <div className="shrink-0 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[11.5px] text-amber-700 dark:text-amber-400">{uiText('ApiClient.UnsavedChangesWillBeSavedWhen')}</div>
       )}
 
       {/* URL 栏 */}
       <div className="flex shrink-0 items-center gap-1.5 border-b border-border bg-panel px-3 py-2">
-        <Select className="h-8 w-[116px] shrink-0 text-[12px]" value={apiMode} onChange={(e) => changeApiMode(e.target.value as 'http' | 'ws' | 'sse')} title="调试模式：HTTP / WebSocket / SSE">
+        <Select className="h-8 w-[116px] shrink-0 text-[12px]" value={apiMode} onChange={(e) => changeApiMode(e.target.value as 'http' | 'ws' | 'sse')} title={uiText('ApiClient.HttpWebsocketOrSse')}>
           <option value="http">HTTP</option>
           <option value="ws">WebSocket</option>
-          <option value="sse">SSE 流</option>
+          <option value="sse">{uiText('ApiClient.SseStream')}</option>
         </Select>
         {apiMode === 'http' && (
           <select className="h-8 w-[100px] shrink-0 rounded-md border border-border bg-card px-2 font-mono text-[12.5px] font-bold outline-none focus:border-primary" style={{ color: methodColor(cfg.method) }} value={cfg.method} onChange={(e) => patch({ method: e.target.value as HttpMethod })}>
@@ -684,11 +678,11 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           }}
         />
         {apiMode === 'http' ? (
-          <Button variant="primary" size="md" icon={sending ? undefined : <Send size={13} />} loading={sending} onClick={() => void send()} title="Ctrl/⌘ + Enter 发送">
-            {sending ? '发送中' : '发送'}
+          <Button variant="primary" size="md" icon={sending ? undefined : <Send size={13} />} loading={sending} onClick={() => void send()} title={uiText('ApiClient.CtrlEnter')}>
+            {sending ? uiText('ApiClient.Sending') : uiText('Common.Send')}
           </Button>
         ) : (
-          <Badge color={apiMode === 'ws' ? 'blue' : 'purple'} className="shrink-0 gap-1"><Radio size={10} /> {apiMode === 'ws' ? 'WebSocket 模式' : 'SSE 模式'}</Badge>
+          <Badge color={apiMode === 'ws' ? 'blue' : 'purple'} className="shrink-0 gap-1"><Radio size={10} /> {apiMode === 'ws' ? uiText('ApiClient.WebsocketMode') : uiText('ApiClient.SseMode')}</Badge>
         )}
       </div>
 
@@ -709,34 +703,34 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             </button>
           ))}
           <div className="ml-auto flex items-center gap-2 pr-1 text-[11px] text-muted-foreground">
-            <span>超时(ms)</span>
+            <span>{uiText('ApiClient.TimeoutMs')}</span>
             <input className="h-5 w-[64px] rounded border border-border bg-card px-1 text-[11px] outline-none focus:border-primary" value={cfg.timeoutMs ?? ''} placeholder="30000" onChange={(e) => patch({ timeoutMs: e.target.value ? Number(e.target.value) || undefined : undefined })} />
-            <label className="flex items-center gap-1"><input type="checkbox" className="accent-[var(--primary)]" checked={cfg.followRedirects !== false} onChange={(e) => patch({ followRedirects: e.target.checked })} />跟随重定向</label>
+            <label className="flex items-center gap-1"><input type="checkbox" className="accent-[var(--primary)]" checked={cfg.followRedirects !== false} onChange={(e) => patch({ followRedirects: e.target.checked })} />{uiText('ApiClient.FollowRedirects')}</label>
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           {reqTab === 'params' && (
             <div className="space-y-2">
-              <div className="text-[11.5px] text-muted-foreground">查询参数会自动拼接到 URL；值支持 {'{{变量}}'}（环境变量 / 集合变量 / 全局变量）。</div>
-              <KVEditor items={cfg.params} onChange={(items) => patch({ params: items })} keyPlaceholder="参数名" valuePlaceholder="参数值（如 {{token}}）" maskSecret />
+              <div className="text-[11.5px] text-muted-foreground">{uiText('ApiClient.QueryParametersAreAppendedToThe')} {uiText('ApiClient.Variable')}{uiText('ApiClient.EnvironmentCollectionAndGlobalVariables')}</div>
+              <KVEditor items={cfg.params} onChange={(items) => patch({ params: items })} keyPlaceholder={uiText('ApiClient.Parameter')} valuePlaceholder={uiText('ApiClient.ValueEGToken')} maskSecret />
             </div>
           )}
 
           {reqTab === 'auth' && (
             <div className="max-w-[640px] space-y-3">
-              <Field label="认证方式" hint="inherit：沿用上级 Folder 或所属 Collection 的认证配置">
+              <Field label={uiText('Common.Authentication')} hint={uiText('ApiClient.InheritAuthenticationFromTheFolderOr')}>
                 <Select value={auth.type} onChange={(e) => patchAuth({ type: e.target.value as ApiAuth['type'] })}>
-                  <option value="inherit">Inherit from parent（继承）</option>
-                  <option value="none">No Auth（无认证）</option>
+                  <option value="inherit">{uiText('ApiClient.InheritFromParent')}</option>
+                  <option value="none">{uiText('ApiClient.NoAuth')}</option>
                   <option value="bearer">Bearer Token</option>
                   <option value="basic">Basic Auth</option>
                   <option value="apikey">API Key</option>
                   <option value="oauth2">OAuth 2.0</option>
                 </Select>
               </Field>
-              {auth.type === 'inherit' && <div className="rounded-lg border border-dashed border-border p-3 text-[12px] text-muted-foreground">发送时会自动查找最近的上级 Folder / Collection 认证配置并继承。</div>}
+              {auth.type === 'inherit' && <div className="rounded-lg border border-dashed border-border p-3 text-[12px] text-muted-foreground">{uiText('ApiClient.ResolveInheritedAuthenticationWhenSending')}</div>}
               {auth.type === 'bearer' && (
-                <Field label="Token" hint="支持 {{变量}}">
+                <Field label="Token" hint={uiText('ApiClient.SupportsVariable')}>
                   <Input mono type="password" value={auth.token ?? ''} onChange={(e) => patchAuth({ token: e.target.value })} placeholder="eyJhbGciOi..." />
                 </Field>
               )}
@@ -749,13 +743,13 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               {auth.type === 'apikey' && (
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
-                    <Field label="Key 名称"><Input mono value={auth.apiKeyName ?? ''} onChange={(e) => patchAuth({ apiKeyName: e.target.value })} placeholder="X-API-Key" /></Field>
+                    <Field label={uiText('Common.Key')}><Input mono value={auth.apiKeyName ?? ''} onChange={(e) => patchAuth({ apiKeyName: e.target.value })} placeholder="X-API-Key" /></Field>
                     <Field label="Value"><Input mono type="password" value={auth.apiKeyValue ?? ''} onChange={(e) => patchAuth({ apiKeyValue: e.target.value })} /></Field>
                   </div>
-                  <Field label="添加到">
+                  <Field label={uiText('ApiClient.AddTo')}>
                     <Select className="w-[200px]" value={auth.apiKeyIn ?? 'header'} onChange={(e) => patchAuth({ apiKeyIn: e.target.value as 'header' | 'query' })}>
-                      <option value="header">Header 请求头</option>
-                      <option value="query">Query 查询参数</option>
+                      <option value="header">{uiText('ApiClient.Header')}</option>
+                      <option value="query">{uiText('ApiClient.Query')}</option>
                     </Select>
                   </Field>
                 </div>
@@ -772,7 +766,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                   <Field label="Client ID"><Input mono value={auth.oauth2?.clientId ?? ''} onChange={(e) => patchAuth({ oauth2: { ...auth.oauth2, clientId: e.target.value } })} /></Field>
                   <Field label="Client Secret"><Input mono type="password" value={auth.oauth2?.clientSecret ?? ''} onChange={(e) => patchAuth({ oauth2: { ...auth.oauth2, clientSecret: e.target.value } })} /></Field>
                   <Field label="Scope"><Input mono value={auth.oauth2?.scope ?? ''} onChange={(e) => patchAuth({ oauth2: { ...auth.oauth2, scope: e.target.value } })} /></Field>
-                  <Field label="Access Token" hint="留空则发送时用 client_credentials 自动换取">
+                  <Field label="Access Token" hint={uiText('ApiClient.LeaveBlankToRequestAClient')}>
                     <Input mono type="password" value={auth.oauth2?.accessToken ?? ''} onChange={(e) => patchAuth({ oauth2: { ...auth.oauth2, accessToken: e.target.value } })} />
                   </Field>
                 </div>
@@ -782,15 +776,15 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
 
           {reqTab === 'headers' && (
             <div className="space-y-2">
-              <div className="text-[11.5px] text-muted-foreground">请求头值支持 {'{{变量}}'}；名称含 token / secret / key / cookie 等字样时会以密码形式遮蔽显示。</div>
-              <KVEditor items={cfg.headers} onChange={(items) => patch({ headers: items })} keyPlaceholder="Header 名称" valuePlaceholder="Header 值" maskSecret />
+              <div className="text-[11.5px] text-muted-foreground">{uiText('ApiClient.HeadersSupport')} {uiText('ApiClient.Variable')}{uiText('ApiClient.SensitiveHeaderValuesAreMasked')}</div>
+              <KVEditor items={cfg.headers} onChange={(items) => patch({ headers: items })} keyPlaceholder={uiText('ApiClient.Header2')} valuePlaceholder={uiText('ApiClient.HeaderValue')} maskSecret />
             </div>
           )}
 
           {reqTab === 'body' && (
             <div className="flex h-full min-h-[220px] flex-col gap-2">
               <div className="flex shrink-0 items-center gap-2">
-                <span className="text-[11.5px] text-muted-foreground">Body 类型</span>
+                <span className="text-[11.5px] text-muted-foreground">{uiText('ApiClient.BodyType')}</span>
                 <div className="flex gap-1">
                   {(['none', 'json', 'raw', 'form-data', 'urlencoded', 'binary'] as ApiBodyType[]).map((t) => (
                     <button key={t} className={cn('h-6 rounded px-2 text-[11.5px] font-mono', body.type === t ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground')} onClick={() => patchBody({ type: t })}>
@@ -806,19 +800,18 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                       onClick={() => {
                         try {
                           patchBody({ raw: JSON.stringify(JSON.parse(body.raw || ''), null, 2) })
-                          toast('success', '已格式化 JSON')
+                          toast('success', uiText('ApiClient.JsonFormatted'))
                         } catch (e) {
-                          toast('error', 'JSON 格式错误：' + errMsg(e))
+                          toast('error', uiText('Common.InvalidJson') + errMsg(e))
                         }
                       }}
                     >
-                      格式化 JSON
-                    </Button>
-                    <span className="ml-auto text-[11px] text-muted-foreground">支持 {'{{变量}}'} 替换</span>
+                      {uiText('ApiClient.FormatJson')}</Button>
+                    <span className="ml-auto text-[11px] text-muted-foreground">{uiText('ApiClient.Supports')} {uiText('ApiClient.Variable')}  {uiText('ApiClient.Substitution')}</span>
                   </>
                 )}
               </div>
-              {body.type === 'none' && <div className="rounded-lg border border-dashed border-border p-4 text-[12px] text-muted-foreground">该请求不携带 Body。</div>}
+              {body.type === 'none' && <div className="rounded-lg border border-dashed border-border p-4 text-[12px] text-muted-foreground">{uiText('ApiClient.NoRequestBody')}</div>}
               {(body.type === 'json' || body.type === 'raw') && (
                 <div className="min-h-[180px] flex-1 overflow-hidden rounded-lg border border-border">
                   <CodeEditor
@@ -833,7 +826,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                 </div>
               )}
               {body.type === 'urlencoded' && (
-                <KVEditor items={body.urlencoded?.length ? body.urlencoded : [newKV()]} onChange={(items) => patchBody({ urlencoded: items })} keyPlaceholder="字段名" valuePlaceholder="字段值" maskSecret />
+                <KVEditor items={body.urlencoded?.length ? body.urlencoded : [newKV()]} onChange={(items) => patchBody({ urlencoded: items })} keyPlaceholder={uiText('ApiClient.Field2')} valuePlaceholder={uiText('ApiClient.Value2')} maskSecret />
               )}
               {body.type === 'form-data' && (
                 <div className="overflow-hidden rounded-lg border border-border bg-card">
@@ -841,9 +834,9 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                     <thead className="bg-panel text-[11px] text-muted-foreground">
                       <tr>
                         <th className="w-[34px] px-2 py-1.5"></th>
-                        <th className="w-[26%] px-2 py-1.5 text-left font-medium">字段名</th>
-                        <th className="w-[86px] px-2 py-1.5 text-left font-medium">类型</th>
-                        <th className="px-2 py-1.5 text-left font-medium">值 / 文件</th>
+                        <th className="w-[26%] px-2 py-1.5 text-left font-medium">{uiText('ApiClient.Field')}</th>
+                        <th className="w-[86px] px-2 py-1.5 text-left font-medium">{uiText('Common.Type')}</th>
+                        <th className="px-2 py-1.5 text-left font-medium">{uiText('ApiClient.ValueFile')}</th>
                         <th className="w-[34px] px-1 py-1.5"></th>
                       </tr>
                     </thead>
@@ -853,7 +846,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                           <td className="px-2 py-1 text-center">
                             <input type="checkbox" className="accent-[var(--primary)]" checked={f.enabled} onChange={(e) => patchBody({ formData: (body.formData ?? []).map((x) => (x.id === f.id ? { ...x, enabled: e.target.checked } : x)) })} />
                           </td>
-                          <td className="px-1 py-1"><input className="h-6 w-full rounded px-1.5 font-mono text-[12px] outline-none focus:bg-muted/60" placeholder="字段名" value={f.key} onChange={(e) => patchBody({ formData: (body.formData ?? []).map((x) => (x.id === f.id ? { ...x, key: e.target.value } : x)) })} /></td>
+                          <td className="px-1 py-1"><input className="h-6 w-full rounded px-1.5 font-mono text-[12px] outline-none focus:bg-muted/60" placeholder={uiText('ApiClient.Field')} value={f.key} onChange={(e) => patchBody({ formData: (body.formData ?? []).map((x) => (x.id === f.id ? { ...x, key: e.target.value } : x)) })} /></td>
                           <td className="px-1 py-1">
                             <Select className="h-6 py-0 text-[11.5px]" value={f.kind ?? 'text'} onChange={(e) => patchBody({ formData: (body.formData ?? []).map((x) => (x.id === f.id ? { ...x, kind: e.target.value as 'text' | 'file' } : x)) })}>
                               <option value="text">text</option>
@@ -863,7 +856,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                           <td className="px-1 py-1">
                             {(f.kind ?? 'text') === 'file' ? (
                               <div className="flex items-center gap-1">
-                                <input className="h-6 min-w-0 flex-1 rounded px-1.5 font-mono text-[11.5px] outline-none focus:bg-muted/60" placeholder="本地文件路径" value={f.filePath ?? ''} onChange={(e) => patchBody({ formData: (body.formData ?? []).map((x) => (x.id === f.id ? { ...x, filePath: e.target.value } : x)) })} />
+                                <input className="h-6 min-w-0 flex-1 rounded px-1.5 font-mono text-[11.5px] outline-none focus:bg-muted/60" placeholder={uiText('ApiClient.LocalPath')} value={f.filePath ?? ''} onChange={(e) => patchBody({ formData: (body.formData ?? []).map((x) => (x.id === f.id ? { ...x, filePath: e.target.value } : x)) })} />
                                 <Button
                                   size="xs"
                                   variant="outline"
@@ -872,11 +865,10 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                                     if (p) patchBody({ formData: (body.formData ?? []).map((x) => (x.id === f.id ? { ...x, filePath: p } : x)) })
                                   }}
                                 >
-                                  <FileUp size={11} /> 选择
-                                </Button>
+                                  <FileUp size={11} />  {uiText('Common.Select')}</Button>
                               </div>
                             ) : (
-                              <input className="h-6 w-full rounded px-1.5 font-mono text-[12px] outline-none focus:bg-muted/60" placeholder="值" value={f.value} onChange={(e) => patchBody({ formData: (body.formData ?? []).map((x) => (x.id === f.id ? { ...x, value: e.target.value } : x)) })} />
+                              <input className="h-6 w-full rounded px-1.5 font-mono text-[12px] outline-none focus:bg-muted/60" placeholder={uiText('Common.Value')} value={f.value} onChange={(e) => patchBody({ formData: (body.formData ?? []).map((x) => (x.id === f.id ? { ...x, value: e.target.value } : x)) })} />
                             )}
                           </td>
                           <td className="px-1 py-1 text-center">
@@ -884,19 +876,18 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                           </td>
                         </tr>
                       ))}
-                      {(body.formData ?? []).length === 0 && <tr><td colSpan={5} className="py-4 text-center text-[12px] text-muted-foreground">暂无字段，点击下方按钮添加</td></tr>}
+                      {(body.formData ?? []).length === 0 && <tr><td colSpan={5} className="py-4 text-center text-[12px] text-muted-foreground">{uiText('ApiClient.NoFieldsYet')}</td></tr>}
                     </tbody>
                   </table>
                   <div className="border-t border-border p-1.5">
                     <Button size="xs" variant="ghost" icon={<Plus size={11} />} onClick={() => patchBody({ formData: [...(body.formData ?? []), { ...newKV(), kind: 'text' } as ApiFormField] })}>
-                      添加字段
-                    </Button>
+                      {uiText('ApiClient.AddField')}</Button>
                   </div>
                 </div>
               )}
               {body.type === 'binary' && (
                 <div className="flex items-center gap-2">
-                  <Input mono className="flex-1" placeholder="二进制文件本地路径" value={body.binaryFilePath ?? ''} onChange={(e) => patchBody({ binaryFilePath: e.target.value })} />
+                  <Input mono className="flex-1" placeholder={uiText('ApiClient.BinaryFilePath')} value={body.binaryFilePath ?? ''} onChange={(e) => patchBody({ binaryFilePath: e.target.value })} />
                   <Button
                     variant="outline"
                     size="md"
@@ -906,8 +897,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                       if (p) patchBody({ binaryFilePath: p })
                     }}
                   >
-                    选择文件
-                  </Button>
+                    {uiText('ApiClient.ChooseFile')}</Button>
                 </div>
               )}
             </div>
@@ -916,12 +906,12 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           {reqTab === 'scripts' && (
             <div className="space-y-3">
               <div className="rounded-lg bg-muted/60 px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
-                在独立沙箱中执行 Postman 风格脚本（不提供 Node/Require，仅支持 pm.* 常用 API）：<code className="font-mono">pm.environment.set / get · pm.globals · pm.variables · pm.response.json() / .code / .status · pm.test / pm.expect · console.log</code>
+                {uiText('ApiClient.RunPostmanStyleScriptsInAn')}<code className="font-mono">pm.environment.set / get · pm.globals · pm.variables · pm.response.json() / .code / .status · pm.test / pm.expect · console.log</code>
               </div>
               <div>
                 <div className="mb-1 flex items-center justify-between text-[12px] font-semibold">
-                  <span>Pre-request Script（请求前脚本）</span>
-                  <span className="text-[11px] font-normal text-muted-foreground">可调用 pm.environment.set 动态修改变量</span>
+                  <span>{uiText('ApiClient.PreRequestScript')}</span>
+                  <span className="text-[11px] font-normal text-muted-foreground">{uiText('ApiClient.UpdateVariablesWithPmEnvironmentSet')}</span>
                 </div>
                 <div className="h-[150px] overflow-hidden rounded-lg border border-border">
                   <CodeEditor language="javascript" value={cfg.scripts.preRequest ?? ''} onChange={(v) => patchScripts({ preRequest: v })} options={{ minimap: { enabled: false }, lineNumbers: 'on' }} />
@@ -929,8 +919,8 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               </div>
               <div>
                 <div className="mb-1 flex items-center justify-between text-[12px] font-semibold">
-                  <span>Tests（响应后测试脚本）</span>
-                  <Button variant="ghost" size="xs" icon={<Bot size={11} />} onClick={() => void aiGenerateTests()}>AI 生成测试</Button>
+                  <span>{uiText('ApiClient.PostResponseTests')}</span>
+                  <Button variant="ghost" size="xs" icon={<Bot size={11} />} onClick={() => void aiGenerateTests()}>{uiText('ApiClient.GenerateTests')}</Button>
                 </div>
                 <div className="h-[170px] overflow-hidden rounded-lg border border-border">
                   <CodeEditor language="javascript" value={cfg.scripts.test ?? ''} onChange={(v) => patchScripts({ test: v })} options={{ minimap: { enabled: false }, lineNumbers: 'on' }} />
@@ -957,11 +947,10 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               </Badge>
               <span className="text-[11.5px] text-muted-foreground">{fmtDuration(response.durationMs)}</span>
               <span className="text-[11.5px] text-muted-foreground">{fmtBytes(response.size)}</span>
-              {response.truncated && <Badge color="amber">响应过大已截断</Badge>}
+              {response.truncated && <Badge color="amber">{uiText('ApiClient.ResponseTruncated')}</Badge>}
               {response.tests.length > 0 && (
                 <Badge color={response.tests.every((t) => t.passed) ? 'green' : 'red'}>
-                  Tests {response.tests.filter((t) => t.passed).length}/{response.tests.length} 通过
-                </Badge>
+                  Tests {response.tests.filter((t) => t.passed).length}/{response.tests.length}  {uiText('Common.Passed')}</Badge>
               )}
             </>
           )}
@@ -984,24 +973,23 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                 <>
                   <button className={cn('h-5 rounded px-1.5 text-[11px]', bodyView === 'pretty' ? 'bg-muted font-medium' : 'text-muted-foreground')} onClick={() => setBodyView('pretty')}>Pretty</button>
                   <button className={cn('h-5 rounded px-1.5 text-[11px]', bodyView === 'raw' ? 'bg-muted font-medium' : 'text-muted-foreground')} onClick={() => setBodyView('raw')}>Raw</button>
-                  <IconButton size="sm" title="复制响应体" onClick={copyResponseBody}><Copy size={12} /></IconButton>
+                  <IconButton size="sm" title={uiText('ApiClient.CopyBody')} onClick={copyResponseBody}><Copy size={12} /></IconButton>
                 </>
               )}
-              <Button variant="ghost" size="xs" icon={<Bot size={11} />} onClick={() => void aiExplainResponse()}>AI 解释</Button>
-              <Button variant="ghost" size="xs" icon={<Bot size={11} />} onClick={() => void aiGenerateTests()}>AI 测试</Button>
-              <Button variant="ghost" size="xs" icon={<Bot size={11} />} onClick={() => void aiGenerateTypes()}>AI 类型</Button>
+              <Button variant="ghost" size="xs" icon={<Bot size={11} />} onClick={() => void aiExplainResponse()}>{uiText('Common.Explain')}</Button>
+              <Button variant="ghost" size="xs" icon={<Bot size={11} />} onClick={() => void aiGenerateTests()}>{uiText('ApiClient.Tests')}</Button>
+              <Button variant="ghost" size="xs" icon={<Bot size={11} />} onClick={() => void aiGenerateTypes()}>{uiText('ApiClient.Types')}</Button>
             </div>
           )}
         </div>
         <div className="min-h-0 flex-1 overflow-auto p-3">
           {sending && (
-            <div className="flex items-center justify-center gap-2 py-8 text-[12.5px] text-muted-foreground"><Loader2 size={14} className="animate-spin" /> 请求发送中…</div>
+            <div className="flex items-center justify-center gap-2 py-8 text-[12.5px] text-muted-foreground"><Loader2 size={14} className="animate-spin" />  {uiText('ApiClient.Sending2')}</div>
           )}
           {!sending && !response && (
             <div className="flex h-full flex-col items-center justify-center gap-1.5 text-[12.5px] text-muted-foreground">
               <Send size={22} />
-              点击「发送」或按 Ctrl/⌘ + Enter 查看响应
-            </div>
+              {uiText('ApiClient.SendARequestOrPressCtrl')}</div>
           )}
           {!sending && response && respTab === 'body' && (
             <>
@@ -1023,13 +1011,13 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                   <pre className="selectable whitespace-pre-wrap break-all rounded-lg border border-border bg-card p-3 font-mono text-[12px] leading-relaxed">{response.bodyText}</pre>
                 )
               ) : (
-                !isImageResponse && <div className="text-[12.5px] text-muted-foreground">（空响应体）</div>
+                !isImageResponse && <div className="text-[12.5px] text-muted-foreground">{uiText('ApiClient.EmptyBody')}</div>
               )}
               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-0.5 text-[11px] text-muted-foreground">
                 <span className="font-mono">{response.method} {response.finalUrl}</span>
                 {response.contentType && <span>Content-Type: {response.contentType}</span>}
                 {response.variableChanges && response.variableChanges.length > 0 && (
-                  <span className="text-primary">变量变更：{response.variableChanges.map((v) => `${v.scope}.${v.key}${v.value === null ? '(删除)' : '=' + v.value}`).join('，')}</span>
+                  <span className="text-primary">{uiText('ApiClient.VariableChanges')}{response.variableChanges.map((v) => `${v.scope}.${v.key}${v.value === null ? uiText('ApiClient.Deleted') : '=' + v.value}`).join('，')}</span>
                 )}
               </div>
             </>
@@ -1057,7 +1045,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           )}
           {!sending && response && respTab === 'tests' && (
             <div className="space-y-1.5">
-              {response.tests.length === 0 && <div className="text-[12.5px] text-muted-foreground">该请求没有测试结果。可在 Scripts → Tests 中编写 pm.test 断言，或使用「AI 生成测试」。</div>}
+              {response.tests.length === 0 && <div className="text-[12.5px] text-muted-foreground">{uiText('ApiClient.AddPmTestAssertionsUnderScripts')}</div>}
               {response.tests.map((t, i) => (
                 <div key={i} className={cn('flex items-start gap-2 rounded-lg border px-2.5 py-2 text-[12.5px]', t.passed ? 'border-emerald-500/30 bg-emerald-500/8' : 'border-destructive/30 bg-destructive/8')}>
                   {t.passed ? <Check size={14} className="mt-[2px] text-emerald-600" /> : <X size={14} className="mt-[2px] text-destructive" />}
@@ -1072,7 +1060,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           )}
           {!sending && response && respTab === 'logs' && (
             <pre className="selectable whitespace-pre-wrap break-all rounded-lg border border-border bg-card p-3 font-mono text-[12px] leading-relaxed">
-              {response.consoleLogs.length ? response.consoleLogs.join('\n') : '（脚本中没有 console.log 输出）'}
+              {response.consoleLogs.length ? response.consoleLogs.join('\n') : uiText('ApiClient.NoConsoleOutput')}
             </pre>
           )}
         </div>
@@ -1083,13 +1071,13 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       <Modal
         open={envMgrOpen}
         onClose={() => setEnvMgrOpen(false)}
-        title="API 环境与变量"
+        title={uiText('ApiClient.ApiEnvironments')}
         width={760}
-        footer={<Button variant="ghost" size="md" onClick={() => setEnvMgrOpen(false)}>关闭</Button>}
+        footer={<Button variant="ghost" size="md" onClick={() => setEnvMgrOpen(false)}>{uiText('Common.Close')}</Button>}
       >
         <div className="flex gap-3">
           <div className="w-[190px] shrink-0 space-y-1">
-            <div className="mb-1 text-[11.5px] text-muted-foreground">环境列表（仅用于 API 请求变量）</div>
+            <div className="mb-1 text-[11.5px] text-muted-foreground">{uiText('ApiClient.ApiEnvironments2')}</div>
             {envs.map((e) => (
               <button
                 key={e.id}
@@ -1097,36 +1085,34 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                 onClick={() => startEditEnv(e)}
               >
                 <span className="min-w-0 flex-1 truncate">{e.name}</span>
-                {e.isProduction && <Badge color="red">生产</Badge>}
+                {e.isProduction && <Badge color="red">{uiText('MiscSidebar.Production')}</Badge>}
               </button>
             ))}
-            {envs.length === 0 && <div className="rounded-md border border-dashed border-border px-2 py-4 text-center text-[11.5px] text-muted-foreground">还没有 API 环境</div>}
+            {envs.length === 0 && <div className="rounded-md border border-dashed border-border px-2 py-4 text-center text-[11.5px] text-muted-foreground">{uiText('ApiClient.NoEnvironmentsYet')}</div>}
             <Button variant="outline" size="sm" icon={<Plus size={12} />} className="mt-2 w-full" onClick={startNewEnv}>
-              新建环境
-            </Button>
+              {uiText('Common.NewEnvironment')}</Button>
           </div>
           <div className="min-w-0 flex-1">
             {envEdit ? (
               <div className="space-y-3">
-                <Field label="环境名称" required>
-                  <Input value={envEdit.name} placeholder="如：Development / Testing / Production" onChange={(e) => setEnvEdit({ ...envEdit, name: e.target.value })} />
+                <Field label={uiText('Common.EnvironmentName')} required>
+                  <Input value={envEdit.name} placeholder={uiText('ApiClient.EGDevelopmentTestProduction')} onChange={(e) => setEnvEdit({ ...envEdit, name: e.target.value })} />
                 </Field>
                 <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
                   <input type="checkbox" className="accent-[var(--primary)]" checked={envEdit.isProduction} onChange={(e) => setEnvEdit({ ...envEdit, isProduction: e.target.checked })} />
-                  标记为生产环境（切换该环境时显示明显标识，写操作需额外确认）
-                </label>
+                  {uiText('ApiClient.ProductionAdditionalWarnings')}</label>
                 <div>
                   <div className="mb-1 flex items-center justify-between">
-                    <div className="text-[12px] font-medium">环境变量（请求中用 {'{{变量名}}'} 引用，如 {'{{base_url}}'}）</div>
-                    <Button variant="outline" size="xs" icon={<Plus size={11} />} onClick={() => setEnvEdit({ ...envEdit, vars: [...envEdit.vars, newKV()] })}>添加变量</Button>
+                    <div className="text-[12px] font-medium">{uiText('ApiClient.VariablesUse')} {uiText('ApiClient.Name')}  {uiText('ApiClient.InRequestsEG')} {'{{base_url}}'}）</div>
+                    <Button variant="outline" size="xs" icon={<Plus size={11} />} onClick={() => setEnvEdit({ ...envEdit, vars: [...envEdit.vars, newKV()] })}>{uiText('ApiClient.AddVariable')}</Button>
                   </div>
                   <div className="max-h-[240px] space-y-1 overflow-y-auto">
                     {envEdit.vars.map((v) => (
                       <div key={v.id} className="flex items-center gap-1.5">
                         <input type="checkbox" className="accent-[var(--primary)]" checked={v.enabled} onChange={(e) => setEnvEdit({ ...envEdit, vars: envEdit.vars.map((x) => (x.id === v.id ? { ...x, enabled: e.target.checked } : x)) })} />
-                        <input className="field-sm w-[140px] shrink-0 font-mono text-[12px]" placeholder="变量名" value={v.key} onChange={(e) => setEnvEdit({ ...envEdit, vars: envEdit.vars.map((x) => (x.id === v.id ? { ...x, key: e.target.value } : x)) })} />
-                        <input className="field-sm min-w-0 flex-1 font-mono text-[12px]" placeholder="变量值，如 http://localhost:8080" value={v.value} onChange={(e) => setEnvEdit({ ...envEdit, vars: envEdit.vars.map((x) => (x.id === v.id ? { ...x, value: e.target.value } : x)) })} />
-                        <IconButton size="sm" title="删除变量" onClick={() => setEnvEdit({ ...envEdit, vars: envEdit.vars.filter((x) => x.id !== v.id) })}>
+                        <input className="field-sm w-[140px] shrink-0 font-mono text-[12px]" placeholder={uiText('ApiClient.Variable2')} value={v.key} onChange={(e) => setEnvEdit({ ...envEdit, vars: envEdit.vars.map((x) => (x.id === v.id ? { ...x, key: e.target.value } : x)) })} />
+                        <input className="field-sm min-w-0 flex-1 font-mono text-[12px]" placeholder={uiText('ApiClient.VariableValue')} value={v.value} onChange={(e) => setEnvEdit({ ...envEdit, vars: envEdit.vars.map((x) => (x.id === v.id ? { ...x, value: e.target.value } : x)) })} />
+                        <IconButton size="sm" title={uiText('ApiClient.DeleteVariable')} onClick={() => setEnvEdit({ ...envEdit, vars: envEdit.vars.filter((x) => x.id !== v.id) })}>
                           <Trash2 size={12} className="text-destructive" />
                         </IconButton>
                       </div>
@@ -1134,18 +1120,18 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                   </div>
                 </div>
                 <div className="flex items-center gap-2 pt-1">
-                  <Button variant="primary" size="sm" loading={envSaving} onClick={() => void saveEnvDraft()}>{envEdit.id ? '保存环境' : '创建环境'}</Button>
+                  <Button variant="primary" size="sm" loading={envSaving} onClick={() => void saveEnvDraft()}>{envEdit.id ? uiText('ApiClient.SaveEnvironment') : uiText('ApiClient.CreateEnvironment')}</Button>
                   {envEdit.id && (
-                    <Button variant="ghost" size="sm" icon={<Trash2 size={12} />} onClick={() => { const cur = envs.find((x) => x.id === envEdit.id); if (cur) void removeEnvDraft(cur) }}>删除环境</Button>
+                    <Button variant="ghost" size="sm" icon={<Trash2 size={12} />} onClick={() => { const cur = envs.find((x) => x.id === envEdit.id); if (cur) void removeEnvDraft(cur) }}>{uiText('Common.DeleteEnvironment')}</Button>
                   )}
-                  <Button variant="ghost" size="sm" onClick={() => setEnvEdit(null)}>取消</Button>
+                  <Button variant="ghost" size="sm" onClick={() => setEnvEdit(null)}>{uiText('Common.Cancel')}</Button>
                 </div>
               </div>
             ) : (
               <div className="flex h-full min-h-[200px] flex-col items-center justify-center gap-2 text-[12.5px] text-muted-foreground">
                 <Globe size={26} />
-                <div>从左侧选择一个环境进行编辑，或点击「新建环境」</div>
-                <div className="text-[11.5px]">API 环境变量仅作用于 API 请求；连接管理里的「环境」用于给数据库 / SSH 等连接分组。</div>
+                <div>{uiText('ApiClient.SelectAnEnvironmentOrCreateOne')}</div>
+                <div className="text-[11.5px]">{uiText('ApiClient.ApiVariablesApplyToRequestsOnly')}</div>
               </div>
             )}
           </div>
@@ -1153,16 +1139,16 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       </Modal>
 
       {/* 历史弹窗 */}
-      <Modal open={historyOpen} onClose={() => setHistoryOpen(false)} title="API 请求历史" width={860} footer={<Button variant="ghost" size="md" onClick={() => setHistoryOpen(false)}>关闭</Button>}>
+      <Modal open={historyOpen} onClose={() => setHistoryOpen(false)} title={uiText('ApiClient.RequestHistory')} width={860} footer={<Button variant="ghost" size="md" onClick={() => setHistoryOpen(false)}>{uiText('Common.Close')}</Button>}>
         <div className="max-h-[56vh] overflow-y-auto">
           {history.length === 0 ? (
-            <div className="py-8 text-center text-[12.5px] text-muted-foreground">暂无发送记录</div>
+            <div className="py-8 text-center text-[12.5px] text-muted-foreground">{uiText('ApiClient.NoRequests')}</div>
           ) : (
             <table className="w-full text-[12px]">
-              <thead className="sticky top-0 bg-panel text-[11px] text-muted-foreground"><tr><th className="px-2 py-1.5 text-left font-medium">时间</th><th className="px-2 py-1.5 text-left font-medium">方法</th><th className="px-2 py-1.5 text-left font-medium">URL</th><th className="px-2 py-1.5 text-left font-medium">状态</th><th className="px-2 py-1.5 text-right font-medium">耗时</th></tr></thead>
+              <thead className="sticky top-0 bg-panel text-[11px] text-muted-foreground"><tr><th className="px-2 py-1.5 text-left font-medium">{uiText('Common.Time')}</th><th className="px-2 py-1.5 text-left font-medium">{uiText('Common.Method')}</th><th className="px-2 py-1.5 text-left font-medium">URL</th><th className="px-2 py-1.5 text-left font-medium">{uiText('Common.Status')}</th><th className="px-2 py-1.5 text-right font-medium">{uiText('Common.Duration')}</th></tr></thead>
               <tbody>
                 {history.map((h) => (
-                  <tr key={h.id} className="cursor-pointer border-t border-border hover:bg-muted/60" onClick={() => void loadHistoryEntry(h)} title="点击载入该历史请求到编辑器">
+                  <tr key={h.id} className="cursor-pointer border-t border-border hover:bg-muted/60" onClick={() => void loadHistoryEntry(h)} title={uiText('ApiClient.LoadInEditor')}>
                     <td className="whitespace-nowrap px-2 py-1.5 text-muted-foreground">{fmtTime(h.ts)}</td>
                     <td className="px-2 py-1.5 font-mono font-bold" style={{ color: methodColor(h.method) }}>{h.method}</td>
                     <td className="max-w-[380px] truncate px-2 py-1.5 font-mono" title={h.url}>{h.url}</td>
@@ -1179,14 +1165,13 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             variant="ghost"
             size="sm"
             onClick={async () => {
-              const ok = await confirm({ title: '清空历史', message: '确定清空全部 API 请求历史吗？', tone: 'danger', confirmLabel: '清空' })
+              const ok = await confirm({ title: uiText('ApiClient.ClearHistory'), message: uiText('ApiClient.ClearAllRequestHistory'), tone: 'danger', confirmLabel: uiText('Common.Clear') })
               if (!ok) return
               await api.api.clearHistory()
               setHistory([])
             }}
           >
-            清空历史
-          </Button>
+            {uiText('ApiClient.ClearHistory')}</Button>
         </div>
       </Modal>
 
@@ -1194,18 +1179,18 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       <Modal
         open={!!genOpen}
         onClose={() => setGenOpen(null)}
-        title={<span className="flex items-center gap-2"><Bot size={15} className="text-primary" /> AI 生成请求</span>}
+        title={<span className="flex items-center gap-2"><Bot size={15} className="text-primary" />  {uiText('ApiClient.GenerateRequest')}</span>}
         width={520}
         footer={
           <>
-            <Button variant="ghost" size="md" onClick={() => setGenOpen(null)}>取消</Button>
-            <Button variant="primary" size="md" loading={genOpen?.loading} disabled={!genOpen?.desc.trim()} onClick={() => void runGenerate()}>生成并填入编辑器</Button>
+            <Button variant="ghost" size="md" onClick={() => setGenOpen(null)}>{uiText('Common.Cancel')}</Button>
+            <Button variant="primary" size="md" loading={genOpen?.loading} disabled={!genOpen?.desc.trim()} onClick={() => void runGenerate()}>{uiText('ApiClient.GenerateAndInsert')}</Button>
           </>
         }
       >
         <div className="space-y-2">
-          <div className="text-[12.5px] text-muted-foreground">用自然语言描述接口，AI 会生成请求方法、URL、参数、Headers、认证与 Body（生成后会覆盖当前编辑器内容，保存前不会影响已保存的请求）。</div>
-          <textarea autoFocus className="field h-[110px] resize-none py-2" placeholder="例如：POST 到 https://api.example.com/v1/orders，JSON body 传 userId 和 items 数组，使用 Bearer token 认证" value={genOpen?.desc ?? ''} onChange={(e) => setGenOpen((g) => (g ? { ...g, desc: e.target.value } : g))} />
+          <div className="text-[12.5px] text-muted-foreground">{uiText('ApiClient.DescribeTheEndpointToGenerateA')}</div>
+          <textarea autoFocus className="field h-[110px] resize-none py-2" placeholder={uiText('ApiClient.PostAnOrderWithAJson')} value={genOpen?.desc ?? ''} onChange={(e) => setGenOpen((g) => (g ? { ...g, desc: e.target.value } : g))} />
         </div>
       </Modal>
 
@@ -1231,12 +1216,12 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         footer={
           <>
             {aiModal?.actionLabel && aiModal.onAction && <Button variant="primary" size="md" onClick={aiModal.onAction}>{aiModal.actionLabel}</Button>}
-            <Button variant="ghost" size="md" onClick={() => setAiModal(null)}>关闭</Button>
+            <Button variant="ghost" size="md" onClick={() => setAiModal(null)}>{uiText('Common.Close')}</Button>
           </>
         }
       >
         {aiModal?.loading ? (
-          <div className="flex items-center justify-center gap-2 py-10 text-[12.5px] text-muted-foreground"><Spinner /> AI 思考中…</div>
+          <div className="flex items-center justify-center gap-2 py-10 text-[12.5px] text-muted-foreground"><Spinner />  {uiText('Common.Thinking')}</div>
         ) : (
           <div className="max-h-[60vh] overflow-y-auto">
             <SimpleMarkdown text={aiModal?.text || ''} />

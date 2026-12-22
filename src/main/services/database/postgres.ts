@@ -31,7 +31,6 @@ export class PostgresAdapter implements DbAdapter {
   private pool: pg.Pool | null = null
   /** 按数据库名懒加载的额外连接池（SQL 编辑器选中非默认数据库时使用） */
   private dbPools = new Map<string, pg.Pool>()
-  private activeClient: pg.PoolClient | null = null
 
   constructor(
     readonly connectionId: string,
@@ -126,7 +125,23 @@ export class PostgresAdapter implements DbAdapter {
     let client: pg.PoolClient | null = null
     try {
       client = await this.poolFor(opts?.database).connect()
-      this.activeClient = client
+      const pid = Number((client as unknown as { processID: number }).processID)
+      opts?.control?.attach(async () => {
+        if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('无效的 PostgreSQL 进程标识')
+        const admin = new pg.Client({
+          host: this.config.host || '127.0.0.1', port: this.config.port || 5432,
+          user: this.config.username || 'postgres', password: this.secrets.password || '',
+          database: opts?.database || this.currentDatabase(), ssl: this.config.ssl ? { rejectUnauthorized: false } : undefined,
+          connectionTimeoutMillis: this.config.timeoutMs || 10000, query_timeout: 5000
+        })
+        try {
+          await admin.connect()
+          const result = await admin.query('SELECT pg_cancel_backend($1) AS stopped', [pid])
+          if (!result.rows[0]?.stopped) throw new Error('PostgreSQL 未能取消该查询')
+        } finally {
+          await admin.end()
+        }
+      })
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const res: any = await (client.query as any)({ text: sql, values: params, rowMode: 'object' })
       const maxRows = opts?.maxRows ?? 50000
@@ -155,19 +170,13 @@ export class PostgresAdapter implements DbAdapter {
     } catch (e) {
       return { columns: [], rows: [], rowCount: 0, affectedRows: null, durationMs: performance.now() - start, error: errorToFields(e) }
     } finally {
-      if (this.activeClient === client) this.activeClient = null
+      await opts?.control?.detach()
       try {
         client?.release()
       } catch {
         /* ignore */
       }
     }
-  }
-
-  async cancelQuery(): Promise<void> {
-    const pid = Number((this.activeClient as unknown as { processID?: number } | null)?.processID ?? 0)
-    if (!pid) return
-    await this.ensure().query('SELECT pg_cancel_backend($1)', [pid])
   }
 
   async query(sql: string, opts?: QueryOptions): Promise<RawQueryResult & { error?: ReturnType<typeof errorToFields> }> {

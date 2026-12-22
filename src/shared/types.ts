@@ -220,6 +220,7 @@ export interface QueryResult {
 }
 
 export interface SqlExecuteRequest {
+  queryId?: string
   connectionId: string
   sql: string
   mode?: SqlExecutionMode

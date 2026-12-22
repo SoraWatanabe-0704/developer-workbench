@@ -1,3 +1,5 @@
+import { uiText } from '../lib/i18n'
+import { loadObjects } from '../lib/tableIndex'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, ArrowRightLeft, Columns3, Download, FileUp, GitCompare, Plus, RefreshCw, Table2, Trash2, Upload } from 'lucide-react'
 import type { Connection, DbDialect, SchemaDiffResult, TableStructure, WorkspaceTab } from '@shared/types'
@@ -98,18 +100,18 @@ export function CreateTableModal({ open, connectionId, database, schema, onClose
   const sql = useMemo(() => (table.trim() && validColumns.length ? generateCreateTableSql(dialect, schema, table.trim(), validColumns) : ''), [dialect, schema, table, validColumns])
 
   const submit = async (): Promise<void> => {
-    if (!table.trim()) return toast('warning', '请输入表名')
-    if (validColumns.length === 0) return toast('warning', '请至少定义一列')
-    if (new Set(validColumns.map((c) => c.name.trim())).size !== validColumns.length) return toast('warning', '列名不能重复')
+    if (!table.trim()) return toast('warning', uiText('DbDialogs.EnterTableName'))
+    if (validColumns.length === 0) return toast('warning', uiText('DbDialogs.DefineAtLeastOneColumn'))
+    if (new Set(validColumns.map((c) => c.name.trim())).size !== validColumns.length) return toast('warning', uiText('DbDialogs.DuplicateColumnName'))
     setBusy(true)
     try {
       const res = await executeSqlWithConfirm(connectionId, [sql], { database })
       if (res.ok) {
-        toast('success', `表 ${table.trim()} 已创建`)
+        toast('success', uiText('DbDialogs.CreatedTable', table.trim()))
         onDone?.(table.trim())
         onClose()
       } else {
-        toast('error', '创建失败：' + res.errors.join('; '))
+        toast('error', uiText('Common.CreateFailed') + res.errors.join('; '))
       }
     } finally {
       setBusy(false)
@@ -117,42 +119,42 @@ export function CreateTableModal({ open, connectionId, database, schema, onClose
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={`新建表${database ? ` · ${database}` : ''}`} width={860}
+    <Modal open={open} onClose={onClose} title={uiText('DbDialogs.NewTable', database ? ` · ${database}` : '')} width={860}
       footer={
         <>
-          <Button variant="ghost" size="md" onClick={onClose}>取消</Button>
-          <Button variant="outline" size="md" onClick={() => setPreview(preview ? '' : sql)}>预览 SQL</Button>
-          <Button variant="primary" size="md" loading={busy} onClick={() => void submit()}>创建表</Button>
+          <Button variant="ghost" size="md" onClick={onClose}>{uiText('Common.Cancel')}</Button>
+          <Button variant="outline" size="md" onClick={() => setPreview(preview ? '' : sql)}>{uiText('DbDialogs.PreviewSql')}</Button>
+          <Button variant="primary" size="md" loading={busy} onClick={() => void submit()}>{uiText('DbDialogs.CreateTable')}</Button>
         </>
       }
     >
       <div className="space-y-3">
-        <Field label="表名" required>
-          <Input autoFocus mono value={table} onChange={(e) => setTable(e.target.value)} placeholder="例如 users" />
+        <Field label={uiText('DbDialogs.TableName')} required>
+          <Input autoFocus mono value={table} onChange={(e) => setTable(e.target.value)} placeholder={uiText('DbDialogs.EGUsers')} />
         </Field>
         <div className="overflow-hidden rounded-lg border border-border">
           <table className="w-full text-[12px]">
             <thead className="bg-panel text-[11px] text-muted-foreground">
               <tr>
-                <th className="px-2 py-1.5 text-left font-medium">列名</th>
-                <th className="px-2 py-1.5 text-left font-medium">类型</th>
-                <th className="px-2 py-1.5 text-center font-medium">可空</th>
-                <th className="px-2 py-1.5 text-center font-medium">主键</th>
-                <th className="px-2 py-1.5 text-center font-medium">自增</th>
-                <th className="px-2 py-1.5 text-left font-medium">默认值</th>
+                <th className="px-2 py-1.5 text-left font-medium">{uiText('Common.Column')}</th>
+                <th className="px-2 py-1.5 text-left font-medium">{uiText('Common.Type')}</th>
+                <th className="px-2 py-1.5 text-center font-medium">{uiText('Common.Nullable')}</th>
+                <th className="px-2 py-1.5 text-center font-medium">{uiText('Common.PrimaryKey')}</th>
+                <th className="px-2 py-1.5 text-center font-medium">{uiText('DbDialogs.AutoIncrement')}</th>
+                <th className="px-2 py-1.5 text-left font-medium">{uiText('Common.Default')}</th>
                 <th className="w-8"></th>
               </tr>
             </thead>
             <tbody>
               {columns.map((c, i) => (
                 <tr key={i} className="border-t border-border">
-                  <td className="px-1.5 py-1"><input className="field-sm w-full font-mono" value={c.name} onChange={(e) => setColumns(columns.map((x, idx) => (idx === i ? { ...x, name: e.target.value } : x)))} placeholder="列名" /></td>
+                  <td className="px-1.5 py-1"><input className="field-sm w-full font-mono" value={c.name} onChange={(e) => setColumns(columns.map((x, idx) => (idx === i ? { ...x, name: e.target.value } : x)))} placeholder={uiText('Common.Column')} /></td>
                   <td className="px-1.5 py-1"><input className="field-sm w-full font-mono" list={`types-${dialect}`} value={c.dataType} onChange={(e) => setColumns(columns.map((x, idx) => (idx === i ? { ...x, dataType: e.target.value } : x)))} /></td>
                   <td className="px-1.5 py-1 text-center"><input type="checkbox" className="accent-[var(--primary)]" checked={c.nullable} onChange={(e) => setColumns(columns.map((x, idx) => (idx === i ? { ...x, nullable: e.target.checked } : x)))} /></td>
                   <td className="px-1.5 py-1 text-center"><input type="checkbox" className="accent-[var(--primary)]" checked={c.primaryKey} onChange={(e) => setColumns(columns.map((x, idx) => (idx === i ? { ...x, primaryKey: e.target.checked, nullable: e.target.checked ? false : x.nullable } : x)))} /></td>
                   <td className="px-1.5 py-1 text-center"><input type="checkbox" className="accent-[var(--primary)]" checked={c.autoIncrement} onChange={(e) => setColumns(columns.map((x, idx) => (idx === i ? { ...x, autoIncrement: e.target.checked } : x)))} /></td>
-                  <td className="px-1.5 py-1"><input className="field-sm w-full font-mono" value={c.defaultValue} onChange={(e) => setColumns(columns.map((x, idx) => (idx === i ? { ...x, defaultValue: e.target.value } : x)))} placeholder="如 0 / 'x' / CURRENT_TIMESTAMP" /></td>
-                  <td className="px-1 py-1 text-center"><IconButton size="sm" title="删除列" onClick={() => setColumns(columns.filter((_, idx) => idx !== i))}><Trash2 size={12} className="text-destructive" /></IconButton></td>
+                  <td className="px-1.5 py-1"><input className="field-sm w-full font-mono" value={c.defaultValue} onChange={(e) => setColumns(columns.map((x, idx) => (idx === i ? { ...x, defaultValue: e.target.value } : x)))} placeholder={uiText('DbDialogs.EGXCurrentTimestamp')} /></td>
+                  <td className="px-1 py-1 text-center"><IconButton size="sm" title={uiText('DbDialogs.DeleteColumn')} onClick={() => setColumns(columns.filter((_, idx) => idx !== i))}><Trash2 size={12} className="text-destructive" /></IconButton></td>
                 </tr>
               ))}
             </tbody>
@@ -160,8 +162,7 @@ export function CreateTableModal({ open, connectionId, database, schema, onClose
           <datalist id={`types-${dialect}`}>{TYPE_HINTS[dialect].map((t) => <option key={t} value={t} />)}</datalist>
         </div>
         <Button variant="outline" size="xs" icon={<Plus size={12} />} onClick={() => setColumns([...columns, { name: '', dataType: TYPE_HINTS[dialect][2], nullable: true, primaryKey: false, autoIncrement: false, defaultValue: '' }])}>
-          添加列
-        </Button>
+          {uiText('DbDialogs.AddColumn')}</Button>
         {(preview || sql) && (
           <pre className="selectable max-h-[180px] overflow-auto rounded-lg border border-border bg-panel p-2.5 font-mono text-[11.5px] leading-relaxed">{preview || sql}</pre>
         )}
@@ -207,7 +208,7 @@ function buildAlterStatements(dialect: DbDialect, schema: string | undefined, ta
     const defChanged = orig.defaultValue !== c.defaultValue
     if (!typeChanged && !nullChanged && !defChanged) continue
     if (dialect === 'sqlite') {
-      warnings.push(`SQLite 不支持直接修改列「${name}」的类型 / 约束；如需修改请重建表`)
+      warnings.push(uiText('DbDialogs.RebuildTheSqliteTableToChange', name))
       continue
     }
     if (dialect === 'mysql') {
@@ -280,16 +281,16 @@ export function AlterTableModal({ open, connectionId, database, schema, table, s
   )
 
   const submit = async (): Promise<void> => {
-    if (statements.length === 0) return toast('info', '没有需要执行的变更')
+    if (statements.length === 0) return toast('info', uiText('DbDialogs.NoChanges'))
     setBusy(true)
     try {
       const res = await executeSqlWithConfirm(connectionId, statements, { database })
       if (res.ok) {
-        toast('success', `表结构已更新（${res.executed} 条语句）`)
+        toast('success', uiText('DbDialogs.SchemaUpdatedStatements', res.executed))
         onDone()
         onClose()
       } else {
-        toast('error', `修改失败：${res.errors[0]}`)
+        toast('error', uiText('DbDialogs.UpdateFailed', res.errors[0]))
       }
     } finally {
       setBusy(false)
@@ -297,11 +298,11 @@ export function AlterTableModal({ open, connectionId, database, schema, table, s
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={`编辑表结构 · ${table}`} width={920}
+    <Modal open={open} onClose={onClose} title={uiText('DbDialogs.EditSchema', table)} width={920}
       footer={
         <>
-          <Button variant="ghost" size="md" onClick={onClose}>取消</Button>
-          <Button variant="primary" size="md" loading={busy} disabled={statements.length === 0} onClick={() => void submit()}>执行变更（{statements.length}）</Button>
+          <Button variant="ghost" size="md" onClick={onClose}>{uiText('Common.Cancel')}</Button>
+          <Button variant="primary" size="md" loading={busy} disabled={statements.length === 0} onClick={() => void submit()}>{uiText('DbDialogs.ApplyChanges')}{statements.length}）</Button>
         </>
       }
     >
@@ -310,27 +311,27 @@ export function AlterTableModal({ open, connectionId, database, schema, table, s
           <table className="w-full text-[12px]">
             <thead className="bg-panel text-[11px] text-muted-foreground">
               <tr>
-                <th className="px-2 py-1.5 text-left font-medium">列名（已有列不可改名）</th>
-                <th className="px-2 py-1.5 text-left font-medium">类型</th>
-                <th className="px-2 py-1.5 text-center font-medium">可空</th>
-                <th className="px-2 py-1.5 text-center font-medium">主键</th>
-                <th className="px-2 py-1.5 text-left font-medium">默认值</th>
-                <th className="w-16 px-2 py-1.5 text-center font-medium">操作</th>
+                <th className="px-2 py-1.5 text-left font-medium">{uiText('DbDialogs.ColumnCannotRenameExistingColumns')}</th>
+                <th className="px-2 py-1.5 text-left font-medium">{uiText('Common.Type')}</th>
+                <th className="px-2 py-1.5 text-center font-medium">{uiText('Common.Nullable')}</th>
+                <th className="px-2 py-1.5 text-center font-medium">{uiText('Common.PrimaryKey')}</th>
+                <th className="px-2 py-1.5 text-left font-medium">{uiText('Common.Default')}</th>
+                <th className="w-16 px-2 py-1.5 text-center font-medium">{uiText('Common.Actions')}</th>
               </tr>
             </thead>
             <tbody>
               {columns.map((c, i) => (
                 <tr key={i} className={cn('border-t border-border', c.dropped && 'opacity-50 line-through')}>
-                  <td className="px-1.5 py-1"><input className="field-sm w-full font-mono" disabled={!!c.original} value={c.name} onChange={(e) => setColumns(columns.map((x, idx) => (idx === i ? { ...x, name: e.target.value } : x)))} placeholder="新列名" /></td>
+                  <td className="px-1.5 py-1"><input className="field-sm w-full font-mono" disabled={!!c.original} value={c.name} onChange={(e) => setColumns(columns.map((x, idx) => (idx === i ? { ...x, name: e.target.value } : x)))} placeholder={uiText('DbDialogs.NewColumn')} /></td>
                   <td className="px-1.5 py-1"><input className="field-sm w-full font-mono" list={`alter-types-${dialect}`} disabled={!!c.dropped || (!!c.original && dialect === 'sqlite')} value={c.dataType} onChange={(e) => setColumns(columns.map((x, idx) => (idx === i ? { ...x, dataType: e.target.value } : x)))} /></td>
                   <td className="px-1.5 py-1 text-center"><input type="checkbox" className="accent-[var(--primary)]" disabled={!!c.dropped || !!c.original} checked={c.nullable} onChange={(e) => setColumns(columns.map((x, idx) => (idx === i ? { ...x, nullable: e.target.checked } : x)))} /></td>
                   <td className="px-1.5 py-1 text-center"><input type="checkbox" className="accent-[var(--primary)]" disabled={!!c.dropped} checked={c.primaryKey} onChange={(e) => setColumns(columns.map((x, idx) => (idx === i ? { ...x, primaryKey: e.target.checked } : x)))} /></td>
                   <td className="px-1.5 py-1"><input className="field-sm w-full font-mono" disabled={!!c.dropped} value={c.defaultValue} onChange={(e) => setColumns(columns.map((x, idx) => (idx === i ? { ...x, defaultValue: e.target.value } : x)))} /></td>
                   <td className="px-1 py-1 text-center">
                     {c.original ? (
-                      <button className="text-[11px] text-destructive hover:underline" onClick={() => setColumns(columns.map((x, idx) => (idx === i ? { ...x, dropped: !x.dropped } : x)))}>{c.dropped ? '撤销' : '删除'}</button>
+                      <button className="text-[11px] text-destructive hover:underline" onClick={() => setColumns(columns.map((x, idx) => (idx === i ? { ...x, dropped: !x.dropped } : x)))}>{c.dropped ? uiText('DbDialogs.Undo') : uiText('Common.Delete')}</button>
                     ) : (
-                      <IconButton size="sm" title="移除" onClick={() => setColumns(columns.filter((_, idx) => idx !== i))}><Trash2 size={12} className="text-destructive" /></IconButton>
+                      <IconButton size="sm" title={uiText('Common.Remove')} onClick={() => setColumns(columns.filter((_, idx) => idx !== i))}><Trash2 size={12} className="text-destructive" /></IconButton>
                     )}
                   </td>
                 </tr>
@@ -340,13 +341,12 @@ export function AlterTableModal({ open, connectionId, database, schema, table, s
           <datalist id={`alter-types-${dialect}`}>{TYPE_HINTS[dialect].map((t) => <option key={t} value={t} />)}</datalist>
         </div>
         <Button variant="outline" size="xs" icon={<Plus size={12} />} onClick={() => setColumns([...columns, { name: '', dataType: TYPE_HINTS[dialect][2], nullable: true, primaryKey: false, autoIncrement: false, defaultValue: '' }])}>
-          添加列
-        </Button>
+          {uiText('DbDialogs.AddColumn')}</Button>
 
         <div>
-          <div className="mb-1 text-[12px] font-semibold">已有索引</div>
+          <div className="mb-1 text-[12px] font-semibold">{uiText('DbDialogs.ExistingIndexes')}</div>
           {structure.indexes.length === 0 ? (
-            <div className="text-[12px] text-muted-foreground">没有索引</div>
+            <div className="text-[12px] text-muted-foreground">{uiText('Common.NoIndexes')}</div>
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {structure.indexes.map((idx) => (
@@ -360,17 +360,17 @@ export function AlterTableModal({ open, connectionId, database, schema, table, s
         </div>
 
         <div>
-          <div className="mb-1 text-[12px] font-semibold">新增索引</div>
+          <div className="mb-1 text-[12px] font-semibold">{uiText('DbDialogs.NewIndex')}</div>
           <div className="space-y-1.5">
             {newIndexes.map((idx, i) => (
               <div key={i} className="flex items-center gap-1.5">
-                <input className="field-sm w-[180px] font-mono" placeholder="索引名" value={idx.name} onChange={(e) => setNewIndexes(newIndexes.map((x, n) => (n === i ? { ...x, name: e.target.value } : x)))} />
-                <input className="field-sm min-w-0 flex-1 font-mono" placeholder="列名（逗号分隔）" value={idx.columns} onChange={(e) => setNewIndexes(newIndexes.map((x, n) => (n === i ? { ...x, columns: e.target.value } : x)))} />
+                <input className="field-sm w-[180px] font-mono" placeholder={uiText('Common.IndexName')} value={idx.name} onChange={(e) => setNewIndexes(newIndexes.map((x, n) => (n === i ? { ...x, name: e.target.value } : x)))} />
+                <input className="field-sm min-w-0 flex-1 font-mono" placeholder={uiText('DbDialogs.ColumnsCommaSeparated')} value={idx.columns} onChange={(e) => setNewIndexes(newIndexes.map((x, n) => (n === i ? { ...x, columns: e.target.value } : x)))} />
                 <label className="flex shrink-0 items-center gap-1 text-[12px]"><input type="checkbox" className="accent-[var(--primary)]" checked={idx.unique} onChange={(e) => setNewIndexes(newIndexes.map((x, n) => (n === i ? { ...x, unique: e.target.checked } : x)))} /> UNIQUE</label>
-                <IconButton size="sm" title="移除" onClick={() => setNewIndexes(newIndexes.filter((_, n) => n !== i))}><Trash2 size={12} /></IconButton>
+                <IconButton size="sm" title={uiText('Common.Remove')} onClick={() => setNewIndexes(newIndexes.filter((_, n) => n !== i))}><Trash2 size={12} /></IconButton>
               </div>
             ))}
-            <Button variant="outline" size="xs" icon={<Plus size={12} />} onClick={() => setNewIndexes([...newIndexes, { name: '', columns: '', unique: false }])}>添加索引</Button>
+            <Button variant="outline" size="xs" icon={<Plus size={12} />} onClick={() => setNewIndexes([...newIndexes, { name: '', columns: '', unique: false }])}>{uiText('DbDialogs.AddIndex')}</Button>
           </div>
         </div>
 
@@ -381,7 +381,7 @@ export function AlterTableModal({ open, connectionId, database, schema, table, s
         )}
         {statements.length > 0 && (
           <div>
-            <div className="mb-1 text-[12px] font-semibold">将执行的 SQL</div>
+            <div className="mb-1 text-[12px] font-semibold">{uiText('DbDialogs.SqlToRun')}</div>
             <pre className="selectable max-h-[180px] overflow-auto rounded-lg border border-border bg-panel p-2.5 font-mono text-[11.5px] leading-relaxed">{statements.join('\n')}</pre>
           </div>
         )}
@@ -471,7 +471,7 @@ export function ImportDataModal({ open, connectionId, database, schema, table, s
         .then((text) => {
           if (fmt === 'csv') {
             const all = parseCsv(text)
-            if (all.length === 0) throw new Error('CSV 文件为空')
+            if (all.length === 0) throw new Error(uiText('DbDialogs.EmptyCsv'))
             const hdr = header ? all[0].map((h, i) => h.trim() || `col_${i + 1}`) : (all[0] ?? []).map((_, i) => tableColumns[i] ?? `col_${i + 1}`)
             const data = header ? all.slice(1) : all
             setHeaders(hdr)
@@ -485,7 +485,7 @@ export function ImportDataModal({ open, connectionId, database, schema, table, s
           } else if (fmt === 'json') {
             const parsed = JSON.parse(text) as unknown
             const arr = Array.isArray(parsed) ? parsed : [parsed]
-            if (arr.length === 0) throw new Error('JSON 数组为空')
+            if (arr.length === 0) throw new Error(uiText('DbDialogs.EmptyJsonArray'))
             let cols: string[]
             if (arr.every((r) => r && typeof r === 'object' && !Array.isArray(r))) {
               cols = [...new Set(arr.flatMap((r) => Object.keys(r as Record<string, unknown>)))]
@@ -508,7 +508,7 @@ export function ImportDataModal({ open, connectionId, database, schema, table, s
               })
               setMapping(map)
             } else {
-              throw new Error('JSON 需要是对象数组或二维数组')
+              throw new Error(uiText('DbDialogs.ExpectedAnArrayOfObjectsOr'))
             }
           } else {
             setHeaders([])
@@ -522,7 +522,7 @@ export function ImportDataModal({ open, connectionId, database, schema, table, s
 
   const pickFile = async (): Promise<void> => {
     const filters = format === 'csv' ? [{ name: 'CSV', extensions: ['csv', 'tsv', 'txt'] }] : format === 'json' ? [{ name: 'JSON', extensions: ['json'] }] : [{ name: 'SQL', extensions: ['sql', 'txt'] }]
-    const path = await api.dialog.pickFile({ title: '选择要导入的文件', filters })
+    const path = await api.dialog.pickFile({ title: uiText('DbDialogs.SelectFileToImport'), filters })
     if (!path) return
     const ext = path.toLowerCase().split('.').pop() ?? ''
     const fmt: 'csv' | 'json' | 'sql' = ext === 'json' ? 'json' : ext === 'sql' ? 'sql' : 'csv'
@@ -535,7 +535,7 @@ export function ImportDataModal({ open, connectionId, database, schema, table, s
   const targetColumns = mappedColumns.map((h) => mapping[h])
 
   const submit = async (): Promise<void> => {
-    if (!filePath) return toast('warning', '请先选择文件')
+    if (!filePath) return toast('warning', uiText('DbDialogs.SelectAFileFirst'))
     setBusy(true)
     try {
       if (format === 'sql') {
@@ -543,13 +543,13 @@ export function ImportDataModal({ open, connectionId, database, schema, table, s
         const stmts = text.split(/;\s*(?:\r?\n|$)/).map((s) => s.trim()).filter(Boolean)
         const res = await executeSqlWithConfirm(connectionId, stmts, { database })
         if (res.ok) {
-          toast('success', `已执行 ${res.executed} 条 SQL 语句`)
+          toast('success', uiText('DbDialogs.RanSqlStatements', res.executed))
           onDone()
           onClose()
-        } else toast('error', '执行失败：' + res.errors[0])
+        } else toast('error', uiText('Common.ExecutionFailed') + res.errors[0])
         return
       }
-      if (mappedColumns.length === 0) return toast('warning', '请至少映射一列')
+      if (mappedColumns.length === 0) return toast('warning', uiText('DbDialogs.MapAtLeastOneColumn'))
       const colIdx = mappedColumns.map((h) => headers.indexOf(h))
       const payload = rows.map((r) => colIdx.map((i) => {
         const v = r[i]
@@ -557,56 +557,56 @@ export function ImportDataModal({ open, connectionId, database, schema, table, s
       }))
       const res = await api.db.importRows({ connectionId, database, schema, table, columns: targetColumns, rows: payload, truncateFirst })
       if (res.failed > 0) {
-        toast('error', `导入完成但有 ${res.failed} 行失败：${res.errors[0] ?? ''}`)
+        toast('error', uiText('DbDialogs.ImportFinishedWithFailedRows', res.failed, res.errors[0] ?? ''))
       } else {
-        toast('success', `已导入 ${res.inserted} 行数据`)
+        toast('success', uiText('DbDialogs.ImportedRows', res.inserted))
       }
       if (res.inserted > 0) {
         onDone()
         if (res.failed === 0) onClose()
       }
     } catch (e) {
-      toast('error', '导入失败：' + errMsg(e))
+      toast('error', uiText('Common.ImportFailed') + errMsg(e))
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={`导入数据 · ${table}`} width={720}
+    <Modal open={open} onClose={onClose} title={uiText('DbDialogs.ImportData', table)} width={720}
       footer={
         <>
-          <Button variant="ghost" size="md" onClick={onClose}>取消</Button>
+          <Button variant="ghost" size="md" onClick={onClose}>{uiText('Common.Cancel')}</Button>
           <Button variant="primary" size="md" loading={busy} disabled={!filePath || (format !== 'sql' && rows.length === 0)} onClick={() => void submit()}>
-            {format === 'sql' ? '执行 SQL' : `导入${rows.length ? ` ${rows.length} 行` : ''}`}
+            {format === 'sql' ? uiText('DbDialogs.RunSql') : uiText('DbDialogs.Import', rows.length ? uiText('DbDialogs.Rows', rows.length) : '')}
           </Button>
         </>
       }
     >
       <div className="space-y-3">
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" icon={<Upload size={13} />} onClick={() => void pickFile()}>选择文件（CSV / JSON / SQL）</Button>
-          <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-muted-foreground">{filePath || '未选择文件'}</span>
+          <Button variant="outline" size="sm" icon={<Upload size={13} />} onClick={() => void pickFile()}>{uiText('DbDialogs.SelectCsvJsonOrSql')}</Button>
+          <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-muted-foreground">{filePath || uiText('DbDialogs.NoFileSelected')}</span>
         </div>
         {format !== 'sql' && (
           <>
             <div className="flex items-center gap-3 text-[12px]">
-              <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[var(--primary)]" checked={hasHeader} onChange={(e) => { setHasHeader(e.target.checked); if (filePath) parse(filePath, format, e.target.checked) }} /> 首行为列名</label>
-              <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[var(--primary)]" checked={truncateFirst} onChange={(e) => setTruncateFirst(e.target.checked)} /> 导入前清空目标表</label>
-              <span className="ml-auto text-muted-foreground">目标表 {tableColumns.length} 列 · {dialect}</span>
+              <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[var(--primary)]" checked={hasHeader} onChange={(e) => { setHasHeader(e.target.checked); if (filePath) parse(filePath, format, e.target.checked) }} />  {uiText('DbDialogs.FirstRowContainsHeaders')}</label>
+              <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[var(--primary)]" checked={truncateFirst} onChange={(e) => setTruncateFirst(e.target.checked)} />  {uiText('DbDialogs.ClearDestinationBeforeImport')}</label>
+              <span className="ml-auto text-muted-foreground">{uiText('DbDialogs.DestinationTable')} {tableColumns.length}  {uiText('DbDialogs.Columns')} {dialect}</span>
             </div>
             {parseError && <div className="rounded-lg border border-destructive/30 bg-destructive/8 p-2 text-[12px] text-destructive">{parseError}</div>}
             {headers.length > 0 && (
               <div className="max-h-[200px] overflow-auto rounded-lg border border-border">
                 <table className="w-full text-[12px]">
-                  <thead className="bg-panel text-[11px] text-muted-foreground"><tr><th className="px-2 py-1.5 text-left font-medium">文件列</th><th className="px-2 py-1.5 text-left font-medium">映射到表列</th><th className="px-2 py-1.5 text-left font-medium">示例值</th></tr></thead>
+                  <thead className="bg-panel text-[11px] text-muted-foreground"><tr><th className="px-2 py-1.5 text-left font-medium">{uiText('DbDialogs.FileColumn')}</th><th className="px-2 py-1.5 text-left font-medium">{uiText('DbDialogs.TableColumn')}</th><th className="px-2 py-1.5 text-left font-medium">{uiText('DbDialogs.Sample')}</th></tr></thead>
                   <tbody>
                     {headers.map((h, i) => (
                       <tr key={h + i} className="border-t border-border">
                         <td className="px-2 py-1 font-mono">{h}</td>
                         <td className="px-2 py-1">
                           <Select className="h-6 w-[180px] text-[11.5px]" value={mapping[h] ?? ''} onChange={(e) => setMapping({ ...mapping, [h]: e.target.value })}>
-                            <option value="">（忽略此列）</option>
+                            <option value="">{uiText('DbDialogs.SkipColumn')}</option>
                             {tableColumns.map((c) => <option key={c} value={c}>{c}</option>)}
                           </Select>
                         </td>
@@ -617,10 +617,10 @@ export function ImportDataModal({ open, connectionId, database, schema, table, s
                 </table>
               </div>
             )}
-            {rows.length > 0 && <div className="text-[11.5px] text-muted-foreground">预览：共 {rows.length} 行，已映射 {mappedColumns.length} 列（<code>{targetColumns.join(', ')}</code>）</div>}
+            {rows.length > 0 && <div className="text-[11.5px] text-muted-foreground">{uiText('DbDialogs.Preview')} {rows.length}  {uiText('DbDialogs.RowsMapped')} {mappedColumns.length}  {uiText('DbDialogs.Columns2')}<code>{targetColumns.join(', ')}</code>）</div>}
           </>
         )}
-        {format === 'sql' && filePath && <div className="rounded-lg border border-border bg-panel p-2.5 text-[12px] text-muted-foreground">将按分号拆分并逐条执行该 SQL 文件（写操作走统一确认流程）。</div>}
+        {format === 'sql' && filePath && <div className="rounded-lg border border-border bg-panel p-2.5 text-[12px] text-muted-foreground">{uiText('DbDialogs.StatementsRunIndividuallyReviewAllWrites')}</div>}
       </div>
     </Modal>
   )
@@ -678,8 +678,8 @@ export function TransferDataModal({ open, source, onClose, onDone }: {
   }
 
   const submit = async (): Promise<void> => {
-    if (!targetConnId) return toast('warning', '请选择目标连接')
-    if (!targetTable.trim()) return toast('warning', '请输入目标表名')
+    if (!targetConnId) return toast('warning', uiText('DbDialogs.SelectADestination'))
+    if (!targetTable.trim()) return toast('warning', uiText('DbDialogs.EnterDestinationTable'))
     setBusy(true)
     setResult('')
     try {
@@ -690,12 +690,12 @@ export function TransferDataModal({ open, source, onClose, onDone }: {
         truncateFirst
       })
       if (res.ok) {
-        setResult(`✓ 已传输 ${res.copiedRows} 行到 ${res.targetTable}${res.created ? '（已自动创建目标表）' : ''} · ${fmtDuration(res.durationMs)}`)
-        toast('success', `数据传输完成：${res.copiedRows} 行`)
+        setResult(uiText('DbDialogs.TransferredRowsTo', res.copiedRows, res.targetTable, res.created ? uiText('DbDialogs.CreatedDestinationTable') : '', fmtDuration(res.durationMs)))
+        toast('success', uiText('DbDialogs.TransferredRows', res.copiedRows))
         onDone?.()
       } else {
-        setResult(`✕ 传输失败（已写入 ${res.copiedRows} 行）：${res.error}`)
-        toast('error', res.error || '传输失败')
+        setResult(uiText('DbDialogs.TransferFailedAfterRows', res.copiedRows, res.error))
+        toast('error', res.error || uiText('DbDialogs.TransferFailed'))
       }
     } catch (e) {
       setResult('✕ ' + errMsg(e))
@@ -705,44 +705,44 @@ export function TransferDataModal({ open, source, onClose, onDone }: {
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="跨连接数据传输" width={620}
+    <Modal open={open} onClose={onClose} title={uiText('DbDialogs.TransferBetweenConnections')} width={620}
       footer={
         <>
-          <Button variant="ghost" size="md" onClick={onClose}>关闭</Button>
-          <Button variant="primary" size="md" loading={busy} icon={<ArrowRightLeft size={14} />} onClick={() => void submit()}>开始传输</Button>
+          <Button variant="ghost" size="md" onClick={onClose}>{uiText('Common.Close')}</Button>
+          <Button variant="primary" size="md" loading={busy} icon={<ArrowRightLeft size={14} />} onClick={() => void submit()}>{uiText('DbDialogs.StartTransfer')}</Button>
         </>
       }
     >
       <div className="space-y-3">
         <div className="rounded-lg border border-border bg-panel p-3 text-[12.5px]">
-          <div className="text-[11px] text-muted-foreground">源表</div>
+          <div className="text-[11px] text-muted-foreground">{uiText('DbDialogs.SourceTable')}</div>
           <div className="mt-0.5 font-mono">{srcConn?.name ?? source.connectionId} / {source.database ? source.database + '.' : ''}{source.table}</div>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="目标连接" required>
+          <Field label={uiText('DbDialogs.Destination')} required>
             <Select value={targetConnId} onChange={(e) => void loadTarget(e.target.value)}>
-              <option value="">选择目标连接…</option>
+              <option value="">{uiText('DbDialogs.SelectDestination')}</option>
               {dbConns.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.kind})</option>)}
             </Select>
           </Field>
-          <Field label="目标数据库">
+          <Field label={uiText('DbDialogs.DestinationDatabase')}>
             {databases.length > 0 ? (
               <Select value={targetDatabase} onChange={(e) => setTargetDatabase(e.target.value)}>
                 {databases.map((d) => <option key={d} value={d}>{d}</option>)}
               </Select>
             ) : (
-              <Input disabled value={targetDatabase || '（使用连接默认库 / SQLite 文件）'} />
+              <Input disabled value={targetDatabase || uiText('DbDialogs.DefaultDatabaseSqliteFile')} />
             )}
           </Field>
         </div>
-        <Field label="目标表名" required>
+        <Field label={uiText('DbDialogs.DestinationTable2')} required>
           <Input mono value={targetTable} onChange={(e) => setTargetTable(e.target.value)} />
         </Field>
         <div className="flex flex-wrap gap-4 text-[12px]">
-          <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[var(--primary)]" checked={createIfNotExists} onChange={(e) => setCreateIfNotExists(e.target.checked)} /> 目标表不存在时自动建表（同名同类型列映射）</label>
-          <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[var(--primary)]" checked={truncateFirst} onChange={(e) => setTruncateFirst(e.target.checked)} /> 传输前清空目标表</label>
+          <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[var(--primary)]" checked={createIfNotExists} onChange={(e) => setCreateIfNotExists(e.target.checked)} />  {uiText('DbDialogs.CreateMissingDestinationTableWithMatching')}</label>
+          <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[var(--primary)]" checked={truncateFirst} onChange={(e) => setTruncateFirst(e.target.checked)} />  {uiText('DbDialogs.ClearDestinationBeforeTransfer')}</label>
         </div>
-        <div className="text-[11.5px] text-muted-foreground">按列名匹配目标表与源表的同名列，分批参数化写入；失败的行会被跳过并汇总错误。</div>
+        <div className="text-[11.5px] text-muted-foreground">{uiText('DbDialogs.MatchColumnsByNameAndWrite')}</div>
         {result && <div className={cn('rounded-lg border p-2.5 text-[12px]', result.startsWith('✓') ? 'border-emerald-500/30 bg-emerald-500/8 text-emerald-700 dark:text-emerald-400' : 'border-destructive/30 bg-destructive/8 text-destructive')}>{result}</div>}
       </div>
     </Modal>
@@ -792,27 +792,27 @@ export function SchemaCompareModal({ open, defaultConnectionId, onClose }: { ope
   }, [open])
 
   const run = async (): Promise<void> => {
-    if (!aConn || !bConn) return toast('warning', '请选择两个连接')
+    if (!aConn || !bConn) return toast('warning', uiText('DbDialogs.SelectTwoConnections'))
     setBusy(true)
     try {
       const res = await api.db.compareSchema({ a: { connectionId: aConn, database: aDb || undefined }, b: { connectionId: bConn, database: bDb || undefined } })
       setDiff(res)
     } catch (e) {
-      toast('error', '对比失败：' + errMsg(e))
+      toast('error', uiText('DbDialogs.ComparisonFailed') + errMsg(e))
     } finally {
       setBusy(false)
     }
   }
 
   const statusBadge = (s: string): React.JSX.Element =>
-    s === 'same' ? <Badge color="green">相同</Badge> : s === 'different' ? <Badge color="amber">有差异</Badge> : s === 'onlyA' ? <Badge color="blue">仅 A</Badge> : <Badge color="purple">仅 B</Badge>
+    s === 'same' ? <Badge color="green">{uiText('DbDialogs.Identical')}</Badge> : s === 'different' ? <Badge color="amber">{uiText('DbDialogs.Different')}</Badge> : s === 'onlyA' ? <Badge color="blue">{uiText('DbDialogs.AOnly')}</Badge> : <Badge color="purple">{uiText('DbDialogs.BOnly')}</Badge>
 
   return (
-    <Modal open={open} onClose={onClose} title="Schema 对比" width={900}
+    <Modal open={open} onClose={onClose} title={uiText('Common.CompareSchemas')} width={900}
       footer={
         <>
-          <Button variant="ghost" size="md" onClick={onClose}>关闭</Button>
-          <Button variant="primary" size="md" loading={busy} icon={<GitCompare size={14} />} onClick={() => void run()}>开始对比</Button>
+          <Button variant="ghost" size="md" onClick={onClose}>{uiText('Common.Close')}</Button>
+          <Button variant="primary" size="md" loading={busy} icon={<GitCompare size={14} />} onClick={() => void run()}>{uiText('DbDialogs.Compare')}</Button>
         </>
       }
     >
@@ -820,15 +820,15 @@ export function SchemaCompareModal({ open, defaultConnectionId, onClose }: { ope
         <div className="grid grid-cols-2 gap-3">
           {([['A', aConn, setAConn, aDbs, aDb, setADb, setADbs], ['B', bConn, setBConn, bDbs, bDb, setBDb, setBDbs]] as const).map(([label, cid, setCid, dbs, db, setDb, setDbs]) => (
             <div key={label} className="rounded-lg border border-border p-3">
-              <div className="mb-2 text-[12px] font-semibold">连接 {label}</div>
+              <div className="mb-2 text-[12px] font-semibold">{uiText('Common.Connect')} {label}</div>
               <div className="space-y-2">
                 <Select value={cid} onChange={(e) => { setCid(e.target.value); void loadDbs(e.target.value, setDbs as (v: string[]) => void, setDb as (v: string) => void) }}>
-                  <option value="">选择连接…</option>
+                  <option value="">{uiText('DbDialogs.SelectConnection')}</option>
                   {dbConns.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.kind})</option>)}
                 </Select>
                 {dbs.length > 0 && (
                   <Select value={db} onChange={(e) => setDb(e.target.value)}>
-                    <option value="">默认数据库</option>
+                    <option value="">{uiText('Common.DefaultDatabase')}</option>
                     {dbs.map((d) => <option key={d} value={d}>{d}</option>)}
                   </Select>
                 )}
@@ -839,26 +839,26 @@ export function SchemaCompareModal({ open, defaultConnectionId, onClose }: { ope
         {diff && (
           <>
             <div className="flex flex-wrap items-center gap-2 text-[12px]">
-              <Badge color="green">相同 {diff.summary.same}</Badge>
-              <Badge color="amber">有差异 {diff.summary.different}</Badge>
-              <Badge color="blue">仅 A {diff.summary.onlyA}</Badge>
-              <Badge color="purple">仅 B {diff.summary.onlyB}</Badge>
-              <span className="ml-auto text-muted-foreground">生成于 {fmtTime(diff.generatedAt)}</span>
+              <Badge color="green">{uiText('DbDialogs.Identical')} {diff.summary.same}</Badge>
+              <Badge color="amber">{uiText('DbDialogs.Different')} {diff.summary.different}</Badge>
+              <Badge color="blue">{uiText('DbDialogs.AOnly')} {diff.summary.onlyA}</Badge>
+              <Badge color="purple">{uiText('DbDialogs.BOnly')} {diff.summary.onlyB}</Badge>
+              <span className="ml-auto text-muted-foreground">{uiText('DbDialogs.GeneratedAt')} {fmtTime(diff.generatedAt)}</span>
             </div>
             <div className="max-h-[360px] space-y-1.5 overflow-auto">
-              {diff.tables.length === 0 && <Empty title="两边都没有表" />}
+              {diff.tables.length === 0 && <Empty title={uiText('DbDialogs.NoTablesOnEitherSide')} />}
               {diff.tables.filter((t) => t.status !== 'same').map((t) => (
                 <div key={t.name} className="rounded-lg border border-border bg-card">
                   <button className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] hover:bg-muted/40" onClick={() => setExpanded({ ...expanded, [t.name]: !expanded[t.name] })}>
                     <Table2 size={13} className="text-teal-600" />
                     <span className="font-mono font-medium">{t.name}</span>
                     {statusBadge(t.status)}
-                    <span className="ml-auto text-[11px] text-muted-foreground">{expanded[t.name] ? '收起' : `差异列 ${t.columns.filter((c) => c.status !== 'same').length}`}</span>
+                    <span className="ml-auto text-[11px] text-muted-foreground">{expanded[t.name] ? uiText('Common.Collapse') : uiText('DbDialogs.DifferingColumns', t.columns.filter((c) => c.status !== 'same').length)}</span>
                   </button>
                   {expanded[t.name] && (
                     <div className="border-t border-border px-3 py-2">
                       <table className="w-full text-[11.5px]">
-                        <thead className="text-muted-foreground"><tr><th className="py-1 text-left font-medium">列</th><th className="py-1 text-left font-medium">状态</th><th className="py-1 text-left font-medium">A</th><th className="py-1 text-left font-medium">B</th></tr></thead>
+                        <thead className="text-muted-foreground"><tr><th className="py-1 text-left font-medium">{uiText('Common.Columns3')}</th><th className="py-1 text-left font-medium">{uiText('Common.Status')}</th><th className="py-1 text-left font-medium">A</th><th className="py-1 text-left font-medium">B</th></tr></thead>
                         <tbody>
                           {t.columns.map((c) => (
                             <tr key={c.name} className="border-t border-border/60">
@@ -872,16 +872,16 @@ export function SchemaCompareModal({ open, defaultConnectionId, onClose }: { ope
                       </table>
                       {(t.indexesOnlyA.length > 0 || t.indexesOnlyB.length > 0) && (
                         <div className="mt-2 flex flex-wrap gap-2 text-[11.5px]">
-                          {t.indexesOnlyA.length > 0 && <span className="text-blue-600">仅 A 索引：{t.indexesOnlyA.join(', ')}</span>}
-                          {t.indexesOnlyB.length > 0 && <span className="text-purple-600">仅 B 索引：{t.indexesOnlyB.join(', ')}</span>}
+                          {t.indexesOnlyA.length > 0 && <span className="text-blue-600">{uiText('DbDialogs.IndexesOnlyInA')}{t.indexesOnlyA.join(', ')}</span>}
+                          {t.indexesOnlyB.length > 0 && <span className="text-purple-600">{uiText('DbDialogs.IndexesOnlyInB')}{t.indexesOnlyB.join(', ')}</span>}
                         </div>
                       )}
                     </div>
                   )}
                 </div>
               ))}
-              {diff.tables.length > 0 && diff.tables.every((t) => t.status === 'same') && <div className="py-4 text-center text-[12.5px] text-emerald-600">两个 Schema 完全一致</div>}
-              {diff.tables.some((t) => t.status === 'same') && <div className="pt-1 text-[11.5px] text-muted-foreground">另有 {diff.summary.same} 张表结构完全一致（已折叠）</div>}
+              {diff.tables.length > 0 && diff.tables.every((t) => t.status === 'same') && <div className="py-4 text-center text-[12.5px] text-emerald-600">{uiText('DbDialogs.SchemasMatch')}</div>}
+              {diff.tables.some((t) => t.status === 'same') && <div className="pt-1 text-[11.5px] text-muted-foreground">{uiText('DbDialogs.Also')} {diff.summary.same}  {uiText('DbDialogs.IdenticalTablesCollapsed')}</div>}
             </div>
           </>
         )}
@@ -939,7 +939,7 @@ export function DumpRestoreModal({ open, mode, defaultConnectionId, onClose }: {
   }
 
   const run = async (): Promise<void> => {
-    if (!connectionId) return toast('warning', '请选择连接')
+    if (!connectionId) return toast('warning', uiText('DbDialogs.SelectAConnection'))
     setBusy(true)
     setResult('')
     try {
@@ -953,14 +953,14 @@ export function DumpRestoreModal({ open, mode, defaultConnectionId, onClose }: {
           maxRowsPerTable: Math.max(1, Number(maxRows) || 5000)
         })
         if (!res) return
-        setResult(`✓ 已导出 ${res.path}\n表 ${res.tables} 张 · 语句 ${res.statements} 条 · ${(res.bytes / 1024).toFixed(1)} KB · ${fmtDuration(res.durationMs)}${res.warnings.length ? '\n⚠ ' + res.warnings.join('\n⚠ ') : ''}`)
-        toast('success', 'SQL Dump 已导出')
+        setResult(uiText('DbDialogs.ExportedTablesStatementsKb', res.path, res.tables, res.statements, (res.bytes / 1024).toFixed(1), fmtDuration(res.durationMs), res.warnings.length ? '\n⚠ ' + res.warnings.join('\n⚠ ') : ''))
+        toast('success', uiText('DbDialogs.SqlDumpExported'))
       } else {
-        if (!filePath) return toast('warning', '请选择 SQL 文件')
+        if (!filePath) return toast('warning', uiText('DbDialogs.SelectASqlFile'))
         const res = await api.db.restoreFromFile({ connectionId, database: database || undefined, filePath })
         if (!res) return
-        setResult(`${res.ok ? '✓' : '✕'} 恢复完成：成功 ${res.statements} 条${res.failed ? `，失败 ${res.failed} 条` : ''} · ${fmtDuration(res.durationMs)}${res.errors.length ? '\n' + res.errors.slice(0, 8).join('\n') : ''}`)
-        toast(res.ok ? 'success' : 'error', res.ok ? 'SQL 文件已执行' : `有 ${res.failed} 条语句失败`)
+        setResult(uiText('DbDialogs.RestoredSucceeded', res.ok ? '✓' : '✕', res.statements, res.failed ? uiText('DbDialogs.Failed', res.failed) : '', fmtDuration(res.durationMs), res.errors.length ? '\n' + res.errors.slice(0, 8).join('\n') : ''))
+        toast(res.ok ? 'success' : 'error', res.ok ? uiText('DbDialogs.SqlFileExecuted') : uiText('DbDialogs.StatementsFailed', res.failed))
       }
     } catch (e) {
       setResult('✕ ' + errMsg(e))
@@ -970,63 +970,63 @@ export function DumpRestoreModal({ open, mode, defaultConnectionId, onClose }: {
   }
 
   const pickRestoreFile = async (): Promise<void> => {
-    const path = await api.dialog.pickFile({ title: '选择 SQL 文件', filters: [{ name: 'SQL', extensions: ['sql', 'txt'] }] })
+    const path = await api.dialog.pickFile({ title: uiText('DbDialogs.SelectSqlFile'), filters: [{ name: 'SQL', extensions: ['sql', 'txt'] }] })
     if (path) setFilePath(path)
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={mode === 'dump' ? '导出 SQL Dump' : '执行 SQL 文件恢复'} width={620}
+    <Modal open={open} onClose={onClose} title={mode === 'dump' ? uiText('Common.ExportSqlDump') : uiText('Common.RestoreSqlFile')} width={620}
       footer={
         <>
-          <Button variant="ghost" size="md" onClick={onClose}>关闭</Button>
+          <Button variant="ghost" size="md" onClick={onClose}>{uiText('Common.Close')}</Button>
           <Button variant="primary" size="md" loading={busy} icon={mode === 'dump' ? <Download size={14} /> : <FileUp size={14} />} onClick={() => void run()}>
-            {mode === 'dump' ? '导出' : '开始恢复'}
+            {mode === 'dump' ? uiText('Common.Export') : uiText('DbDialogs.Restore')}
           </Button>
         </>
       }
     >
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
-          <Field label="数据库连接" required>
+          <Field label={uiText('Common.DatabaseConnections')} required>
             <Select value={connectionId} onChange={(e) => { setConnectionId(e.target.value); void loadDbs(e.target.value) }}>
-              <option value="">选择连接…</option>
+              <option value="">{uiText('DbDialogs.SelectConnection')}</option>
               {dbConns.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.kind})</option>)}
             </Select>
           </Field>
-          <Field label="数据库" hint={databases.length === 0 ? 'SQLite / 使用连接默认库' : undefined}>
+          <Field label={uiText('Common.Database')} hint={databases.length === 0 ? uiText('DbDialogs.SqliteDefaultDatabase') : undefined}>
             {databases.length > 0 ? (
               <Select value={database} onChange={(e) => setDatabase(e.target.value)}>
-                <option value="">默认数据库</option>
+                <option value="">{uiText('Common.DefaultDatabase')}</option>
                 {databases.map((d) => <option key={d} value={d}>{d}</option>)}
               </Select>
             ) : (
-              <Input disabled value="（连接默认库）" />
+              <Input disabled value={uiText('DbDialogs.DefaultDatabase')} />
             )}
           </Field>
         </div>
         {mode === 'dump' ? (
           <>
-            <Field label="指定表（留空导出全部表；多个用英文逗号分隔）" hint="表数量较多时建议分批导出">
+            <Field label={uiText('DbDialogs.TablesCommaSeparatedBlankForAll')} hint={uiText('DbDialogs.ExportLargeSchemasInBatches')}>
               <Input mono value={tables} onChange={(e) => setTables(e.target.value)} placeholder="users, orders" />
             </Field>
             <div className="flex flex-wrap gap-4 text-[12px]">
-              <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[var(--primary)]" checked={includeStructure} onChange={(e) => setIncludeStructure(e.target.checked)} /> 导出表结构（DDL）</label>
-              <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[var(--primary)]" checked={includeData} onChange={(e) => setIncludeData(e.target.checked)} /> 导出数据（INSERT）</label>
+              <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[var(--primary)]" checked={includeStructure} onChange={(e) => setIncludeStructure(e.target.checked)} />  {uiText('DbDialogs.ExportSchemaDdl')}</label>
+              <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[var(--primary)]" checked={includeData} onChange={(e) => setIncludeData(e.target.checked)} />  {uiText('DbDialogs.ExportDataInsert')}</label>
             </div>
             {includeData && (
-              <Field label="每张表最多导出行数" hint="0 或较大值可能生成非常大的文件">
+              <Field label={uiText('DbDialogs.RowLimitPerTable')} hint={uiText('DbDialogs.LargeLimitsMayProduceVeryLarge')}>
                 <Input className="h-7 w-[140px]" type="number" min={1} value={maxRows} onChange={(e) => setMaxRows(e.target.value)} />
               </Field>
             )}
-            <div className="text-[11.5px] text-muted-foreground">导出为标准 SQL 文件（DDL + INSERT），可直接用「执行 SQL 文件恢复」导入同类型数据库。</div>
+            <div className="text-[11.5px] text-muted-foreground">{uiText('DbDialogs.ExportSqlDdlAndInsertFor')}</div>
           </>
         ) : (
           <>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" icon={<FileUp size={13} />} onClick={() => void pickRestoreFile()}>选择 SQL 文件</Button>
-              <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-muted-foreground">{filePath || '未选择文件'}</span>
+              <Button variant="outline" size="sm" icon={<FileUp size={13} />} onClick={() => void pickRestoreFile()}>{uiText('DbDialogs.SelectSqlFile')}</Button>
+              <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-muted-foreground">{filePath || uiText('DbDialogs.NoFileSelected')}</span>
             </div>
-            <div className="text-[11.5px] text-muted-foreground">按数据库方言拆分语句并逐条执行；请确认目标数据库正确，写操作会真实修改数据。</div>
+            <div className="text-[11.5px] text-muted-foreground">{uiText('DbDialogs.StatementsRunIndividuallyVerifyTheDestination')}</div>
           </>
         )}
         {result && <pre className={cn('selectable whitespace-pre-wrap break-all rounded-lg border p-2.5 text-[12px]', result.startsWith('✓') ? 'border-emerald-500/30 bg-emerald-500/8 text-emerald-700 dark:text-emerald-400' : 'border-destructive/30 bg-destructive/8 text-destructive')}>{result}</pre>}
@@ -1105,7 +1105,7 @@ export function ErDiagramModal({ open, connectionId, database, schema, onClose }
     setStructs([])
     void (async () => {
       try {
-        const objs = await api.db.listObjects(connectionId, database)
+        const objs = await loadObjects(connectionId, database)
         const tables = objs.tables.slice(0, 60)
         const out: TableStructure[] = []
         for (let i = 0; i < tables.length; i += 4) {
@@ -1114,7 +1114,7 @@ export function ErDiagramModal({ open, connectionId, database, schema, onClose }
         }
         if (alive) {
           setStructs(out)
-          if (objs.tables.length > 60) setError(`仅展示前 60 张表（共 ${objs.tables.length} 张）`)
+          if (objs.tables.length > 60) setError(uiText('DbDialogs.ShowingTheFirstOfTables', objs.tables.length))
         }
       } catch (e) {
         if (alive) setError(errMsg(e))
@@ -1130,19 +1130,19 @@ export function ErDiagramModal({ open, connectionId, database, schema, onClose }
   const layout = useMemo(() => layoutEr(structs), [structs])
 
   return (
-    <Modal open={open} onClose={onClose} title={`ER 图${database ? ` · ${database}` : ''}`} width={1100}
+    <Modal open={open} onClose={onClose} title={uiText('DbDialogs.ErDiagram', database ? ` · ${database}` : '')} width={1100}
       footer={
         <>
           {error && <span className="mr-auto text-[11.5px] text-amber-600">{error}</span>}
-          <Button variant="outline" size="sm" icon={<RefreshCw size={13} />} onClick={() => setRefreshKey((k) => k + 1)}>刷新</Button>
-          <Button variant="ghost" size="md" onClick={onClose}>关闭</Button>
+          <Button variant="outline" size="sm" icon={<RefreshCw size={13} />} onClick={() => setRefreshKey((k) => k + 1)}>{uiText('Common.Refresh')}</Button>
+          <Button variant="ghost" size="md" onClick={onClose}>{uiText('Common.Close')}</Button>
         </>
       }
     >
       {loading ? (
-        <div className="flex h-[300px] items-center justify-center gap-2 text-[12.5px] text-muted-foreground"><Spinner /> 读取表结构与外键关系…</div>
+        <div className="flex h-[300px] items-center justify-center gap-2 text-[12.5px] text-muted-foreground"><Spinner />  {uiText('DbDialogs.LoadingTablesAndForeignKeys')}</div>
       ) : structs.length === 0 ? (
-        <Empty icon={<Columns3 size={28} />} title="没有可展示的表" />
+        <Empty icon={<Columns3 size={28} />} title={uiText('DbDialogs.NoTables')} />
       ) : (
         <div className="max-h-[560px] overflow-auto rounded-lg border border-border bg-panel/60">
           <div className="relative" style={{ width: layout.width, height: layout.height }}>
@@ -1181,7 +1181,7 @@ export function ErDiagramModal({ open, connectionId, database, schema, onClose }
                     <span className="shrink-0 truncate font-mono text-[10px] text-muted-foreground">{c.type}</span>
                   </div>
                 ))}
-                {n.h > 28 + n.columns.length * 19 && <div className="px-2.5 text-[10px] text-muted-foreground">… 更多列已折叠</div>}
+                {n.h > 28 + n.columns.length * 19 && <div className="px-2.5 text-[10px] text-muted-foreground">{uiText('DbDialogs.MoreColumnsHidden')}</div>}
               </div>
             ))}
           </div>

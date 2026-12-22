@@ -1,4 +1,5 @@
 import { ipcMain, dialog, BrowserWindow, app, session } from 'electron'
+import { QueryRegistry } from './services/database/queryControl'
 import { randomUUID } from 'crypto'
 import { readFileSync, writeFileSync } from 'fs'
 import { basename } from 'path'
@@ -21,6 +22,7 @@ import type {
   WorkspaceTab
 } from '../shared/types'
 import type { AppContext } from './appContext'
+import { approvedSshExec, type ApproveCommand } from './services/ssh/approvedExec'
 import { connectSshClient } from './services/ssh/sshClient'
 import { chatCompletionStream } from './services/ai/gateway'
 import { runAgentStep, execAgentTool } from './services/ai/agent'
@@ -30,7 +32,7 @@ import { exportPostmanCollection } from './services/api/postman'
 import { SSH_HOST_KEY_PREFIX } from './appContext'
 import { parseEnvConnections } from './services/connectionImporter'
 import { ensureDemoDatabase } from './services/demoService'
-import { createAppWindow } from './windowManager'
+import { createAppWindow, getPrimaryWindow } from './windowManager'
 
 type Handler = (event: Electron.IpcMainInvokeEvent, ...args: never[]) => unknown
 
@@ -57,7 +59,9 @@ export function registerIpc(ctx: AppContext): void {
 
   // ---------------------------------- App ----------------------------------
 
-  h('app:info', () => ({
+  const isPrimary = (event: Electron.IpcMainInvokeEvent): boolean => getPrimaryWindow()?.webContents === event.sender
+  h('app:info', (event) => ({
+    isPrimary: isPrimary(event),
     version: app.getVersion(),
     platform: process.platform,
     userData: app.getPath('userData'),
@@ -268,8 +272,10 @@ export function registerIpc(ctx: AppContext): void {
   h('db:insertRow', async (_e, req: RowMutationRequest) => (await ctx.dbService.getAdapter(req.connectionId)).insertRow(req))
   h('db:updateRow', async (_e, req: RowMutationRequest) => (await ctx.dbService.getAdapter(req.connectionId)).updateRow(req))
   h('db:deleteRow', async (_e, req: RowMutationRequest) => (await ctx.dbService.getAdapter(req.connectionId)).deleteRow(req))
-  h('db:execute', async (_e, req: SqlExecuteRequest) => ctx.dbService.execute(req))
-  h('db:cancelQuery', async (_e, connectionId: string) => ctx.dbService.cancelQuery(connectionId))
+  const queries = new QueryRegistry()
+  h('db:execute', (event, req: SqlExecuteRequest) =>
+    queries.run(event.sender.id, req.queryId || randomUUID(), control => ctx.dbService.execute(req, { control })))
+  h('db:cancelQuery', (event, queryId: string) => queries.cancel(event.sender.id, queryId))
   h('db:importRows', async (_e, req: import('../shared/types').ImportRowsRequest) => ctx.dbExtras.importRows(req))
   h('db:compareSchema', async (_e, req: import('../shared/types').SchemaCompareRequest) => ctx.dbExtras.compareSchema(req))
   h('db:transferData', async (_e, req: import('../shared/types').DataTransferRequest) => ctx.dbExtras.transferData(req))
@@ -335,13 +341,20 @@ export function registerIpc(ctx: AppContext): void {
   h('ssh:forwardStop', (_e, id: string) => ctx.portForward.stop(id))
   h('ssh:forwardList', () => ctx.portForward.list())
   h('ssh:status', (_e, connectionId: string) => ({ connected: ctx.ssh.isConnected(connectionId) }))
-  h('ssh:exec', async (_e, connectionId: string, command: string, confirmed: boolean, aiGenerated: boolean) => {
-    const cws = ctx.conns.getWithSecrets(connectionId)
-    if (!cws) throw new Error('连接不存在')
-    const result = await ctx.ssh.exec(cws.connection, cws.secrets, command)
-    ctx.opLog.log({ module: 'ssh', connectionId, connectionName: cws.connection.name, environment: ctx.envs.get(cws.connection.environmentId)?.name ?? null, action: '执行 SSH 命令', target: command.slice(0, 120), result: result.code === 0 ? 'success' : 'failure', detail: result.stdout.slice(0, 400), aiGenerated, userConfirmed: confirmed })
-    return result
-  })
+  const approvalFor = (event: Electron.IpcMainInvokeEvent): ApproveCommand => async (target, command, reasons) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win || win.isDestroyed()) return false
+    const english = ctx.settings.get().locale === 'en-US'
+    const result = await dialog.showMessageBox(win, {
+      type: 'warning', title: english ? 'Confirm remote command' : '确认远程命令',
+      message: english ? 'Run SSH command on ' + target + '?' : '在 ' + target + ' 执行 SSH 命令？',
+      detail: [...reasons, command].join('\n'), buttons: english ? ['Cancel', 'Run'] : ['取消', '执行'],
+      defaultId: 0, cancelId: 0, noLink: true
+    })
+    return result.response === 1 && !win.isDestroyed() && !event.sender.isDestroyed()
+  }
+  h('ssh:exec', (event, connectionId: string, command: string, confirmed: boolean, aiGenerated: boolean) =>
+    approvedSshExec(ctx, connectionId, command, confirmed, !!aiGenerated, approvalFor(event)))
 
   // -------------------------------- Terminal -------------------------------
 
@@ -620,21 +633,21 @@ export function registerIpc(ctx: AppContext): void {
     return true
   })
   h('api:runCollection', async (_e, opts: import('../shared/types').CollectionRunOptions) => ctx.apiRunner.run(opts))
-  h('api:streamStart', (_e, req: import('../shared/types').ApiStreamRequest) => {
-    ctx.apiStream.startSse(req, (ev) => ctx.broadcast('api:streamEvent', ev))
+  h('api:streamStart', (event, req: import('../shared/types').ApiStreamRequest) => {
+    ctx.apiStream.forWindow(event.sender).startSse(req, ctx.apiStream.eventsFor(event.sender))
     return true
   })
-  h('api:streamCancel', (_e, streamId: string) => {
-    ctx.apiStream.cancelSse(streamId)
+  h('api:streamCancel', (event, streamId: string) => {
+    ctx.apiStream.forWindow(event.sender).cancelSse(streamId)
     return true
   })
-  h('api:wsConnect', (_e, req: import('../shared/types').ApiWsRequest) => {
-    ctx.apiStream.wsConnect(req, (ev) => ctx.broadcast('api:streamEvent', ev))
+  h('api:wsConnect', (event, req: import('../shared/types').ApiWsRequest) => {
+    ctx.apiStream.forWindow(event.sender).wsConnect(req, ctx.apiStream.eventsFor(event.sender))
     return true
   })
-  h('api:wsSend', (_e, wsId: string, data: string) => ctx.apiStream.wsSend(wsId, data))
-  h('api:wsClose', (_e, wsId: string) => {
-    ctx.apiStream.wsClose(wsId)
+  h('api:wsSend', (event, wsId: string, data: string) => ctx.apiStream.forWindow(event.sender).wsSend(wsId, data))
+  h('api:wsClose', (event, wsId: string) => {
+    ctx.apiStream.forWindow(event.sender).wsClose(wsId)
     return true
   })
   h('api:curlImport', async (_e, text: string) => {
@@ -752,7 +765,7 @@ export function registerIpc(ctx: AppContext): void {
           provider,
           apiKey,
           messages,
-          { temperature: provider.temperature, maxTokens: provider.maxTokens, timeoutMs: Math.max(provider.timeoutMs, 120000) },
+          { redaction: ctx.settings.get().aiRedaction, temperature: provider.temperature, maxTokens: provider.maxTokens, timeoutMs: Math.max(provider.timeoutMs, 120000) },
           (delta) => {
             if (!sender.isDestroyed()) sender.send('ai:stream', { requestId, type: 'delta', delta })
           }
@@ -767,8 +780,8 @@ export function registerIpc(ctx: AppContext): void {
   })
   h('ai:skill', async (_e, req: AiChatRequest) => ctx.ai.runSkill(req))
   h('ai:agentStep', async (_e, req: AiAgentStepRequest) => runAgentStep(ctx, req))
-  h('ai:agentExec', async (_e, req: AiAgentExecRequest) => execAgentTool(ctx, req))
-  h('ai:invokeTool', async (_e, payload: { tool: string; args: Record<string, unknown>; confirmed?: boolean; environmentId?: string | null }) => {
+  h('ai:agentExec', async (event, req: AiAgentExecRequest) => execAgentTool(ctx, req, approvalFor(event)))
+  h('ai:invokeTool', async (event, payload: { tool: string; args: Record<string, unknown>; confirmed?: boolean; environmentId?: string | null }) => {
     const env = ctx.envs.get(payload.environmentId ?? null)
     const isProduction = !!env?.isProduction
     const decision = ctx.permissions.checkAiTool(payload.tool, payload.args, { isProduction, confirmed: !!payload.confirmed })
@@ -782,17 +795,9 @@ export function registerIpc(ctx: AppContext): void {
       case 'db.executeSql':
         result = await ctx.dbService.execute({ connectionId: String(a.connectionId), sql: String(a.sql), confirmed: true, aiGenerated: true })
         break
-      case 'shell.execute': {
-        const cws = ctx.conns.getWithSecrets(String(a.connectionId))
-        if (!cws) throw new Error('连接不存在')
-        const { classifyShellCommand } = await import('./services/permissionManager')
-        const shellSettings = ctx.settings.get()
-        const connEnv = ctx.envs.get(cws.connection.environmentId)
-        const risk = classifyShellCommand(String(a.command), { rules: shellSettings.shellDangerRules, isProduction: !!connEnv?.isProduction, denyHighRiskInProduction: shellSettings.shellDenyHighRiskInProduction })
-        if (risk.blocked) throw new Error(`生产环境已禁止执行高风险命令（${risk.reasons.join('；') || '命中高危规则'}）`)
-        result = await ctx.ssh.exec(cws.connection, cws.secrets, String(a.command))
+      case 'shell.execute':
+        result = await approvedSshExec(ctx, String(a.connectionId), String(a.command), payload.confirmed === true, true, approvalFor(event))
         break
-      }
       case 'redis.command':
         result = await ctx.redis.executeCommand(String(a.connectionId), String(a.command), true, true)
         break
@@ -821,11 +826,12 @@ export function registerIpc(ctx: AppContext): void {
 
   // ---------------------- Session / Favorites / AI metadata ----------------------
 
-  h('session:save', (_e, state: import('../shared/types').SessionState) => {
+  h('session:save', (event, state: import('../shared/types').SessionState) => {
+    if (!isPrimary(event)) return false
     ctx.settings.setSettingRaw('window.session', state)
     return true
   })
-  h('session:load', () => ctx.settings.getSettingRaw<import('../shared/types').SessionState | null>('window.session', null))
+  h('session:load', (event) => isPrimary(event) ? ctx.settings.getSettingRaw<import('../shared/types').SessionState | null>('window.session', null) : null)
 
   h('favorites:list', (_e, module: import('../shared/types').FavoriteModule, connectionId?: string | null) => ctx.favorites.list(module, connectionId))
   h('favorites:save', (_e, input: import('../shared/types').QueryFavoriteInput) => ctx.favorites.save(input))

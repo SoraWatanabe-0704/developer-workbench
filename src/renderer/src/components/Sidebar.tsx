@@ -42,7 +42,7 @@ export function Sidebar(): React.JSX.Element | null {
   }
 
   return (
-    <div className="relative flex shrink-0 flex-col border-r border-border bg-sidebar" style={{ width: layout.sidebarWidth }}>
+    <div className="relative flex shrink-0 flex-col border-r border-border bg-sidebar" style={{ width: layout.sidebarWidth, maxWidth: '32%' }}>
       <div className="min-h-0 flex-1 overflow-hidden">{content}</div>
       <div
         className="absolute -right-[3px] top-0 z-20 h-full w-[6px] cursor-col-resize hover:bg-primary/30"

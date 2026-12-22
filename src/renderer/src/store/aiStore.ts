@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { create } from 'zustand'
 import type { AiAgentRequestMessage, AiAgentTargetKind, AiContextSection, AiConversation, AiMessage, AiProvider } from '@shared/types'
 import { api, errMsg, uid } from '../lib/utils'
@@ -98,7 +99,7 @@ function ensureSubscribed(): void {
       useAiStore.setState({
         streaming: false,
         requestId: null,
-        messages: state.messages.map((m) => (m.id === msgId ? { ...m, streaming: false, error: ev.error || '请求失败' } : m))
+        messages: state.messages.map((m) => (m.id === msgId ? { ...m, streaming: false, error: ev.error || uiText('Feedback.Request') } : m))
       })
     }
   })
@@ -171,7 +172,7 @@ export const useAiStore = create<AiState>((set, get) => {
       } else {
         set({ agentHistory: [...get().agentHistory, { role: 'assistant', content: res.content || '' }] })
         patchMsg(assistantId, {
-          content: res.content || '（模型没有返回内容）',
+          content: res.content || uiText('Feedback.NoContent'),
           streaming: false,
           durationMs: res.durationMs ?? Date.now() - started,
           provider: res.provider
@@ -232,7 +233,7 @@ export const useAiStore = create<AiState>((set, get) => {
             ? {
                 toolCalls: m.toolCalls.map((c) =>
                   c.status === 'pending' || c.status === 'running'
-                    ? { ...c, status: 'rejected' as const, error: '页面重新加载后，未执行的工具调用已失效，请重新发送需求' }
+                    ? { ...c, status: 'rejected' as const, error: uiText('Feedback.Reloaded') }
                     : c
                 )
               }
@@ -291,7 +292,7 @@ export const useAiStore = create<AiState>((set, get) => {
       if (!trimmed || get().streaming) return false
       const providers = get().providers
       if (providers.length === 0) {
-        get().pushLocal('assistant', '', '尚未配置 AI 模型。请先到「设置 → AI 模型」添加 OpenAI 兼容接口或 Ollama 本地模型。')
+        get().pushLocal('assistant', '', uiText('Feedback.NoModel'))
         return false
       }
       ensureSubscribed()
@@ -379,12 +380,12 @@ export const useAiStore = create<AiState>((set, get) => {
       const trimmed = text.trim()
       if (!trimmed || get().streaming) return false
       if (get().messages.some((m) => m.toolCalls?.some((c) => c.status === 'pending' || c.status === 'running'))) {
-        get().pushLocal('assistant', '', '还有待确认或执行中的工具操作，请先允许或拒绝后再发送新消息。')
+        get().pushLocal('assistant', '', uiText('Feedback.Pending'))
         return false
       }
       const providers = get().providers
       if (providers.length === 0) {
-        get().pushLocal('assistant', '', '尚未配置 AI 模型。请先到「设置 → AI 模型」添加 OpenAI 兼容接口或 Ollama 本地模型。')
+        get().pushLocal('assistant', '', uiText('Feedback.NoModel'))
         return false
       }
       ensureSubscribed()
@@ -414,17 +415,17 @@ export const useAiStore = create<AiState>((set, get) => {
       const trimmed = text.trim()
       if (!trimmed || get().streaming) return false
       if (get().messages.some((m) => m.toolCalls?.some((c) => c.status === 'pending' || c.status === 'running'))) {
-        get().pushLocal('assistant', '', '还有待确认或执行中的工具操作，请先允许或拒绝后再发送新消息。')
+        get().pushLocal('assistant', '', uiText('Feedback.Pending'))
         return false
       }
       const providers = get().providers
       if (providers.length === 0) {
-        get().pushLocal('assistant', '', '尚未配置 AI 模型。请先到「设置 → AI 模型」添加 OpenAI 兼容接口或 Ollama 本地模型。')
+        get().pushLocal('assistant', '', uiText('Feedback.NoModel'))
         return false
       }
       ensureSubscribed()
       if (get().agentScope !== 'general') {
-        set({ agentScope: 'general', agentConnectionId: null, agentHostLabel: '全局 Agent', agentHistory: [], agentSteps: 0, agentFiles: [] })
+        set({ agentScope: 'general', agentConnectionId: null, agentHostLabel: uiText('Feedback.GlobalAgent'), agentHistory: [], agentSteps: 0, agentFiles: [] })
       }
       const userMsg: AiMsg = { id: uid('m_'), role: 'user', content: trimmed, ts: Date.now() }
       const assistantId = uid('m_')
@@ -434,7 +435,7 @@ export const useAiStore = create<AiState>((set, get) => {
         streaming: true,
         agentHistory: history
       })
-      await runAgentStep(assistantId, 'general', '', '全局 Agent')
+      await runAgentStep(assistantId, 'general', '', uiText('Feedback.GlobalAgent'))
       return true
     },
 
@@ -448,7 +449,7 @@ export const useAiStore = create<AiState>((set, get) => {
       if (!targetId && scope !== 'general') return
       const maxSteps = scope === 'general' ? GENERAL_MAX_AGENT_STEPS : MAX_AGENT_STEPS
       if (st.agentSteps >= maxSteps) {
-        patchToolCall(msgId, callId, { status: 'rejected', error: `已达到最多 ${maxSteps} 步工具调用上限` })
+        patchToolCall(msgId, callId, { status: 'rejected', error: uiText('Feedback.MaxSteps', maxSteps) })
         return
       }
       patchToolCall(msgId, callId, { status: 'running' })
@@ -474,9 +475,9 @@ export const useAiStore = create<AiState>((set, get) => {
       if (res.ok) {
         patchToolCall(msgId, callId, { status: 'done', result: res.result })
       } else {
-        patchToolCall(msgId, callId, { status: 'error', error: res.error || '执行失败' })
+        patchToolCall(msgId, callId, { status: 'error', error: res.error || uiText('Feedback.ExecutionFailed') })
       }
-      const toolContent = JSON.stringify(res.ok ? res.result ?? { ok: true } : { error: res.error || '执行失败' }).slice(0, 14000)
+      const toolContent = JSON.stringify(res.ok ? res.result ?? { ok: true } : { error: res.error || uiText('Feedback.ExecutionFailed') }).slice(0, 14000)
       set({ agentHistory: [...get().agentHistory, { role: 'tool', tool_call_id: callId, name: call.name, content: toolContent }] })
       if (steps >= maxSteps) {
         set({
@@ -485,7 +486,7 @@ export const useAiStore = create<AiState>((set, get) => {
             {
               id: uid('m_'),
               role: 'assistant',
-              content: `已达到最多 ${maxSteps} 步工具调用上限，已停止继续调用工具。你可以继续发消息让我接着处理。`,
+              content: uiText('Feedback.MaxStepsStopped', maxSteps),
               ts: Date.now()
             }
           ]

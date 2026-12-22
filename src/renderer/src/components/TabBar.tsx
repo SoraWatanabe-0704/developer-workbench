@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { uiText } from '../lib/i18n'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   AppWindow,
@@ -80,6 +81,10 @@ export function TabBar(): React.JSX.Element {
   const activeModule = useApp((s) => s.activeModule)
   const setActiveTab = useApp((s) => s.setActiveTab)
   const closeTab = useApp((s) => s.closeTab)
+  const strip = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    strip.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [activeTabId, activeModule])
   const [hoverId, setHoverId] = useState<string | null>(null)
   const [menu, setMenu] = useState<TabMenuState | null>(null)
 
@@ -114,13 +119,23 @@ export function TabBar(): React.JSX.Element {
   }
 
   return (
-    <div className="flex h-9 shrink-0 items-stretch border-b border-border bg-panel">
-      <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
+    <div className="tab-strip flex h-10 shrink-0 items-stretch border-b border-border bg-sidebar">
+      <div ref={strip} className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
         {moduleTabs.map((t: WorkspaceTab) => {
           const active = t.id === activeTabId
           return (
             <div
               key={t.id}
+              data-active={active}
+              tabIndex={0}
+              role="button"
+              aria-current={active ? 'page' : undefined}
+              onKeyDown={(e) => {
+                if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) {
+                  e.preventDefault()
+                  setActiveTab(t.id)
+                }
+              }}
               onMouseEnter={() => setHoverId(t.id)}
               onMouseLeave={() => setHoverId(null)}
               onMouseDown={(e) => {
@@ -137,22 +152,21 @@ export function TabBar(): React.JSX.Element {
                 const h = 220
                 setMenu({ x: Math.min(e.clientX, Math.max(4, window.innerWidth - w - 4)), y: Math.min(e.clientY, Math.max(4, window.innerHeight - h)), tab: t })
               }}
-              title={`${t.title}（右键：在新窗口打开 / 移到新窗口）`}
+              title={uiText('TabBar.RightClickToOpenOrMove', t.title)}
               className={cn(
                 'tab-item group relative flex max-w-[210px] shrink-0 cursor-pointer items-center gap-1.5 border-r border-border px-3 text-[12.5px] transition-colors',
                 active ? 'bg-background text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
               )}
             >
-              {active && <span className="absolute inset-x-0 top-0 h-[2px] bg-primary" />}
               <span className={cn('shrink-0', active ? 'text-primary' : 'opacity-70')}>{tabIcon(t.type)}</span>
               <span className="truncate tab-title">{t.title}</span>
               <button
-                className={cn('ml-1 flex h-4 w-4 shrink-0 items-center justify-center rounded hover:bg-muted', active || hoverId === t.id ? 'opacity-100' : 'opacity-0')}
+                className={cn('ml-1 flex h-4 w-4 shrink-0 items-center justify-center rounded focus-visible:opacity-100 hover:bg-muted', active || hoverId === t.id ? 'opacity-100' : 'opacity-0')}
                 onClick={(e) => {
                   e.stopPropagation()
                   closeTab(t.id)
                 }}
-                title="关闭"
+                title={uiText('Common.Close')}
               >
                 <X size={12} />
               </button>
@@ -161,15 +175,17 @@ export function TabBar(): React.JSX.Element {
         })}
         <button
           type="button"
-          title="新建本地终端标签"
-          onClick={() => openLocalTerminal()}
+          title={activeModule === "database" ? uiText('Common.NewSqlEditor') : uiText('TabBar.NewTerminalTab')}
+          onClick={() => activeModule === 'database'
+            ? useApp.getState().openTab({ type: 'sql', title: uiText('Common.SqlEditor'), params: {} })
+            : openLocalTerminal()}
           className="mx-1.5 flex h-6 w-6 shrink-0 items-center justify-center self-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           <Plus size={15} />
         </button>
       </div>
       <div className="flex items-center gap-0.5 border-l border-border px-1.5">
-        <IconButton size="sm" title="关闭其他标签（当前分类）" disabled={!activeTabId || otherCount <= 0} onClick={() => useApp.getState().closeTabs((x) => moduleOfTab(x) === activeModule && x.id !== activeTabId)}>
+        <IconButton size="sm" title={uiText('TabBar.CloseOtherTabsInThisModule')} disabled={!activeTabId || otherCount <= 0} onClick={() => useApp.getState().closeTabs((x) => moduleOfTab(x) === activeModule && x.id !== activeTabId)}>
           <X size={14} />
         </IconButton>
       </div>
@@ -188,14 +204,14 @@ export function TabBar(): React.JSX.Element {
               <div className="truncate px-2 pb-1 pt-1 text-[10.5px] text-muted-foreground" title={menu.tab.title}>
                 {menu.tab.title}
               </div>
-              <MenuItem icon={<CopyPlus size={13} />} label="在新窗口中打开" hint="副本" onClick={() => runAndClose(() => void useApp.getState().openTabInNewWindow(menu.tab.id))} />
-              <MenuItem icon={<AppWindow size={13} />} label="移到新窗口" onClick={() => runAndClose(() => void useApp.getState().moveTabToWindow(menu.tab.id))} />
+              <MenuItem icon={<CopyPlus size={13} />} label={uiText('TabBar.OpenInNewWindow')} hint={uiText('TabBar.Copy')} onClick={() => runAndClose(() => void useApp.getState().openTabInNewWindow(menu.tab.id))} />
+              <MenuItem icon={<AppWindow size={13} />} label={uiText('TabBar.MoveToNewWindow')} onClick={() => runAndClose(() => void useApp.getState().moveTabToWindow(menu.tab.id))} />
               <div className="my-1 h-px bg-border" />
-              <MenuItem icon={<X size={13} />} label="关闭标签页" danger onClick={() => runAndClose(() => closeTab(menu.tab.id))} />
-              <MenuItem icon={<X size={13} />} label="关闭其他标签" disabled={otherCount <= 0} onClick={() => runAndClose(() => useApp.getState().closeTabs((x) => moduleOfTab(x) === activeModule && x.id !== menu.tab.id))} />
+              <MenuItem icon={<X size={13} />} label={uiText('TabBar.CloseTab')} danger onClick={() => runAndClose(() => closeTab(menu.tab.id))} />
+              <MenuItem icon={<X size={13} />} label={uiText('TabBar.CloseOthers')} disabled={otherCount <= 0} onClick={() => runAndClose(() => useApp.getState().closeTabs((x) => moduleOfTab(x) === activeModule && x.id !== menu.tab.id))} />
               <MenuItem
                 icon={<X size={13} />}
-                label="关闭右侧标签"
+                label={uiText('TabBar.CloseTabsToTheRight')}
                 disabled={rightCount <= 0}
                 onClick={() =>
                   runAndClose(() => {

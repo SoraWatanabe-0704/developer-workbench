@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { useMemo, useState } from 'react'
 import { Check, Globe2, Pencil, Plus, ShieldAlert, Trash2 } from 'lucide-react'
 import { ENVIRONMENT_TYPE_META, type Environment, type EnvironmentType } from '@shared/types'
@@ -40,14 +41,14 @@ export function Environments(): React.JSX.Element {
 
   const save = async (): Promise<void> => {
     if (!modal) return
-    if (!modal.name.trim()) return toast('warning', '请输入环境名称')
+    if (!modal.name.trim()) return toast('warning', uiText('Common.EnterEnvironmentName'))
     setSaving(true)
     try {
       if (modal.id) await api.environments.update(modal.id, { name: modal.name.trim(), type: modal.type, color: modal.color, isProduction: modal.isProduction })
       else await api.environments.create({ name: modal.name.trim(), type: modal.type, color: modal.color, isProduction: modal.isProduction })
       await refreshEnvironments()
       await refreshConnections()
-      toast('success', modal.id ? '环境已更新' : '环境已创建')
+      toast('success', modal.id ? uiText('Environments.EnvironmentUpdated') : uiText('Common.EnvironmentCreated'))
       setModal(null)
     } catch (e) {
       toast('error', errMsg(e))
@@ -59,12 +60,12 @@ export function Environments(): React.JSX.Element {
   const remove = async (e: Environment): Promise<void> => {
     const cnt = countMap[e.id] ?? 0
     const ok = await confirm({
-      title: '删除环境',
-      message: `确定删除环境「${e.name}」吗？`,
-      details: cnt > 0 ? [`有 ${cnt} 个连接属于该环境，删除后这些连接将变为「未分配环境」。`, e.isProduction ? '这是一个生产环境，关联连接上的生产保护提示将不再生效。' : ''].filter(Boolean) : undefined,
+      title: uiText('Common.DeleteEnvironment'),
+      message: uiText('Environments.Delete', e.name),
+      details: cnt > 0 ? [uiText('Environments.ConnectionsWillBeLeftWithoutAn', cnt), e.isProduction ? uiText('Environments.ThisRemovesProductionWarningsForLinked') : ''].filter(Boolean) : undefined,
       tone: 'danger',
-      confirmLabel: '删除环境',
-      requireCheck: e.isProduction ? '我确认删除该生产环境' : undefined
+      confirmLabel: uiText('Common.DeleteEnvironment'),
+      requireCheck: e.isProduction ? uiText('Environments.IConfirmDeletionOfThisProduction') : undefined
     })
     if (!ok) return
     try {
@@ -72,7 +73,7 @@ export function Environments(): React.JSX.Element {
       if (settings.activeEnvironmentId === e.id) await updateSettings({ activeEnvironmentId: null })
       await refreshEnvironments()
       await refreshConnections()
-      toast('success', '环境已删除')
+      toast('success', uiText('Environments.EnvironmentDeleted'))
     } catch (err) {
       toast('error', errMsg(err))
     }
@@ -80,26 +81,25 @@ export function Environments(): React.JSX.Element {
 
   const setActive = async (e: Environment): Promise<void> => {
     await updateSettings({ activeEnvironmentId: settings.activeEnvironmentId === e.id ? null : e.id })
-    toast('success', settings.activeEnvironmentId === e.id ? '已取消当前环境标记' : `当前工作环境：${e.name}`)
+    toast('success', settings.activeEnvironmentId === e.id ? uiText('Environments.EnvironmentCleared') : uiText('Environments.Active', e.name))
   }
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-border bg-panel px-4 py-1.5">
         <Globe2 size={16} className="shrink-0 text-primary" />
-        <span className="shrink-0 whitespace-nowrap text-[14px] font-semibold">环境管理</span>
-        <Badge color="gray" className="shrink-0 whitespace-nowrap">{environments.length} 个环境</Badge>
-        <span className="ml-2 min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground" title="为连接标注环境（开发 / 测试 / 预发 / 生产），生产环境会触发更强的危险操作保护与标识">为连接标注环境（开发 / 测试 / 预发 / 生产），生产环境会触发更强的危险操作保护与标识</span>
+        <span className="shrink-0 whitespace-nowrap text-[14px] font-semibold">{uiText('MiscSidebar.Environments')}</span>
+        <Badge color="gray" className="shrink-0 whitespace-nowrap">{environments.length}  {uiText('Environments.Environments')}</Badge>
+        <span className="ml-2 min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground" title={uiText('Environments.GroupConnectionsAndIdentifyProductionSystems')}>{uiText('Environments.GroupConnectionsAndIdentifyProductionSystems')}</span>
         <div className="shrink-0">
           <Button variant="primary" size="sm" icon={<Plus size={13} />} onClick={openCreate}>
-            新建环境
-          </Button>
+            {uiText('Common.NewEnvironment')}</Button>
         </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {environments.length === 0 ? (
-          <Empty icon={<Globe2 size={28} />} title="还没有环境" desc="创建开发、测试、预发、生产等环境，用于给连接分组并标识生产环境。" action={<Button variant="primary" size="md" icon={<Plus size={14} />} onClick={openCreate}>新建环境</Button>} />
+          <Empty icon={<Globe2 size={28} />} title={uiText('Environments.NoEnvironments')} desc={uiText('Environments.CreateEnvironmentsForDevelopmentTestingStaging')} action={<Button variant="primary" size="md" icon={<Plus size={14} />} onClick={openCreate}>{uiText('Common.NewEnvironment')}</Button>} />
         ) : (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
             {environments.map((e) => {
@@ -113,31 +113,29 @@ export function Environments(): React.JSX.Element {
                         <span className="truncate text-[14px] font-semibold">{e.name}</span>
                         {e.isProduction && (
                           <Badge color="red">
-                            <ShieldAlert size={10} className="mr-0.5 inline" /> 生产
-                          </Badge>
+                            <ShieldAlert size={10} className="mr-0.5 inline" />  {uiText('MiscSidebar.Production')}</Badge>
                         )}
-                        {active && <Badge color="blue">当前环境</Badge>}
+                        {active && <Badge color="blue">{uiText('Environments.ActiveEnvironment')}</Badge>}
                       </div>
                       <div className="mt-0.5 text-[11.5px] text-muted-foreground">
-                        {ENVIRONMENT_TYPE_META[e.type].label} · {countMap[e.id] ?? 0} 个连接 · 创建于 {fmtTime(e.createdAt).slice(0, 10)}
+                        {ENVIRONMENT_TYPE_META[e.type].label} · {countMap[e.id] ?? 0}  {uiText('Environments.ConnectionsCreated')} {fmtTime(e.createdAt).slice(0, 10)}
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-0.5">
-                      <IconButton size="sm" title={active ? '取消当前环境' : '设为当前环境'} onClick={() => void setActive(e)}>
+                      <IconButton size="sm" title={active ? uiText('Environments.Deactivate') : uiText('Environments.Activate')} onClick={() => void setActive(e)}>
                         <Check size={13} className={active ? 'text-primary' : 'text-muted-foreground'} />
                       </IconButton>
-                      <IconButton size="sm" title="编辑" onClick={() => openEdit(e)}>
+                      <IconButton size="sm" title={uiText('Common.Edit')} onClick={() => openEdit(e)}>
                         <Pencil size={13} />
                       </IconButton>
-                      <IconButton size="sm" title="删除" onClick={() => void remove(e)}>
+                      <IconButton size="sm" title={uiText('Common.Delete')} onClick={() => void remove(e)}>
                         <Trash2 size={13} className="text-destructive" />
                       </IconButton>
                     </div>
                   </div>
                   {e.isProduction && (
                     <div className="mt-3 rounded-lg bg-destructive/8 px-2.5 py-1.5 text-[11.5px] text-destructive">
-                      生产环境保护：归属该环境的连接在执行写操作、危险 SQL / Redis 命令、AI 工具调用时需要显式确认。
-                    </div>
+                      {uiText('Environments.ProductionOperationsMayRequireAdditionalConfirmation')}</div>
                   )}
                 </div>
               )
@@ -149,21 +147,21 @@ export function Environments(): React.JSX.Element {
       <Modal
         open={!!modal}
         onClose={() => setModal(null)}
-        title={modal?.id ? '编辑环境' : '新建环境'}
+        title={modal?.id ? uiText('Environments.EditEnvironment') : uiText('Common.NewEnvironment')}
         width={460}
         footer={
           <>
-            <Button variant="ghost" size="md" onClick={() => setModal(null)}>取消</Button>
-            <Button variant="primary" size="md" loading={saving} onClick={() => void save()}>{modal?.id ? '保存' : '创建'}</Button>
+            <Button variant="ghost" size="md" onClick={() => setModal(null)}>{uiText('Common.Cancel')}</Button>
+            <Button variant="primary" size="md" loading={saving} onClick={() => void save()}>{modal?.id ? uiText('Common.Save') : uiText('Common.Create')}</Button>
           </>
         }
       >
         {modal && (
           <div className="space-y-3">
-            <Field label="环境名称" required>
-              <Input autoFocus value={modal.name} onChange={(e) => setModal({ ...modal, name: e.target.value })} placeholder="如：生产环境 / UAT / 本地开发" onKeyDown={(e) => e.key === 'Enter' && void save()} />
+            <Field label={uiText('Common.EnvironmentName')} required>
+              <Input autoFocus value={modal.name} onChange={(e) => setModal({ ...modal, name: e.target.value })} placeholder={uiText('Environments.EGProductionUatLocal')} onKeyDown={(e) => e.key === 'Enter' && void save()} />
             </Field>
-            <Field label="环境类型">
+            <Field label={uiText('Environments.EnvironmentType')}>
               <Select
                 value={modal.type}
                 onChange={(e) => {
@@ -177,7 +175,7 @@ export function Environments(): React.JSX.Element {
                 ))}
               </Select>
             </Field>
-            <Field label="标识颜色">
+            <Field label={uiText('Environments.Color')}>
               <div className="flex flex-wrap gap-1.5">
                 {COLORS.map((c) => (
                   <button key={c} onClick={() => setModal({ ...modal, color: c })} className={cn('h-6 w-6 rounded-full border-2', modal.color === c ? 'border-foreground' : 'border-transparent')} style={{ background: c }} title={c} />
@@ -186,8 +184,8 @@ export function Environments(): React.JSX.Element {
             </Field>
             <div className="flex items-center justify-between rounded-lg border border-border bg-panel px-3 py-2">
               <div>
-                <div className="text-[12.5px] font-medium">标记为生产环境</div>
-                <div className="text-[11px] text-muted-foreground">生产环境下的写操作 / 危险命令需要额外确认，并在界面中显著标示</div>
+                <div className="text-[12.5px] font-medium">{uiText('Environments.MarkAsProduction')}</div>
+                <div className="text-[11px] text-muted-foreground">{uiText('Environments.ProductionWritesAndHighRiskCommands')}</div>
               </div>
               <Toggle checked={modal.isProduction} onChange={(v) => setModal({ ...modal, isProduction: v })} />
             </div>

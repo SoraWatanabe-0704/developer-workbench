@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, ChevronRight, Play, Send, Square, Terminal, Trash2, X } from 'lucide-react'
 import type { ApiCollection, ApiRequestConfig, ApiStreamEvent, ApiVarEnvironment, CollectionRunResult } from '@shared/types'
@@ -19,7 +20,7 @@ export function ApiStreamPanel({ tabId, mode, cfg, activeEnv, collectionId }: {
   collectionId: string
 }): React.JSX.Element {
   const toast = useApp((s) => s.toast)
-  const [streamId] = useState(() => `${mode}:${tabId}:${uid('s_')}`)
+  const currentStream = useRef<string | null>(null)
   const [rows, setRows] = useState<StreamRow[]>([])
   const [active, setActive] = useState(false)
   const [connecting, setConnecting] = useState(false)
@@ -28,16 +29,20 @@ export function ApiStreamPanel({ tabId, mode, cfg, activeEnv, collectionId }: {
 
   useEffect(() => {
     const off = api.api.onStreamEvent((ev) => {
-      if (ev.id !== streamId) return
+      if (ev.id !== currentStream.current) return
       setRows((prev) => [...prev.slice(-999), { ...ev, ts: Date.now() }])
-      if (ev.type === 'open') setActive(true)
+      if (ev.type === 'open') {
+        setConnecting(false)
+        setActive(true)
+      }
       if (ev.type === 'close' || ev.type === 'error') {
+        currentStream.current = null
         setActive(false)
         setConnecting(false)
       }
     })
     return off
-  }, [streamId])
+  }, [])
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight })
@@ -45,17 +50,26 @@ export function ApiStreamPanel({ tabId, mode, cfg, activeEnv, collectionId }: {
 
   // 组件卸载 / 切换模式时断开连接
   useEffect(() => {
+    setActive(false)
+    setConnecting(false)
+    setRows([])
     return () => {
+      const streamId = currentStream.current
+      currentStream.current = null
+      if (!streamId) return
       if (mode === 'ws') void api.api.wsClose(streamId).catch(() => undefined)
       else void api.api.streamCancel(streamId).catch(() => undefined)
     }
-  }, [mode, streamId])
+  }, [mode, tabId])
 
   const connect = async (): Promise<void> => {
     if (!cfg.url.trim()) {
-      toast('warning', mode === 'ws' ? '请输入 WebSocket URL（ws:// 或 wss://）' : '请输入 SSE URL')
+      toast('warning', mode === 'ws' ? uiText('ApiExtras.EnterAWsOrWssUrl') : uiText('ApiExtras.EnterAnSseUrl'))
       return
     }
+    if (currentStream.current) return
+    const streamId = mode + ':' + tabId + ':' + uid('s_')
+    currentStream.current = streamId
     setConnecting(true)
     setRows([])
     try {
@@ -79,34 +93,41 @@ export function ApiStreamPanel({ tabId, mode, cfg, activeEnv, collectionId }: {
             /* ignore */
           }
         }
+        if (currentStream.current !== streamId) return
         await api.api.streamStart({ streamId, request: { ...cfg, auth: inheritedAuth ?? { type: 'none' } }, inheritedAuth, environmentId: activeEnv, collectionVariables })
       }
-      setActive(true)
     } catch (e) {
-      toast('error', errMsg(e))
-    } finally {
+      if (currentStream.current !== streamId) return
+      currentStream.current = null
       setConnecting(false)
+      toast('error', errMsg(e))
     }
   }
 
   const stop = async (): Promise<void> => {
+    const streamId = currentStream.current
+    if (!streamId) return
+    currentStream.current = null
+    setConnecting(false)
+    setActive(false)
     try {
       if (mode === 'ws') await api.api.wsClose(streamId)
       else await api.api.streamCancel(streamId)
     } catch {
       /* ignore */
     }
-    setActive(false)
   }
 
   const sendMessage = async (): Promise<void> => {
-    if (!input.trim() || !active) return
+    const streamId = currentStream.current
+    if (!streamId || !input.trim() || !active) return
     try {
       await api.api.wsSend(streamId, input)
+      if (currentStream.current !== streamId) return
       setRows((prev) => [...prev.slice(-999), { id: streamId, type: 'message', dir: 'out', data: input, ts: Date.now() }])
       setInput('')
     } catch (e) {
-      toast('error', '发送失败：' + errMsg(e))
+      toast('error', uiText('Common.SendFailed') + errMsg(e))
     }
   }
 
@@ -114,14 +135,14 @@ export function ApiStreamPanel({ tabId, mode, cfg, activeEnv, collectionId }: {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border bg-panel/60 px-2">
         <span className="text-[12px] font-semibold">{mode === 'ws' ? 'WebSocket' : 'SSE'}</span>
-        <Badge color={active ? 'green' : 'gray'}>{active ? '已连接' : connecting ? '连接中…' : '未连接'}</Badge>
-        <span className="text-[11px] text-muted-foreground">{mode === 'ws' ? '按 Enter 发送文本消息；支持 ws:// 与 wss://' : '按 SSE 协议实时展示事件（每条 message 一行）'}</span>
+        <Badge color={active ? 'green' : 'gray'}>{active ? uiText('ApiExtras.Connected') : connecting ? uiText('Common.Connecting') : uiText('Common.Disconnected')}</Badge>
+        <span className="text-[11px] text-muted-foreground">{mode === 'ws' ? uiText('ApiExtras.PressEnterToSendAText') : uiText('ApiExtras.StreamSseEventsInRealTime')}</span>
         <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" size="xs" icon={<Trash2 size={11} />} disabled={rows.length === 0} onClick={() => setRows([])}>清空</Button>
-          {active ? (
-            <Button variant="danger" size="xs" icon={<Square size={11} />} onClick={() => void stop()}>{mode === 'ws' ? '断开' : '停止'}</Button>
+          <Button variant="ghost" size="xs" icon={<Trash2 size={11} />} disabled={rows.length === 0} onClick={() => setRows([])}>{uiText('Common.Clear')}</Button>
+          {active || connecting ? (
+            <Button variant="danger" size="xs" icon={<Square size={11} />} onClick={() => void stop()}>{mode === 'ws' ? uiText('Common.Disconnect') : uiText('ApiExtras.Stop')}</Button>
           ) : (
-            <Button variant="primary" size="xs" icon={<Play size={11} />} loading={connecting} onClick={() => void connect()}>{mode === 'ws' ? '连接' : '开始监听'}</Button>
+            <Button variant="primary" size="xs" icon={<Play size={11} />} loading={connecting} onClick={() => void connect()}>{mode === 'ws' ? uiText('Common.Connect') : uiText('ApiExtras.Listen')}</Button>
           )}
         </div>
       </div>
@@ -129,7 +150,7 @@ export function ApiStreamPanel({ tabId, mode, cfg, activeEnv, collectionId }: {
         {rows.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-1.5 text-[12.5px] text-muted-foreground">
             {mode === 'ws' ? <Send size={20} /> : <Play size={20} />}
-            {mode === 'ws' ? '点击「连接」建立 WebSocket 会话' : '点击「开始监听」接收 SSE 事件流'}
+            {mode === 'ws' ? uiText('ApiExtras.ConnectToStartAWebsocketSession') : uiText('ApiExtras.StartListeningForSseEvents')}
           </div>
         ) : (
           <div className="space-y-1.5">
@@ -137,7 +158,7 @@ export function ApiStreamPanel({ tabId, mode, cfg, activeEnv, collectionId }: {
               <div key={i} className={cn('rounded-lg border px-2.5 py-1.5 text-[12px]', r.type === 'error' ? 'border-destructive/30 bg-destructive/8' : r.type === 'open' ? 'border-emerald-500/30 bg-emerald-500/8' : r.type === 'close' ? 'border-border bg-panel' : r.dir === 'out' ? 'border-primary/30 bg-primary/5' : 'border-border bg-panel')}>
                 <div className="mb-0.5 flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
                   <Badge color={r.dir === 'out' ? 'blue' : r.type === 'error' ? 'red' : r.type === 'open' ? 'green' : r.type === 'close' ? 'gray' : 'purple'}>
-                    {r.dir === 'out' ? '↑ 发送' : r.type === 'open' ? `连接成功${r.code ? ' · ' + r.code : ''}` : r.type === 'close' ? `已关闭${r.code ? ' · ' + r.code : ''}` : r.type === 'error' ? '错误' : '↓ 消息'}
+                    {r.dir === 'out' ? uiText('ApiExtras.Send') : r.type === 'open' ? uiText('ApiExtras.Connected2', r.code ? ' · ' + r.code : '') : r.type === 'close' ? uiText('ApiExtras.Closed', r.code ? ' · ' + r.code : '') : r.type === 'error' ? uiText('Common.Error') : uiText('ApiExtras.Message')}
                   </Badge>
                   <span className="ml-auto tabular-nums">{new Date(r.ts).toLocaleTimeString()}</span>
                 </div>
@@ -151,7 +172,7 @@ export function ApiStreamPanel({ tabId, mode, cfg, activeEnv, collectionId }: {
         <div className="flex shrink-0 items-center gap-1.5 border-t border-border bg-panel p-2">
           <input
             className="field field-mono min-w-0 flex-1 text-[12px]"
-            placeholder={active ? '输入要发送的文本消息…' : '连接后可发送消息'}
+            placeholder={active ? uiText('ApiExtras.MessageToSend') : uiText('ApiExtras.ConnectToSend')}
             disabled={!active}
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -162,7 +183,7 @@ export function ApiStreamPanel({ tabId, mode, cfg, activeEnv, collectionId }: {
               }
             }}
           />
-          <Button variant="primary" size="sm" icon={<Send size={12} />} disabled={!active || !input.trim()} onClick={() => void sendMessage()}>发送</Button>
+          <Button variant="primary" size="sm" icon={<Send size={12} />} disabled={!active || !input.trim()} onClick={() => void sendMessage()}>{uiText('Common.Send')}</Button>
         </div>
       )}
     </div>
@@ -208,56 +229,56 @@ export function ApiRunnerModal({ open, collectionId, collectionName, onClose }: 
         delayMs: Math.max(0, Number(delayMs) || 0)
       })
       setResult(res)
-      toast(res.failed === 0 ? 'success' : 'error', res.failed === 0 ? `全部通过：${res.passed} 个请求` : `完成：通过 ${res.passed}，失败 ${res.failed}`)
+      toast(res.failed === 0 ? 'success' : 'error', res.failed === 0 ? uiText('ApiExtras.AllRequestsPassed', res.passed) : uiText('ApiExtras.PassedFailed', res.passed, res.failed))
     } catch (e) {
-      toast('error', '运行失败：' + errMsg(e))
+      toast('error', uiText('ApiExtras.RunFailed') + errMsg(e))
     } finally {
       setRunning(false)
     }
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={`Collection Runner · ${collectionName || loadedName || '集合'}`} width={900}
+    <Modal open={open} onClose={onClose} title={`Collection Runner · ${collectionName || loadedName || uiText('ApiExtras.Collection')}`} width={900}
       footer={
         <>
-          <Button variant="ghost" size="md" onClick={onClose}>关闭</Button>
-          <Button variant="primary" size="md" loading={running} icon={<Play size={13} />} onClick={() => void run()}>开始运行</Button>
+          <Button variant="ghost" size="md" onClick={onClose}>{uiText('Common.Close')}</Button>
+          <Button variant="primary" size="md" loading={running} icon={<Play size={13} />} onClick={() => void run()}>{uiText('ApiExtras.Run')}</Button>
         </>
       }
     >
       <div className="space-y-3">
         <div className="flex flex-wrap items-end gap-3">
-          <Field label="环境" className="w-[200px]">
+          <Field label={uiText('Common.Environment')} className="w-[200px]">
             <Select value={envId} onChange={(e) => setEnvId(e.target.value)}>
-              <option value="">无环境</option>
-              {envs.map((e) => <option key={e.id} value={e.id}>{e.name}{e.isProduction ? '（生产）' : ''}</option>)}
+              <option value="">{uiText('Common.None')}</option>
+              {envs.map((e) => <option key={e.id} value={e.id}>{e.name}{e.isProduction ? uiText('Common.Production') : ''}</option>)}
             </Select>
           </Field>
-          <Field label="请求间隔（ms）" className="w-[130px]">
+          <Field label={uiText('ApiExtras.DelayMs')} className="w-[130px]">
             <Input className="h-8" value={delayMs} onChange={(e) => setDelayMs(e.target.value)} />
           </Field>
-          <label className="mb-1.5 flex items-center gap-1.5 text-[12px]"><input type="checkbox" className="accent-[var(--primary)]" checked={stopOnFailure} onChange={(e) => setStopOnFailure(e.target.checked)} /> 遇失败立即停止</label>
-          <div className="mb-1.5 text-[11.5px] text-muted-foreground">按文件夹顺序串行执行集合内的全部请求，并汇总每个请求的测试断言结果。</div>
+          <label className="mb-1.5 flex items-center gap-1.5 text-[12px]"><input type="checkbox" className="accent-[var(--primary)]" checked={stopOnFailure} onChange={(e) => setStopOnFailure(e.target.checked)} />  {uiText('ApiExtras.StopOnFailure')}</label>
+          <div className="mb-1.5 text-[11.5px] text-muted-foreground">{uiText('ApiExtras.RunRequestsInFolderOrderAnd')}</div>
         </div>
-        {running && <div className="flex items-center gap-2 rounded-lg border border-border bg-panel p-3 text-[12.5px] text-muted-foreground"><Spinner size={13} /> 正在运行集合…</div>}
+        {running && <div className="flex items-center gap-2 rounded-lg border border-border bg-panel p-3 text-[12.5px] text-muted-foreground"><Spinner size={13} />  {uiText('ApiExtras.RunningCollection')}</div>}
         {result && (
           <>
             <div className="flex flex-wrap items-center gap-2">
-              <Badge color={result.failed === 0 ? 'green' : 'red'}>通过 {result.passed} / {result.total}</Badge>
-              {result.failed > 0 && <Badge color="red">失败 {result.failed}</Badge>}
-              <span className="text-[11.5px] text-muted-foreground">总耗时 {fmtDuration(result.durationMs)}</span>
+              <Badge color={result.failed === 0 ? 'green' : 'red'}>{uiText('Common.Passed')} {result.passed} / {result.total}</Badge>
+              {result.failed > 0 && <Badge color="red">{uiText('Common.Failed')} {result.failed}</Badge>}
+              <span className="text-[11.5px] text-muted-foreground">{uiText('Common.TotalTime')} {fmtDuration(result.durationMs)}</span>
             </div>
             <div className="max-h-[380px] overflow-auto rounded-lg border border-border">
               <table className="w-full text-[12px]">
                 <thead className="sticky top-0 bg-panel text-[11px] text-muted-foreground">
                   <tr>
                     <th className="w-8 px-2 py-1.5"></th>
-                    <th className="px-2 py-1.5 text-left font-medium">名称</th>
-                    <th className="px-2 py-1.5 text-left font-medium">方法</th>
+                    <th className="px-2 py-1.5 text-left font-medium">{uiText('Common.Name')}</th>
+                    <th className="px-2 py-1.5 text-left font-medium">{uiText('Common.Method')}</th>
                     <th className="px-2 py-1.5 text-left font-medium">URL</th>
-                    <th className="px-2 py-1.5 text-left font-medium">状态</th>
+                    <th className="px-2 py-1.5 text-left font-medium">{uiText('Common.Status')}</th>
                     <th className="px-2 py-1.5 text-left font-medium">Tests</th>
-                    <th className="px-2 py-1.5 text-right font-medium">耗时</th>
+                    <th className="px-2 py-1.5 text-right font-medium">{uiText('Common.Duration')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -269,7 +290,7 @@ export function ApiRunnerModal({ open, collectionId, collectionName, onClose }: 
             </div>
           </>
         )}
-        {!result && !running && <Empty icon={<Play size={24} />} title="准备就绪" desc="选择环境后点击「开始运行」，结果会显示每个请求的 HTTP 状态、耗时和断言通过情况。" />}
+        {!result && !running && <Empty icon={<Play size={24} />} title={uiText('ApiExtras.Ready')} desc={uiText('ApiExtras.ChooseAnEnvironmentAndRunThe')} />}
       </div>
     </Modal>
   )
@@ -292,8 +313,8 @@ function FragmentRow({ it, expanded, onToggle }: { it: CollectionRunResult['item
         <tr className="border-t border-border bg-panel/50">
           <td></td>
           <td colSpan={6} className="px-2 py-2">
-            {it.error && <div className="mb-1.5 text-destructive">错误：{it.error}</div>}
-            {it.tests.length === 0 && !it.error && <div className="text-[11.5px] text-muted-foreground">该请求没有测试断言</div>}
+            {it.error && <div className="mb-1.5 text-destructive">{uiText('AiPanel.Error')}{it.error}</div>}
+            {it.tests.length === 0 && !it.error && <div className="text-[11.5px] text-muted-foreground">{uiText('ApiExtras.NoAssertions')}</div>}
             <div className="space-y-1">
               {it.tests.map((t, i) => (
                 <div key={i} className="flex items-start gap-1.5 text-[11.5px]">
@@ -331,18 +352,18 @@ export function CurlImportModal({ open, onClose, onImported }: {
   }, [open])
 
   const parse = async (): Promise<void> => {
-    if (!text.trim()) return toast('warning', '请粘贴 curl 命令')
+    if (!text.trim()) return toast('warning', uiText('ApiExtras.PasteACurlCommand'))
     setBusy(true)
     try {
       const res = await api.api.curlImport(text)
       if (!res.ok || !res.request) {
         setWarnings(res.warnings)
-        toast('error', res.error || '解析失败')
+        toast('error', res.error || uiText('ApiExtras.ParseFailed'))
         return
       }
       parsedRef.current = res.request
       setWarnings(res.warnings)
-      toast('success', '解析成功，可导入到当前请求')
+      toast('success', uiText('ApiExtras.ReadyToImport'))
     } catch (e) {
       toast('error', errMsg(e))
     } finally {
@@ -351,11 +372,11 @@ export function CurlImportModal({ open, onClose, onImported }: {
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="从 cURL 导入" width={720}
+    <Modal open={open} onClose={onClose} title={uiText('ApiExtras.ImportCurl')} width={720}
       footer={
         <>
-          <Button variant="ghost" size="md" onClick={onClose}>取消</Button>
-          <Button variant="outline" size="md" onClick={() => void parse()}>解析</Button>
+          <Button variant="ghost" size="md" onClick={onClose}>{uiText('Common.Cancel')}</Button>
+          <Button variant="outline" size="md" onClick={() => void parse()}>{uiText('ApiExtras.Parse')}</Button>
           <Button
             variant="primary"
             size="md"
@@ -363,17 +384,16 @@ export function CurlImportModal({ open, onClose, onImported }: {
             onClick={() => {
               if (!parsedRef.current) return
               onImported(parsedRef.current)
-              toast('success', '已导入到当前请求编辑器（请检查后保存）')
+              toast('success', uiText('ApiExtras.ImportedIntoEditorReviewBeforeSaving'))
               onClose()
             }}
           >
-            导入到当前请求
-          </Button>
+            {uiText('ApiExtras.ImportToCurrentRequest')}</Button>
         </>
       }
     >
       <div className="space-y-2">
-        <div className="text-[12px] text-muted-foreground">支持从浏览器开发者工具「Copy as cURL」复制的命令，自动解析方法、URL、Query、Headers、Body、Basic Auth、Cookie 等。</div>
+        <div className="text-[12px] text-muted-foreground">{uiText('ApiExtras.PasteACommandCopiedWithCopy')}</div>
         <textarea
           autoFocus
           className="field h-[200px] resize-none py-2 font-mono text-[11.5px]"

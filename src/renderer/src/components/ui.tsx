@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import React, { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from 'lucide-react'
@@ -36,7 +37,7 @@ export function Button({
     danger: 'bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm'
   }
   return (
-    <button className={cn(base, sizes[size], variants[variant], className)} disabled={rest.disabled || loading} {...rest}>
+    <button className={cn("ui-btn", base, sizes[size], variants[variant], className)} {...rest} data-variant={variant} aria-busy={!!loading} disabled={rest.disabled || loading}>
       {loading ? <Loader2 size={13} className="animate-spin-slow" /> : icon}
       {children}
     </button>
@@ -54,7 +55,8 @@ export function IconButton({
   return (
     <button
       title={title}
-      className={cn(
+      aria-label={title}
+      className={cn('ui-icon',
         'inline-flex items-center justify-center rounded-md text-foreground/70 transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40',
         size === 'sm' ? 'h-6 w-6' : 'h-7 w-7',
         active && 'bg-accent text-accent-foreground',
@@ -130,7 +132,7 @@ export function Badge({ color = 'gray', children, className, title }: { color?: 
     orange: 'bg-orange-500/14 text-orange-700 dark:text-orange-400 border-orange-500/25'
   }
   return (
-    <span title={title} className={cn('inline-flex items-center gap-1 rounded border px-1.5 py-[1px] text-[10.5px] font-medium leading-4 whitespace-nowrap', map[color], className)}>
+    <span title={title} className={cn('inline-flex items-center gap-1 rounded-md border px-1.5 py-[1px] text-[10.5px] font-medium leading-4 whitespace-nowrap', map[color], className)}>
       {children}
     </span>
   )
@@ -143,7 +145,7 @@ export function Spinner({ size = 14, className }: { size?: number; className?: s
 export function Empty({ icon, title, desc, action, className }: { icon?: React.ReactNode; title: string; desc?: React.ReactNode; action?: React.ReactNode; className?: string }): React.JSX.Element {
   return (
     <div className={cn('flex h-full min-h-[160px] flex-col items-center justify-center gap-2 p-6 text-center', className)}>
-      {icon && <div className="text-muted-foreground/50">{icon}</div>}
+      {icon && <div className="empty-symbol">{icon}</div>}
       <div className="text-[13.5px] font-medium text-foreground/80">{title}</div>
       {desc && <div className="max-w-[380px] text-[12.5px] leading-relaxed text-muted-foreground">{desc}</div>}
       {action && <div className="mt-2">{action}</div>}
@@ -172,10 +174,13 @@ export function Modal({
   className?: string
   bodyClassName?: string
 }): React.JSX.Element | null {
+  const headingId = React.useId()
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.isComposing) {
+        const top = Array.from(document.querySelectorAll('.dialog-surface')).at(-1)
+        if (top?.getAttribute('aria-labelledby') !== headingId) return
         // 悬浮编辑区打开时，Esc 只收起编辑区，不关闭外层弹窗
         if (e.target instanceof Element && e.target.closest('[data-expandable-textarea="expanded"]')) return
         e.stopPropagation()
@@ -184,24 +189,24 @@ export function Modal({
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, onClose])
+  }, [open, onClose, headingId])
 
   if (!open) return null
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-auto bg-black/40 p-6 pt-[8vh] animate-fade-in" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="dialog-backdrop fixed inset-0 z-[100] flex items-start justify-center overflow-auto bg-black/40 p-6 pt-[8vh] animate-fade-in" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
-        className={cn('flex max-h-[86vh] w-full flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl animate-slide-up', className)}
-        style={{ width }}
+        className={cn('dialog-surface flex max-w-full max-h-[86vh] w-full flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl animate-slide-up', className)}
+        role="dialog" aria-modal="true" aria-labelledby={headingId} style={{ width }}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-4">
-          <div className="text-[13.5px] font-semibold">{title}</div>
-          <IconButton title="关闭" onClick={onClose} size="sm">
+        <div className="flex h-12 shrink-0 items-center justify-between border-b border-border px-5">
+          <div id={headingId} className="text-[15px] font-semibold">{title}</div>
+          <IconButton title={uiText('Common.Close')} onClick={onClose} size="sm">
             <X size={15} />
           </IconButton>
         </div>
-        <div className={cn('min-h-0 flex-1 overflow-auto p-4', bodyClassName)}>{children}</div>
-        {footer && <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-panel px-4 py-2.5">{footer}</div>}
+        <div className={cn('min-h-0 flex-1 overflow-auto p-5', bodyClassName)}>{children}</div>
+        {footer && <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-panel px-5 py-3">{footer}</div>}
       </div>
     </div>,
     document.body
@@ -287,10 +292,10 @@ export function ConfirmHost(): React.JSX.Element | null {
       footer={
         <>
           <Button variant="ghost" size="md" onClick={() => resolve(false)}>
-            {state.cancelLabel || '取消'}
+            {state.cancelLabel || uiText('Common.Cancel')}
           </Button>
           <Button variant={danger ? 'danger' : 'primary'} size="md" disabled={blocked} onClick={() => resolve(true)}>
-            {state.confirmLabel || '确认'}
+            {state.confirmLabel || uiText('ui.Confirm')}
           </Button>
         </>
       }
@@ -306,13 +311,12 @@ export function ConfirmHost(): React.JSX.Element | null {
             ))}
           </ul>
         )}
-        {danger && <div className="rounded-md border border-destructive/30 bg-destructive/8 px-3 py-2 text-[12px] text-destructive">此操作风险较高，请确认目标环境与对象无误。</div>}
+        {danger && <div className="rounded-md border border-destructive/30 bg-destructive/8 px-3 py-2 text-[12px] text-destructive">{uiText('ui.HighRiskActionVerifyTheTarget')}</div>}
         {state.requireCheck && <Checkbox checked={checked} onChange={setChecked} label={state.requireCheck} />}
         {state.requireText && (
           <div>
             <div className="mb-1 text-[12px] text-muted-foreground">
-              请输入 <span className="font-mono font-semibold text-destructive">{state.requireText}</span> 以确认：
-            </div>
+              {uiText('ui.Type')} <span className="font-mono font-semibold text-destructive">{state.requireText}</span>  {uiText('ui.ToConfirm')}</div>
             <Input autoFocus value={text} onChange={(e) => setText(e.target.value)} className="field-mono" placeholder={state.requireText} />
           </div>
         )}

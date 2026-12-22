@@ -1,3 +1,4 @@
+import { uiText } from '../lib/i18n'
 import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, Eye, EyeOff, FolderOpen, PlugZap, ShieldCheck, XCircle } from 'lucide-react'
 import type { Connection, ConnectionConfig, ConnectionKind, ConnectionTestResult } from '@shared/types'
@@ -20,17 +21,17 @@ interface Props {
 
 const DB_HOST_KINDS: ConnectionKind[] = ['mysql', 'postgres', 'oracle', 'sqlserver']
 const SECRET_FIELDS: Record<string, string> = {
-  password: '密码',
+  get password() { return uiText('ConnectionModal.Password3') },
   apiKey: 'API Key',
-  sentinelPassword: 'Sentinel 密码',
-  privateKeyPem: '私钥内容',
-  passphrase: '私钥口令',
-  'jumpHost.password': '跳板机密码',
-  'jumpHost.passphrase': '跳板机私钥口令',
-  'jumpHost.privateKeyPem': '跳板机私钥内容',
-  'sshTunnel.password': '隧道密码',
-  'sshTunnel.passphrase': '隧道私钥口令',
-  'sshTunnel.privateKeyPem': '隧道私钥内容'
+  get sentinelPassword() { return uiText('ConnectionModal.SentinelPassword') },
+  get privateKeyPem() { return uiText('ConnectionModal.PrivateKey2') },
+  get passphrase() { return uiText('ConnectionModal.Passphrase') },
+  get 'jumpHost.password'() { return uiText('ConnectionModal.JumpHostPassword') },
+  get 'jumpHost.passphrase'() { return uiText('ConnectionModal.JumpHostPassphrase') },
+  get 'jumpHost.privateKeyPem'() { return uiText('ConnectionModal.JumpHostKey') },
+  get 'sshTunnel.password'() { return uiText('ConnectionModal.TunnelPassword') },
+  get 'sshTunnel.passphrase'() { return uiText('ConnectionModal.TunnelPassphrase') },
+  get 'sshTunnel.privateKeyPem'() { return uiText('ConnectionModal.TunnelKey') }
 }
 
 function defaultConfig(kind: ConnectionKind): ConnectionConfig {
@@ -77,7 +78,7 @@ function SecretInput({
       label={
         <span className="flex items-center gap-2">
           {label}
-          {saved && <Badge color="teal">已加密保存</Badge>}
+          {saved && <Badge color="teal">{uiText('ConnectionModal.Encrypted')}</Badge>}
         </span>
       }
     >
@@ -87,7 +88,7 @@ function SecretInput({
             className="field-mono"
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder={placeholder ?? (saved ? '已保存，留空保持不变' : '-----BEGIN OPENSSH PRIVATE KEY-----')}
+            placeholder={placeholder ?? (saved ? uiText('ConnectionModal.LeaveBlankToKeep') : '-----BEGIN OPENSSH PRIVATE KEY-----')}
             expandedHeight={240}
             expandedWidth={560}
           />
@@ -97,19 +98,18 @@ function SecretInput({
             className="pr-14"
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder={placeholder ?? (saved ? '已保存，留空保持不变' : '')}
+            placeholder={placeholder ?? (saved ? uiText('ConnectionModal.LeaveBlankToKeep') : '')}
             autoComplete="new-password"
           />
         )}
         {!textarea && (
-          <button type="button" className="absolute right-7 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" onClick={() => setShow((s) => !s)} title={show ? '隐藏' : '显示'}>
+          <button type="button" className="absolute right-7 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" onClick={() => setShow((s) => !s)} title={show ? uiText('Common.Hide') : uiText('ConnectionModal.Show')}>
             {show ? <EyeOff size={14} /> : <Eye size={14} />}
           </button>
         )}
         {saved && onClear && (
-          <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-destructive hover:underline" onClick={onClear} title="清除已保存的值">
-            清除
-          </button>
+          <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-destructive hover:underline" onClick={onClear} title={uiText('ConnectionModal.ClearSavedValue')}>
+            {uiText('ConnectionModal.Clear')}</button>
         )}
       </div>
     </Field>
@@ -199,13 +199,13 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
   }
 
   const validate = (): string | null => {
-    if (!name.trim()) return '请输入连接名称'
+    if (!name.trim()) return uiText('ConnectionModal.EnterAConnectionName')
     if (kind === 'sqlite') {
-      if (!cfg.filePath?.trim()) return '请选择 SQLite 数据库文件路径'
+      if (!cfg.filePath?.trim()) return uiText('ConnectionModal.SelectASqliteDatabaseFile')
       return null
     }
-    if (!cfg.host?.trim()) return '请输入主机地址'
-    if (kind === 'ssh' && !cfg.username?.trim()) return '请输入 SSH 用户名'
+    if (!cfg.host?.trim()) return uiText('ConnectionModal.EnterAHost')
+    if (kind === 'ssh' && !cfg.username?.trim()) return uiText('ConnectionModal.EnterAnSshUsername')
     return null
   }
 
@@ -232,7 +232,7 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
     if (!result?.hostKey) return
     try {
       await api.connections.trustHost(`${result.hostKey.host}:${result.hostKey.port}`, result.hostKey.fingerprint)
-      toast('success', '已信任主机指纹，重新测试连接…')
+      toast('success', uiText('ConnectionModal.HostKeyTrustedRetesting'))
       await handleTest()
     } catch (e) {
       toast('error', errMsg(e))
@@ -251,7 +251,7 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
       const input = buildInput()
       const saved = editId ? await api.connections.update({ ...input, id: editId }) : await api.connections.create(input)
       await refreshConnections()
-      toast('success', editId ? '连接已更新' : '连接已创建')
+      toast('success', editId ? uiText('ConnectionModal.ConnectionUpdated') : uiText('ConnectionModal.ConnectionCreated'))
       onSaved?.(saved)
       onClose()
     } catch (e) {
@@ -274,7 +274,7 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
           <span className="inline-flex h-5 w-5 items-center justify-center rounded text-[10px] font-bold text-white" style={{ background: '#2563eb' }}>
             {editId ? '✎' : '+'}
           </span>
-          {editId ? `编辑连接 · ${meta.label}` : `新建连接 · ${meta.label}`}
+          {editId ? uiText('ConnectionModal.EditConnection', meta.label) : uiText('ConnectionModal.NewConnection', meta.label)}
         </span>
       }
       footer={
@@ -285,12 +285,12 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
               size="md"
               className="mr-auto text-destructive hover:bg-destructive/10"
               onClick={async () => {
-                const ok = await useApp.getState().confirm({ title: '删除连接', message: `确定删除连接「${name}」吗？已保存的凭据也将一并删除。`, tone: 'danger', confirmLabel: '删除' })
+                const ok = await useApp.getState().confirm({ title: uiText('Common.DeleteConnection'), message: uiText('ConnectionModal.DeleteConnectionAndItsSavedCredentials', name), tone: 'danger', confirmLabel: uiText('Common.Delete') })
                 if (!ok || !editId) return
                 try {
                   await api.connections.remove(editId)
                   await refreshConnections()
-                  toast('success', '连接已删除')
+                  toast('success', uiText('Common.ConnectionDeleted'))
                   onDeleted(editId)
                   onClose()
                 } catch (e) {
@@ -298,18 +298,14 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
                 }
               }}
             >
-              删除连接
-            </Button>
+              {uiText('Common.DeleteConnection')}</Button>
           )}
           <Button variant="ghost" size="md" onClick={onClose}>
-            取消
-          </Button>
+            {uiText('Common.Cancel')}</Button>
           <Button variant="outline" size="md" loading={testing} icon={<PlugZap size={14} />} onClick={() => void handleTest()}>
-            测试连接
-          </Button>
+            {uiText('Common.TestConnection')}</Button>
           <Button variant="primary" size="md" loading={saving} onClick={() => void handleSave()}>
-            保存
-          </Button>
+            {uiText('Common.Save')}</Button>
         </>
       }
     >
@@ -317,7 +313,7 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
         {/* 基本信息 */}
         <div className="grid grid-cols-12 gap-3">
           <div className="col-span-12">
-            <div className="mb-1 text-[12px] font-medium text-foreground/80">连接类型</div>
+            <div className="mb-1 text-[12px] font-medium text-foreground/80">{uiText('ConnectionModal.ConnectionType')}</div>
             <div className="flex flex-wrap gap-1.5">
               {kindOptions.map((k) => (
                 <button
@@ -343,16 +339,15 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
             </div>
             {(kind === 'sqlserver' || kind === 'oracle') && (
               <div className="mt-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-[11.5px] text-amber-700 dark:text-amber-400">
-                {CONNECTION_KIND_META[kind].label} 适配器为 Beta：尚未在真实实例上完成完整联调，首次使用请先点击「测试连接」确认权限与驱动可用。
-              </div>
+                {CONNECTION_KIND_META[kind].label}  {uiText('ConnectionModal.BetaAdapterTestTheConnectionTo')}</div>
             )}
           </div>
-          <Field label="连接名称" required className="col-span-7">
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'sqlite' ? '例如：本地示例库' : `例如：生产 ${meta.label}`} autoFocus />
+          <Field label={uiText('ConnectionModal.ConnectionName')} required className="col-span-7">
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'sqlite' ? uiText('ConnectionModal.LocalDemo') : uiText('ConnectionModal.Production', meta.label)} autoFocus />
           </Field>
-          <Field label="所属环境" className="col-span-5">
+          <Field label={uiText('ConnectionModal.Environment')} className="col-span-5">
             <Select value={environmentId ?? ''} onChange={(e) => setEnvironmentId(e.target.value || null)}>
-              <option value="">未指定</option>
+              <option value="">{uiText('ConnectionModal.None')}</option>
               {environments.map((e) => (
                 <option key={e.id} value={e.id}>
                   {e.name}
@@ -364,7 +359,7 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
 
         {/* 类型相关配置 */}
         {kind === 'sqlite' && (
-          <Field label="数据库文件路径" required hint="支持相对/绝对路径；首次连接时若文件不存在会自动创建空库">
+          <Field label={uiText('ConnectionModal.DatabaseFile')} required hint={uiText('ConnectionModal.RelativeOrAbsolutePathAMissing')}>
             <div className="flex gap-2">
               <Input mono value={cfg.filePath ?? ''} onChange={(e) => set({ filePath: e.target.value })} placeholder="/path/to/database.db" />
               <Button
@@ -376,8 +371,7 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
                   if (p) set({ filePath: p })
                 }}
               >
-                选择
-              </Button>
+                {uiText('Common.Select')}</Button>
             </div>
           </Field>
         )}
@@ -385,40 +379,38 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
         {isDbHost && (
           <>
             <div className="grid grid-cols-12 gap-3">
-              <Field label="主机" required className="col-span-7">
-                <Input mono value={cfg.host ?? ''} onChange={(e) => set({ host: e.target.value })} placeholder="127.0.0.1 或域名" />
+              <Field label={uiText('ConnectionModal.Host')} required className="col-span-7">
+                <Input mono value={cfg.host ?? ''} onChange={(e) => set({ host: e.target.value })} placeholder={uiText('ConnectionModal.IpOrDomain')} />
               </Field>
-              <Field label="端口" className="col-span-2">
+              <Field label={uiText('ConnectionModal.Port')} className="col-span-2">
                 <Input mono type="number" value={cfg.port ?? ''} onChange={(e) => set({ port: Number(e.target.value) || undefined })} />
               </Field>
-              <Field label="用户名" className="col-span-3">
+              <Field label={uiText('ConnectionModal.Username')} className="col-span-3">
                 <Input mono value={cfg.username ?? ''} onChange={(e) => set({ username: e.target.value })} />
               </Field>
             </div>
             <div className="grid grid-cols-12 gap-3">
               <div className="col-span-7">
-                <SecretInput label="密码" value={secrets.password ?? ''} onChange={(v) => setSec('password', v)} saved={isSavedSecret('password')} onClear={() => clearSecret('password')} />
+                <SecretInput label={uiText('ConnectionModal.Password')} value={secrets.password ?? ''} onChange={(v) => setSec('password', v)} saved={isSavedSecret('password')} onClear={() => clearSecret('password')} />
               </div>
-              <Field label={kind === 'oracle' ? 'Service Name' : '默认数据库'} className="col-span-5" hint={kind === 'postgres' ? 'PG 首次连接需要指定已存在的数据库' : undefined}>
+              <Field label={kind === 'oracle' ? 'Service Name' : uiText('Common.DefaultDatabase')} className="col-span-5" hint={kind === 'postgres' ? uiText('ConnectionModal.EnterAnExistingPostgresqlDatabase') : undefined}>
                 {kind === 'oracle' ? (
                   <Input mono value={cfg.serviceName ?? ''} onChange={(e) => set({ serviceName: e.target.value })} placeholder="ORCL / XEPDB1" />
                 ) : (
-                  <Input mono value={cfg.database ?? ''} onChange={(e) => set({ database: e.target.value })} placeholder={kind === 'mysql' ? '可留空（连接后再选库）' : ''} />
+                  <Input mono value={cfg.database ?? ''} onChange={(e) => set({ database: e.target.value })} placeholder={kind === 'mysql' ? uiText('ConnectionModal.Optional') : ''} />
                 )}
               </Field>
             </div>
             <div className="flex items-center gap-6">
               <label className="flex items-center gap-2 text-[12.5px]">
-                <Checkbox checked={!!cfg.ssl} onChange={(v) => set({ ssl: v })} label={kind === 'postgres' ? '启用 SSL' : kind === 'sqlserver' ? '启用加密连接' : '启用 SSL/TLS'} />
+                <Checkbox checked={!!cfg.ssl} onChange={(v) => set({ ssl: v })} label={kind === 'postgres' ? uiText('ConnectionModal.EnableSsl') : kind === 'sqlserver' ? uiText('ConnectionModal.EncryptConnection') : uiText('ConnectionModal.EnableSslTls')} />
               </label>
               <label className="flex items-center gap-2 text-[12.5px]">
-                连接超时(ms)
-                <Input mono type="number" className="h-7 w-[90px] text-[12px]" value={cfg.timeoutMs ?? 10000} onChange={(e) => set({ timeoutMs: Number(e.target.value) || 10000 })} />
+                {uiText('ConnectionModal.TimeoutMs')} <Input mono type="number" className="h-7 w-[90px] text-[12px]" value={cfg.timeoutMs ?? 10000} onChange={(e) => set({ timeoutMs: Number(e.target.value) || 10000 })} />
               </label>
               {kind === 'sqlserver' && (
                 <label className="flex items-center gap-2 text-[12.5px]">
-                  实例名
-                  <Input mono className="h-7 w-[100px] text-[12px]" value={cfg.instanceName ?? ''} onChange={(e) => set({ instanceName: e.target.value })} placeholder="SQLEXPRESS" />
+                  {uiText('ConnectionModal.InstanceName')} <Input mono className="h-7 w-[100px] text-[12px]" value={cfg.instanceName ?? ''} onChange={(e) => set({ instanceName: e.target.value })} placeholder="SQLEXPRESS" />
                 </label>
               )}
             </div>
@@ -428,25 +420,25 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
         {kind === 'ssh' && (
           <>
             <div className="grid grid-cols-12 gap-3">
-              <Field label="主机" required className="col-span-7">
-                <Input mono value={cfg.host ?? ''} onChange={(e) => set({ host: e.target.value })} placeholder="192.168.1.10 或服务器域名" />
+              <Field label={uiText('ConnectionModal.Host')} required className="col-span-7">
+                <Input mono value={cfg.host ?? ''} onChange={(e) => set({ host: e.target.value })} placeholder={uiText('ConnectionModal.IpAddressOrHostname')} />
               </Field>
-              <Field label="端口" className="col-span-2">
+              <Field label={uiText('ConnectionModal.Port')} className="col-span-2">
                 <Input mono type="number" value={cfg.port ?? 22} onChange={(e) => set({ port: Number(e.target.value) || 22 })} />
               </Field>
-              <Field label="用户名" required className="col-span-3">
+              <Field label={uiText('ConnectionModal.Username')} required className="col-span-3">
                 <Input mono value={cfg.username ?? ''} onChange={(e) => set({ username: e.target.value })} placeholder="root" />
               </Field>
             </div>
             <div className="grid grid-cols-12 gap-3">
-              <Field label="认证方式" className="col-span-4">
+              <Field label={uiText('Common.Authentication')} className="col-span-4">
                 <Select value={cfg.authType ?? 'password'} onChange={(e) => set({ authType: e.target.value as 'password' | 'privateKey' })}>
-                  <option value="password">密码认证</option>
-                  <option value="privateKey">私钥认证</option>
+                  <option value="password">{uiText('ConnectionModal.Password2')}</option>
+                  <option value="privateKey">{uiText('ConnectionModal.PrivateKey')}</option>
                 </Select>
               </Field>
               {cfg.authType === 'privateKey' ? (
-                <Field label="私钥文件路径（服务器侧/本机路径）" className="col-span-8" hint="优先使用下方粘贴的私钥内容；若只填路径，将读取本机该路径的私钥文件">
+                <Field label={uiText('ConnectionModal.PrivateKeyFile')} className="col-span-8" hint={uiText('ConnectionModal.PastedKeysTakePrecedenceOverThe')}>
                   <div className="flex gap-2">
                     <Input mono value={cfg.privateKeyPath ?? ''} onChange={(e) => set({ privateKeyPath: e.target.value })} placeholder="~/.ssh/id_ed25519" />
                     <Button
@@ -454,64 +446,62 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
                       size="md"
                       icon={<FolderOpen size={14} />}
                       onClick={async () => {
-                        const p = await api.dialog.pickFile({ title: '选择私钥文件' })
+                        const p = await api.dialog.pickFile({ title: uiText('ConnectionModal.SelectPrivateKey') })
                         if (p) set({ privateKeyPath: p })
                       }}
                     >
-                      选择
-                    </Button>
+                      {uiText('Common.Select')}</Button>
                   </div>
                 </Field>
               ) : (
                 <div className="col-span-8">
-                  <SecretInput label="密码" value={secrets.password ?? ''} onChange={(v) => setSec('password', v)} saved={isSavedSecret('password')} onClear={() => clearSecret('password')} />
+                  <SecretInput label={uiText('ConnectionModal.Password')} value={secrets.password ?? ''} onChange={(v) => setSec('password', v)} saved={isSavedSecret('password')} onClear={() => clearSecret('password')} />
                 </div>
               )}
             </div>
             {cfg.authType === 'privateKey' && (
               <div className="grid grid-cols-12 gap-3">
                 <div className="col-span-8">
-                  <SecretInput label="私钥内容（PEM）" textarea value={secrets.privateKeyPem ?? ''} onChange={(v) => setSec('privateKeyPem', v)} saved={isSavedSecret('privateKeyPem')} onClear={() => clearSecret('privateKeyPem')} />
+                  <SecretInput label={uiText('ConnectionModal.PrivateKeyPem')} textarea value={secrets.privateKeyPem ?? ''} onChange={(v) => setSec('privateKeyPem', v)} saved={isSavedSecret('privateKeyPem')} onClear={() => clearSecret('privateKeyPem')} />
                 </div>
                 <div className="col-span-4">
-                  <SecretInput label="私钥口令（可选）" value={secrets.passphrase ?? ''} onChange={(v) => setSec('passphrase', v)} saved={isSavedSecret('passphrase')} onClear={() => clearSecret('passphrase')} />
+                  <SecretInput label={uiText('ConnectionModal.PassphraseOptional')} value={secrets.passphrase ?? ''} onChange={(v) => setSec('passphrase', v)} saved={isSavedSecret('passphrase')} onClear={() => clearSecret('passphrase')} />
                 </div>
               </div>
             )}
             <div className="flex items-center gap-6 text-[12.5px]">
               <label className="flex items-center gap-2">
-                心跳间隔(秒)
-                <Input mono type="number" className="h-7 w-[80px] text-[12px]" value={Math.round((cfg.keepAliveInterval ?? 15000) / 1000)} onChange={(e) => set({ keepAliveInterval: (Number(e.target.value) || 15) * 1000 })} />
+                {uiText('ConnectionModal.KeepaliveS')} <Input mono type="number" className="h-7 w-[80px] text-[12px]" value={Math.round((cfg.keepAliveInterval ?? 15000) / 1000)} onChange={(e) => set({ keepAliveInterval: (Number(e.target.value) || 15) * 1000 })} />
               </label>
             </div>
             <div className="rounded-lg border border-border bg-panel p-3">
-              <Checkbox checked={!!cfg.jumpHost?.host || !!cfg.jumpHost} onChange={(v) => set({ jumpHost: v ? { host: '', port: 22, username: 'root', authType: 'password' } : undefined })} label={<span className="font-medium">通过跳板机连接（可选）</span>} />
+              <Checkbox checked={!!cfg.jumpHost?.host || !!cfg.jumpHost} onChange={(v) => set({ jumpHost: v ? { host: '', port: 22, username: 'root', authType: 'password' } : undefined })} label={<span className="font-medium">{uiText('ConnectionModal.UseJumpHost')}</span>} />
               {cfg.jumpHost && (
                 <div className="mt-3 space-y-3">
                   <div className="grid grid-cols-12 gap-3">
-                    <Field label="跳板机主机" className="col-span-6">
+                    <Field label={uiText('ConnectionModal.JumpHost')} className="col-span-6">
                       <Input mono value={cfg.jumpHost.host} onChange={(e) => set({ jumpHost: { ...cfg.jumpHost!, host: e.target.value } })} />
                     </Field>
-                    <Field label="端口" className="col-span-2">
+                    <Field label={uiText('ConnectionModal.Port')} className="col-span-2">
                       <Input mono type="number" value={cfg.jumpHost.port} onChange={(e) => set({ jumpHost: { ...cfg.jumpHost!, port: Number(e.target.value) || 22 } })} />
                     </Field>
-                    <Field label="用户名" className="col-span-4">
+                    <Field label={uiText('ConnectionModal.Username')} className="col-span-4">
                       <Input mono value={cfg.jumpHost.username} onChange={(e) => set({ jumpHost: { ...cfg.jumpHost!, username: e.target.value } })} />
                     </Field>
                   </div>
                   <div className="grid grid-cols-12 gap-3">
-                    <Field label="认证方式" className="col-span-4">
+                    <Field label={uiText('Common.Authentication')} className="col-span-4">
                       <Select value={cfg.jumpHost.authType} onChange={(e) => set({ jumpHost: { ...cfg.jumpHost!, authType: e.target.value as 'password' | 'privateKey' } })}>
-                        <option value="password">密码</option>
-                        <option value="privateKey">私钥（本机路径）</option>
+                        <option value="password">{uiText('ConnectionModal.Password')}</option>
+                        <option value="privateKey">{uiText('ConnectionModal.PrivateKeyPath')}</option>
                       </Select>
                     </Field>
                     {cfg.jumpHost.authType === 'password' ? (
                       <div className="col-span-8">
-                        <SecretInput label="跳板机密码" value={secrets['jumpHost.password'] ?? ''} onChange={(v) => setSec('jumpHost.password', v)} saved={isSavedSecret('jumpHost.password')} onClear={() => clearSecret('jumpHost.password')} />
+                        <SecretInput label={uiText('ConnectionModal.JumpPassword')} value={secrets['jumpHost.password'] ?? ''} onChange={(v) => setSec('jumpHost.password', v)} saved={isSavedSecret('jumpHost.password')} onClear={() => clearSecret('jumpHost.password')} />
                       </div>
                     ) : (
-                      <Field label="跳板机私钥路径" className="col-span-8">
+                      <Field label={uiText('ConnectionModal.JumpKeyPath')} className="col-span-8">
                         <Input mono value={cfg.jumpHost.privateKeyPath ?? ''} onChange={(e) => set({ jumpHost: { ...cfg.jumpHost!, privateKeyPath: e.target.value } })} placeholder="~/.ssh/jump_key" />
                       </Field>
                     )}
@@ -525,17 +515,17 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
         {kind === 'redis' && (
           <>
             <div className="grid grid-cols-12 gap-3">
-              <Field label="模式" className="col-span-3">
+              <Field label={uiText('Common.Mode')} className="col-span-3">
                 <Select value={cfg.redisMode ?? 'standalone'} onChange={(e) => set({ redisMode: e.target.value as ConnectionConfig['redisMode'] })}>
-                  <option value="standalone">单机 Standalone</option>
-                  <option value="sentinel">哨兵 Sentinel</option>
-                  <option value="cluster">集群 Cluster</option>
+                  <option value="standalone">{uiText('ConnectionModal.Standalone')}</option>
+                  <option value="sentinel">{uiText('ConnectionModal.Sentinel')}</option>
+                  <option value="cluster">{uiText('ConnectionModal.Cluster')}</option>
                 </Select>
               </Field>
-              <Field label="主机" className="col-span-5">
+              <Field label={uiText('ConnectionModal.Host')} className="col-span-5">
                 <Input mono value={cfg.host ?? ''} onChange={(e) => set({ host: e.target.value })} />
               </Field>
-              <Field label="端口" className="col-span-2">
+              <Field label={uiText('ConnectionModal.Port')} className="col-span-2">
                 <Input mono type="number" value={cfg.port ?? 6379} onChange={(e) => set({ port: Number(e.target.value) || 6379 })} />
               </Field>
               <Field label="DB" className="col-span-2">
@@ -544,7 +534,7 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
             </div>
             {(cfg.redisMode === 'sentinel' || cfg.redisMode === 'cluster') && (
               <div className="grid grid-cols-12 gap-3">
-                <Field label={cfg.redisMode === 'sentinel' ? 'Sentinel 节点（每行 host:port）' : 'Cluster 节点（每行 host:port）'} className="col-span-7" hint="也可把单机主机/端口留空，仅用节点列表连接">
+                <Field label={cfg.redisMode === 'sentinel' ? uiText('ConnectionModal.SentinelNodesHostPortPerLine') : uiText('ConnectionModal.ClusterNodesHostPortPerLine')} className="col-span-7" hint={uiText('ConnectionModal.ANodeListCanReplaceThe')}>
                   <ExpandableTextarea
                     className="field-mono"
                     value={(cfg.sentinels ?? []).map((s) => `${s.host}:${s.port}`).join('\n')}
@@ -566,18 +556,18 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
                   />
                 </Field>
                 {cfg.redisMode === 'sentinel' && (
-                  <Field label="Master 名称" className="col-span-5">
+                  <Field label={uiText('ConnectionModal.MasterName')} className="col-span-5">
                     <Input mono value={cfg.sentinelName ?? ''} onChange={(e) => set({ sentinelName: e.target.value })} placeholder="mymaster" />
                   </Field>
                 )}
               </div>
             )}
             <div className="grid grid-cols-12 gap-3">
-              <Field label="ACL 用户名（可选）" className="col-span-4">
+              <Field label={uiText('ConnectionModal.AclUserOptional')} className="col-span-4">
                 <Input mono value={cfg.username ?? ''} onChange={(e) => set({ username: e.target.value })} placeholder="default" />
               </Field>
               <div className="col-span-5">
-                <SecretInput label="密码" value={secrets.password ?? ''} onChange={(v) => setSec('password', v)} saved={isSavedSecret('password')} onClear={() => clearSecret('password')} />
+                <SecretInput label={uiText('ConnectionModal.Password')} value={secrets.password ?? ''} onChange={(v) => setSec('password', v)} saved={isSavedSecret('password')} onClear={() => clearSecret('password')} />
               </div>
               <div className="col-span-3 flex items-end pb-1.5">
                 <Checkbox checked={!!cfg.tls} onChange={(v) => set({ tls: v })} label="TLS" />
@@ -589,34 +579,34 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
         {kind === 'elasticsearch' && (
           <>
             <div className="grid grid-cols-12 gap-3">
-              <Field label="协议" className="col-span-3">
+              <Field label={uiText('ConnectionModal.Protocol')} className="col-span-3">
                 <Select value={cfg.esScheme ?? 'http'} onChange={(e) => set({ esScheme: e.target.value as 'http' | 'https' })}>
                   <option value="http">http</option>
                   <option value="https">https</option>
                 </Select>
               </Field>
-              <Field label="主机" required className="col-span-5">
+              <Field label={uiText('ConnectionModal.Host')} required className="col-span-5">
                 <Input mono value={cfg.host ?? ''} onChange={(e) => set({ host: e.target.value })} />
               </Field>
-              <Field label="端口" className="col-span-4">
+              <Field label={uiText('ConnectionModal.Port')} className="col-span-4">
                 <Input mono type="number" value={cfg.port ?? 9200} onChange={(e) => set({ port: Number(e.target.value) || 9200 })} />
               </Field>
             </div>
             <div className="grid grid-cols-12 gap-3">
-              <Field label="认证方式" className="col-span-4">
+              <Field label={uiText('Common.Authentication')} className="col-span-4">
                 <Select value={cfg.esAuthType ?? 'none'} onChange={(e) => set({ esAuthType: e.target.value as ConnectionConfig['esAuthType'] })}>
-                  <option value="none">无认证</option>
-                  <option value="basic">Basic（用户名/密码）</option>
+                  <option value="none">{uiText('ConnectionModal.None2')}</option>
+                  <option value="basic">{uiText('ConnectionModal.Basic')}</option>
                   <option value="apiKey">API Key</option>
                 </Select>
               </Field>
               {cfg.esAuthType === 'basic' && (
                 <>
-                  <Field label="用户名" className="col-span-3">
+                  <Field label={uiText('ConnectionModal.Username')} className="col-span-3">
                     <Input mono value={cfg.username ?? ''} onChange={(e) => set({ username: e.target.value })} placeholder="elastic" />
                   </Field>
                   <div className="col-span-5">
-                    <SecretInput label="密码" value={secrets.password ?? ''} onChange={(v) => setSec('password', v)} saved={isSavedSecret('password')} onClear={() => clearSecret('password')} />
+                    <SecretInput label={uiText('ConnectionModal.Password')} value={secrets.password ?? ''} onChange={(v) => setSec('password', v)} saved={isSavedSecret('password')} onClear={() => clearSecret('password')} />
                   </div>
                 </>
               )}
@@ -635,34 +625,34 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
             <Toggle
               checked={!!tunnel?.enabled}
               onChange={(v) => set({ sshTunnel: v ? { enabled: true, host: '', port: 22, username: 'root', authType: 'password' } : { enabled: false, host: '', port: 22, username: 'root', authType: 'password' } })}
-              label={<span className="font-medium">通过 SSH 隧道连接（堡垒机 / 跳板）</span>}
+              label={<span className="font-medium">{uiText('ConnectionModal.UseSshTunnel')}</span>}
             />
             {tunnel?.enabled && (
               <div className="mt-3 space-y-3">
                 <div className="grid grid-cols-12 gap-3">
-                  <Field label="SSH 主机" className="col-span-6">
+                  <Field label={uiText('ConnectionModal.SshHost')} className="col-span-6">
                     <Input mono value={tunnel.host} onChange={(e) => set({ sshTunnel: { ...tunnel, host: e.target.value } })} />
                   </Field>
-                  <Field label="端口" className="col-span-2">
+                  <Field label={uiText('ConnectionModal.Port')} className="col-span-2">
                     <Input mono type="number" value={tunnel.port} onChange={(e) => set({ sshTunnel: { ...tunnel, port: Number(e.target.value) || 22 } })} />
                   </Field>
-                  <Field label="用户名" className="col-span-4">
+                  <Field label={uiText('ConnectionModal.Username')} className="col-span-4">
                     <Input mono value={tunnel.username} onChange={(e) => set({ sshTunnel: { ...tunnel, username: e.target.value } })} />
                   </Field>
                 </div>
                 <div className="grid grid-cols-12 gap-3">
-                  <Field label="认证方式" className="col-span-4">
+                  <Field label={uiText('Common.Authentication')} className="col-span-4">
                     <Select value={tunnel.authType} onChange={(e) => set({ sshTunnel: { ...tunnel, authType: e.target.value as 'password' | 'privateKey' } })}>
-                      <option value="password">密码</option>
-                      <option value="privateKey">私钥（本机路径）</option>
+                      <option value="password">{uiText('ConnectionModal.Password')}</option>
+                      <option value="privateKey">{uiText('ConnectionModal.PrivateKeyPath')}</option>
                     </Select>
                   </Field>
                   {tunnel.authType === 'password' ? (
                     <div className="col-span-8">
-                      <SecretInput label="SSH 密码" value={secrets['sshTunnel.password'] ?? ''} onChange={(v) => setSec('sshTunnel.password', v)} saved={isSavedSecret('sshTunnel.password')} onClear={() => clearSecret('sshTunnel.password')} />
+                      <SecretInput label={uiText('ConnectionModal.SshPassword')} value={secrets['sshTunnel.password'] ?? ''} onChange={(v) => setSec('sshTunnel.password', v)} saved={isSavedSecret('sshTunnel.password')} onClear={() => clearSecret('sshTunnel.password')} />
                     </div>
                   ) : (
-                    <Field label="私钥路径" className="col-span-8">
+                    <Field label={uiText('ConnectionModal.KeyPath')} className="col-span-8">
                       <Input mono value={tunnel.privateKeyPath ?? ''} onChange={(e) => set({ sshTunnel: { ...tunnel, privateKeyPath: e.target.value } })} placeholder="~/.ssh/id_rsa" />
                     </Field>
                   )}
@@ -674,14 +664,14 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
 
         {/* 分组与备注 */}
         <div className="grid grid-cols-12 gap-3">
-          <Field label="分组（可选）" className="col-span-5">
-            <Input value={group} onChange={(e) => setGroup(e.target.value)} placeholder="例如：生产环境 / 订单系统" />
+          <Field label={uiText('ConnectionModal.GroupOptional')} className="col-span-5">
+            <Input value={group} onChange={(e) => setGroup(e.target.value)} placeholder={uiText('ConnectionModal.EGProductionOrders')} />
           </Field>
-          <Field label="备注（可选）" className="col-span-7">
-            <Input value={remark} onChange={(e) => setRemark(e.target.value)} placeholder="用途说明" />
+          <Field label={uiText('ConnectionModal.NotesOptional')} className="col-span-7">
+            <Input value={remark} onChange={(e) => setRemark(e.target.value)} placeholder={uiText('ConnectionModal.Description')} />
           </Field>
         </div>
-        <Checkbox checked={favorite} onChange={setFavorite} label="收藏（置顶显示）" />
+        <Checkbox checked={favorite} onChange={setFavorite} label={uiText('ConnectionModal.Favorite')} />
 
         {/* 测试结果 */}
         {(result || error) && (
@@ -699,8 +689,8 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
               <div className="flex items-start gap-2">
                 <CheckCircle2 size={15} className="mt-[1px] shrink-0" />
                 <div>
-                  连接成功 · {result.message}
-                  {result.latencyMs !== undefined && <span className="ml-2 opacity-80">延迟 {result.latencyMs} ms</span>}
+                  {uiText('ConnectionModal.Connected')} {result.message}
+                  {result.latencyMs !== undefined && <span className="ml-2 opacity-80">{uiText('ConnectionModal.Latency')} {result.latencyMs} ms</span>}
                   {result.serverVersion && <div className="mt-1 font-mono text-[11.5px] opacity-80">{result.serverVersion}</div>}
                 </div>
               </div>
@@ -717,24 +707,24 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
                   <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-amber-800 dark:text-amber-300">
                     <div className="mb-1 flex items-center gap-1.5 font-medium">
                       <ShieldCheck size={14} />
-                      {result.hostKey.reason === 'unknown' ? '首次连接：未知的 SSH 主机密钥指纹' : '警告：主机密钥指纹与已保存记录不一致！'}
+                      {result.hostKey.reason === 'unknown' ? uiText('ConnectionModal.FirstConnectionUnknownSshHostKey') : uiText('ConnectionModal.WarningSshHostKeyDiffersFrom')}
                     </div>
                     <div className="font-mono text-[11.5px] break-all">
                       {result.hostKey.host}:{result.hostKey.port}
                       <br />
-                      指纹：{result.hostKey.fingerprint}
+                      {uiText('ConnectionModal.Fingerprint')}{result.hostKey.fingerprint}
                       {result.hostKey.previous && (
                         <>
                           <br />
-                          已保存：{result.hostKey.previous}
+                          {uiText('ConnectionModal.Saved')}{result.hostKey.previous}
                         </>
                       )}
                     </div>
                     <div className="mt-2 flex items-center gap-2">
                       <Button size="xs" variant="primary" onClick={() => void trustHostKey()}>
-                        {result.hostKey.reason === 'unknown' ? '信任此指纹并继续' : '接受新指纹并继续'}
+                        {result.hostKey.reason === 'unknown' ? uiText('ConnectionModal.TrustFingerprintAndContinue') : uiText('ConnectionModal.AcceptNewFingerprintAndContinue')}
                       </Button>
-                      <span className="text-[11px] opacity-80">请与服务器管理员核对该指纹后再信任</span>
+                      <span className="text-[11px] opacity-80">{uiText('ConnectionModal.VerifyTheFingerprintWithTheServer')}</span>
                     </div>
                   </div>
                 )}
@@ -744,10 +734,10 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
         )}
 
         {advancedOpen && (
-          <div className="rounded-md bg-muted/50 p-2 font-mono text-[11px] text-muted-foreground">secretKeys: {secretKeys.join(', ') || '(无)'} · removeSecrets: {removeSecrets.join(', ') || '(无)'}</div>
+          <div className="rounded-md bg-muted/50 p-2 font-mono text-[11px] text-muted-foreground">secretKeys: {secretKeys.join(', ') || uiText('ConnectionModal.None3')} · removeSecrets: {removeSecrets.join(', ') || uiText('ConnectionModal.None3')}</div>
         )}
         <button className="text-[11px] text-muted-foreground hover:text-foreground" onClick={() => setAdvancedOpen((v) => !v)} type="button">
-          {advancedOpen ? '收起' : '查看凭据状态'}
+          {advancedOpen ? uiText('Common.Collapse') : uiText('ConnectionModal.CredentialStatus')}
         </button>
       </div>
     </Modal>

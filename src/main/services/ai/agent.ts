@@ -1,3 +1,4 @@
+import { approvedSshExec, type ApproveCommand } from '../ssh/approvedExec'
 import { randomUUID } from 'crypto'
 import { existsSync, statSync } from 'fs'
 import { basename, posix } from 'path'
@@ -207,7 +208,7 @@ export async function runAgentStep(ctx: AppContext, req: AiAgentStepRequest): Pr
   const toolNames = kind === 'local' ? LOCAL_TOOL_NAMES : SSH_TOOL_NAMES
   const systemPrompt = kind === 'local' ? buildLocalSystemPrompt(req, cwd) : buildSystemPrompt(req)
   const messages: Record<string, unknown>[] = [{ role: 'system', content: systemPrompt }, ...(req.messages as unknown as Record<string, unknown>[])]
-  const opts = { temperature: provider.temperature, maxTokens: provider.maxTokens, timeoutMs: Math.max(provider.timeoutMs || 0, 120000) }
+  const opts = { redaction: ctx.settings.get().aiRedaction, temperature: provider.temperature, maxTokens: provider.maxTokens, timeoutMs: Math.max(provider.timeoutMs || 0, 120000) }
 
   try {
     ctx.ai.assertBudget()
@@ -272,8 +273,8 @@ function clipOutput(s: string, max = 8000): string {
   return s.length > max ? s.slice(0, max) + '\n…[输出过长已截断]' : s
 }
 
-export async function execAgentTool(ctx: AppContext, req: AiAgentExecRequest): Promise<AiAgentExecResult> {
-  if (req.mode === 'general') return execGeneralAgentTool(ctx, req)
+export async function execAgentTool(ctx: AppContext, req: AiAgentExecRequest, approve: ApproveCommand): Promise<AiAgentExecResult> {
+  if (req.mode === 'general') return execGeneralAgentTool(ctx, req, approve)
   try {
     if (req.targetKind === 'local') {
       if (req.tool !== 'local_exec') return { ok: false, error: `不在白名单内的工具：${req.tool}` }
@@ -286,9 +287,9 @@ export async function execAgentTool(ctx: AppContext, req: AiAgentExecRequest): P
       ctx.opLog.log({
         module: 'terminal',
         action: 'AI 执行本地命令',
-        target: command.slice(0, 200),
+        target: 'local_exec',
         result: r.code === 0 ? 'success' : 'failure',
-        detail: `cwd: ${r.cwd}\n${r.stdout.slice(0, 300)}${r.stderr ? `\n${r.stderr.slice(0, 300)}` : ''}`,
+        detail: '退出码 ' + String(r.code),
         aiGenerated: true,
         userConfirmed: true
       })
@@ -384,25 +385,7 @@ export async function execAgentTool(ctx: AppContext, req: AiAgentExecRequest): P
       const command = typeof a.command === 'string' ? a.command.trim() : ''
       if (!command) return { ok: false, error: '缺少参数：command' }
       if (command.length > 4000) return { ok: false, error: '命令过长（上限 4000 字符）' }
-      const env = ctx.envs.get(cws.connection.environmentId)
-      const settings = ctx.settings.get()
-      const risk = classifyShellCommand(command, { rules: settings.shellDangerRules, isProduction: !!env?.isProduction, denyHighRiskInProduction: settings.shellDenyHighRiskInProduction })
-      if (risk.blocked) {
-        return { ok: false, error: `生产环境已禁止执行高风险命令（${risk.reasons.join('；') || '命中高危规则'}）` }
-      }
-      const r = await ctx.ssh.exec(cws.connection, cws.secrets, command, 60000)
-      ctx.opLog.log({
-        module: 'ssh',
-        connectionId: req.connectionId,
-        connectionName: cws.connection.name,
-        environment: envName,
-        action: 'AI 执行 SSH 命令',
-        target: command.slice(0, 200),
-        result: r.code === 0 ? 'success' : 'failure',
-        detail: r.stdout.slice(0, 400),
-        aiGenerated: true,
-        userConfirmed: true
-      })
+      const r = await approvedSshExec(ctx, req.connectionId, command, true, true, approve)
       const clip = (s: string, max = 8000): string => (s.length > max ? s.slice(0, max) + '\n…[输出过长已截断]' : s)
       return {
         ok: true,
@@ -628,7 +611,7 @@ async function runGeneralAgentStep(ctx: AppContext, req: AiAgentStepRequest, sta
   const ctxBlock = formatContext(req)
   const systemPrompt = buildGeneralSystemPrompt(ctx, mcp.errors) + (ctxBlock ? '\n\n' + ctxBlock : '')
   const messages: Record<string, unknown>[] = [{ role: 'system', content: systemPrompt }, ...(req.messages as unknown as Record<string, unknown>[])]
-  const opts = { temperature: provider.temperature, maxTokens: provider.maxTokens, timeoutMs: Math.max(provider.timeoutMs || 0, 120000) }
+  const opts = { redaction: ctx.settings.get().aiRedaction, temperature: provider.temperature, maxTokens: provider.maxTokens, timeoutMs: Math.max(provider.timeoutMs || 0, 120000) }
 
   try {
     const res = await chatCompletionTools(provider, apiKey, messages, tools as unknown as Record<string, unknown>[], opts)
@@ -692,7 +675,7 @@ function resolveAgentConnection(ctx: AppContext, idArg: unknown, kinds: string[]
   throw new Error(`请指定 connectionId（可用：${list.map((c) => `${c.id}=${c.name}`).join('，') || '无'}）`)
 }
 
-async function execGeneralAgentTool(ctx: AppContext, req: AiAgentExecRequest): Promise<AiAgentExecResult> {
+async function execGeneralAgentTool(ctx: AppContext, req: AiAgentExecRequest, approve: ApproveCommand): Promise<AiAgentExecResult> {
   const tool = req.tool
   const a = req.args ?? {}
   const started = performance.now()
@@ -766,17 +749,8 @@ async function execGeneralAgentTool(ctx: AppContext, req: AiAgentExecRequest): P
       }
     } else if (tool === 'ssh_exec') {
       const conn = resolveAgentConnection(ctx, a.connectionId, ['ssh'], 'SSH')
-      const cws = ctx.conns.getWithSecrets(conn.id)
-      if (!cws) throw new Error('SSH 连接不存在')
       const command = String(a.command ?? '').trim()
-      if (!command) throw new Error('缺少参数：command')
-      if (command.length > 4000) throw new Error('命令过长（上限 4000 字符）')
-      const settings = ctx.settings.get()
-      const env = ctx.envs.get(cws.connection.environmentId)
-      const risk = classifyShellCommand(command, { rules: settings.shellDangerRules, isProduction: !!env?.isProduction, denyHighRiskInProduction: settings.shellDenyHighRiskInProduction })
-      if (risk.blocked) throw new Error(`生产环境已禁止执行高风险命令（${risk.reasons.join('；') || '命中高危规则'}）`)
-      const r = await ctx.ssh.exec(cws.connection, cws.secrets, command, 60000)
-      ctx.opLog.log({ module: 'ssh', connectionId: conn.id, connectionName: conn.name, environment: env?.name ?? null, action: 'AI Agent 执行 SSH 命令', target: command.slice(0, 200), result: r.code === 0 ? 'success' : 'failure', detail: r.stdout.slice(0, 400), aiGenerated: true, userConfirmed: true })
+      const r = await approvedSshExec(ctx, conn.id, command, true, true, approve)
       result = { connection: conn.name, command, stdout: r.stdout.slice(0, 12000), stderr: r.stderr.slice(0, 6000), code: r.code, durationMs: Math.round(r.durationMs) }
     } else if (tool === 'sftp_list') {
       const conn = resolveAgentConnection(ctx, a.connectionId, ['ssh'], 'SSH')
@@ -799,14 +773,14 @@ async function execGeneralAgentTool(ctx: AppContext, req: AiAgentExecRequest): P
       action: `AI Agent 工具：${tool}`,
       target: String(tool).slice(0, 120),
       result: 'success',
-      detail: JSON.stringify(a).slice(0, 400),
+      detail: '已完成工具调用',
       aiGenerated: true,
       userConfirmed: true
     })
     return { ok: true, result }
   } catch (e) {
     const error = (e as Error).message || String(e)
-    ctx.opLog.log({ module: 'ai', action: `AI Agent 工具：${tool}`, target: String(tool).slice(0, 120), result: 'failure', detail: error.slice(0, 400), aiGenerated: true, userConfirmed: true })
+    ctx.opLog.log({ module: 'ai', action: `AI Agent 工具：${tool}`, target: String(tool).slice(0, 120), result: 'failure', detail: '工具调用失败', aiGenerated: true, userConfirmed: true })
     return { ok: false, error }
   }
 }

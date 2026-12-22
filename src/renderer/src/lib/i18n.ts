@@ -1,3 +1,5 @@
+import zh from './locales/zh-CN.json'
+import en from './locales/en-US.json'
 import { useCallback } from 'react'
 import { useApp } from '../store/appStore'
 
@@ -8,11 +10,12 @@ export const LOCALE_OPTIONS: { value: Locale; label: string }[] = [
   { value: 'en-US', label: 'English' }
 ]
 
-/**
- * 轻量国际化字典。
- * 约定：新增文案优先在调用处使用 t('key') 并在字典中同时提供 zh-CN / en-US；
- * 尚未翻译的模块保持原有中文文案（优雅降级），可逐步迁移。
- */
+// Positional placeholders are substituted once, so user values remain literal.
+export function uiText(key: keyof typeof zh, ...values: unknown[]): string {
+  const catalog = useApp.getState().settings.locale === 'en-US' ? en : zh
+  return catalog[key].replace(/\{(\d+)\}/g, (_, i) => String(values[Number(i)] ?? ''))
+}
+
 const messages: Record<Locale, Record<string, string>> = {
   'zh-CN': {
     'nav.dashboard': '首页',
@@ -33,8 +36,12 @@ const messages: Record<Locale, Record<string, string>> = {
     'titlebar.maximize': '最大化',
     'titlebar.restore': '还原',
     'titlebar.close': '关闭',
-    'dashboard.title': 'AI 驱动的一体化开发与运维工作台',
-    'dashboard.subtitle': '数据库、SSH 终端、SFTP、Redis、Elasticsearch 与 API 调试统一在一个桌面端中；AI 按你的授权读取上下文，所有写操作与危险命令都经过确认与审计。',
+    'dashboard.title': '开发工作台',
+    'dashboard.subtitle': '管理连接、编写查询，或从终端开始工作。',
+    'dashboard.demoHint': '用示例订单数据练习查询，无需配置服务器',
+    'dashboard.importHint': '选择文件或粘贴数据库、Redis 等连接变量',
+    'dashboard.logsHint': '连接数据库或执行查询后，可在这里查看记录',
+    'dashboard.less': '收起',
     'dashboard.newConnection': '新建连接',
     'dashboard.openSql': '打开 SQL 编辑器',
     'dashboard.openAi': '打开 AI 助手',
@@ -45,7 +52,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'dashboard.statAiModels': 'AI 模型',
     'dashboard.statLogs': '操作日志',
     'dashboard.continueWork': '继续工作',
-    'dashboard.recentConnections': '最近使用 / 收藏连接',
+    'dashboard.recentConnections': '最近与收藏',
     'dashboard.recentActions': '最近操作',
     'dashboard.all': '全部',
     'dashboard.viewLogs': '查看日志',
@@ -57,7 +64,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'dashboard.importEnv': '从 .env 导入连接',
     'dashboard.openTabs': '已打开 {n} 个标签页',
     'settings.language': '界面语言',
-    'settings.languageDesc': '切换界面语言（核心导航与首页已支持中 / 英，其余模块将逐步补齐翻译）。',
+    'settings.languageDesc': '选择工作台的显示语言。',
     'common.close': '关闭',
     'common.cancel': '取消',
     'common.save': '保存',
@@ -85,8 +92,12 @@ const messages: Record<Locale, Record<string, string>> = {
     'titlebar.maximize': 'Maximize',
     'titlebar.restore': 'Restore',
     'titlebar.close': 'Close',
-    'dashboard.title': 'AI-powered all-in-one developer & ops workbench',
-    'dashboard.subtitle': 'Databases, SSH terminal, SFTP, Redis, Elasticsearch and API debugging in one desktop app. AI only reads context you explicitly authorize; every write and dangerous command is confirmed and audited.',
+    'dashboard.title': 'Workspace',
+    'dashboard.subtitle': 'Manage connections, write a query or start a terminal session.',
+    'dashboard.demoHint': 'Explore sample orders without a server',
+    'dashboard.importHint': 'Select a file or paste connection variables',
+    'dashboard.logsHint': 'Connect to a database or run a query to see activity here.',
+    'dashboard.less': 'Show less',
     'dashboard.newConnection': 'New Connection',
     'dashboard.openSql': 'Open SQL Editor',
     'dashboard.openAi': 'Open AI Assistant',
@@ -97,7 +108,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'dashboard.statAiModels': 'AI Models',
     'dashboard.statLogs': 'Audit Logs',
     'dashboard.continueWork': 'Continue Working',
-    'dashboard.recentConnections': 'Recent / Favorite Connections',
+    'dashboard.recentConnections': 'Recent & favorites',
     'dashboard.recentActions': 'Recent Actions',
     'dashboard.all': 'All',
     'dashboard.viewLogs': 'View Logs',
@@ -109,7 +120,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'dashboard.importEnv': 'Import from .env',
     'dashboard.openTabs': '{n} tabs open',
     'settings.language': 'Language',
-    'settings.languageDesc': 'Switch the UI language (core navigation and home are translated; other modules will be migrated progressively).',
+    'settings.languageDesc': 'Choose the interface language.',
     'common.close': 'Close',
     'common.cancel': 'Cancel',
     'common.save': 'Save',

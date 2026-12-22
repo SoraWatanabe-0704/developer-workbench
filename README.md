@@ -56,7 +56,7 @@ npm run dist:linux   # 在 Linux 上打包 AppImage
 | API Client | HTTP 全部方法、Params / Headers / Auth（None / Bearer / Basic / API Key / OAuth2 client_credentials）/ Body（JSON / urlencoded / form-data / binary / raw）、前置脚本与测试脚本沙箱（`pm.*`、`pm.test`、`pm.expect`）、响应查看（Pretty / Raw / Headers / Tests / Console）、环境变量 `{{var}}` 插值与多级优先级（全局 < Collection < 环境 < 局部）、API 环境与变量管理（API Client 顶部「环境」按钮：新建 / 编辑 / 删除环境，维护 `base_url`、`token` 等变量，切换环境与生产标识）、集合/文件夹/请求认证继承、历史记录、Postman Collection 导入导出、OpenAPI 3 导入 |
 | 连接管理 | 连接表格（搜索 / 类型 / 环境筛选）、测试连接、复制、收藏、编辑、删除确认；连接配置导入导出 |
 | 环境管理 | 开发 / 测试 / 预发 / 生产环境，颜色标识，生产环境全局明显警示；环境变量管理 |
-| 全局搜索 / 命令面板 | 搜索连接、SSH 终端、数据表、API 请求、命令；`>` 进入命令模式 |
+| 全局搜索 / 命令面板 | 搜索连接、SSH 终端、已缓存的数据表、API 请求和命令。打开面板不自动连接数据库，可选择指定连接加载表名。`>` 进入命令模式 |
 | 导航与标签 | 首页 / 连接管理 / 环境管理 / 操作日志 / 设置均为整页，不占标签页；设置入口只保留标题栏右上角齿轮。标签栏只出现在数据库 / 服务器 / Redis / Elasticsearch / API 五个工作区大分类内，且每个分类只显示自己的标签页 |
 | 多窗口 | 标题栏按钮 / `Ctrl/Cmd + Shift + N` / 命令面板可新建独立窗口；标签页右键菜单支持「在新窗口中打开（副本）」「移到新窗口」「关闭其他 / 右侧标签」；所有窗口共享同一份连接、设置、日志与 AI 配置，且设置 / 连接 / 环境的改动实时同步到其它窗口 |
 | 操作日志 | 记录时间、模块、目标连接、环境、操作类型、结果、是否 AI 生成、用户是否确认；**不记录密码 / Token 等敏感凭证**；按模块 / 结果 / 时间 / 仅 AI 筛选、实时追加、分页、导出 CSV·JSON |
@@ -103,7 +103,7 @@ AI 助手**不会自动读取任何页面或数据库内容**，只有你点击�
 - **含凭据导出**：勾选「包含凭据」时仅导出**加密密文**（不导出明文），仅能在同一设备 / 同一数据目录下恢复。
 - **本地数据**：全部数据保存在应用数据目录（`app.getPath('userData')`）下的 `workbench.db`（SQLite），可整目录备份迁移。
 - **SSH 主机指纹**：首次连接采用 TOFU（Trust On First Use），展示指纹供人工确认；后续指纹变化会拒绝连接并提示。
-- **操作审计**：所有写操作、危险操作、AI 生成操作写入操作日志，不记录敏感凭证。
+- **SSH 命令审批与审计**。主进程在非交互式 SSH 命令执行前重新检查环境和风险规则，并显示系统确认框。新命令的审计记录仅包含连接、风险级别、执行状态、退出码和耗时等信息，不保存命令或输出原文。既有日志不变。交互式终端输入不经过这条审批流程。
 
 ## 七、各数据源说明
 
@@ -122,13 +122,15 @@ AI 助手**不会自动读取任何页面或数据库内容**，只有你点击�
 # 1）类型检查（主进程 + 渲染进程）
 npm run typecheck
 
-# 2）单元测试（Vitest，无需任何外部服务）
+# 2）单元测试和本机回环集成测试，无需配置外部服务
 npm test
 
-# 3）真实服务联调（可选，需本地已启动 MySQL / PostgreSQL / Redis / SSH / Elasticsearch）
-#    - 原生模块须先切到 Node ABI： npm rebuild better-sqlite3 node-pty
-#    - 联调完成后切回 Electron ABI： npm run rebuild
-WB_INTEGRATION=1 npx vitest run tests/integration.test.ts
+# 3）构建并启动 Electron，使用临时用户目录，需桌面环境和 Electron 版本的原生依赖
+npm run test:e2e
+
+# 4）可选，额外验证本机专用 PostgreSQL 测试库的并发取消
+# 使用 postgres 用户和同名数据库。需要密码时通过 WB_TEST_PG_PASSWORD 提供
+WB_TEST_PG_HOST=127.0.0.1 WB_TEST_PG_PORT=5432 npm test
 ```
 
 单元测试覆盖（`tests/unit.test.ts`）：
@@ -139,7 +141,9 @@ WB_INTEGRATION=1 npx vitest run tests/integration.test.ts
 - AI 上下文格式化 / 截断 / 过期判定、敏感信息脱敏、Token 用量归一化
 - `.env` 连接导入解析
 
-`tests/integration.test.ts` 为联调测试脚手架：未设置 `WB_INTEGRATION=1` 时自动全部跳过；目前内置 SQLite 内存库冒烟用例，其余真实服务（MySQL / PostgreSQL / Redis / SSH / Elasticsearch）用例请在具备对应服务的环境中按需扩展。
+- `tests/workbench.test.ts` 验证模型请求脱敏、SSH 执行审批、查询与流的归属、Cookie、虚拟表格及中英文占位符。
+- `tests/integration.test.ts` 在本地启动临时 SSH 和 HTTP 服务，验证主机指纹、SSH 命令往返、模型请求内容、双窗口 SSE 隔离和重定向时的 Cookie。SSH 测试服务只回显测试内容。设置 `WB_TEST_PG_HOST` 后会额外在同一连接池并发执行两条只读查询，取消其中一条并检查另一条的结果。
+- `scripts/test-electron.cjs` 使用真实 SQLite 示例库及 Electron IPC，验证延迟加载、主窗口会话保护、5,000 行虚拟滚动、表名缓存和英文界面。在 macOS / Linux 上，将 `WB_TEST_PG_HOST` 设为测试库的 Unix 套接字目录绝对路径，可同时验证两个 SQL 标签页并发查询和取消。此用例使用本地免密测试实例。首次运行前如遇原生模块 ABI 不匹配，可运行 `npm run rebuild`。
 
 CI（`.github/workflows/ci.yml`）在 Ubuntu / macOS / Windows 三端执行 `npm ci`、`npm run typecheck`、`npm test` 与 `npm run build`。
 
@@ -171,7 +175,7 @@ developer-workbench/
 │  │  ├─ lib/               # 工具库（AI 上下文构建 / 动作、终端缓冲等）
 │  │  └─ store/             # 应用状态（标签页、连接、AI、工作区快照 contextStore 等）
 │  └─ shared/               # 主进程与渲染进程共享类型
-├─ tests/                   # 单元测试（unit.test.ts）与联调测试脚手架（integration.test.ts）
+├─ tests/                   # 单元测试、功能回归与本地集成测试
 ├─ .github/workflows/       # CI（三端类型检查 / 单元测试 / 构建）
 ├─ LICENSE                  # MIT License
 ├─ CHANGELOG.md             # 变更记录
@@ -242,14 +246,14 @@ open "/Applications/Developer Workbench.app"
 ## 十二、2026-12 迭代更新（详见 CHANGELOG.md）
 
 - **会话恢复**：主窗口标签页、当前模块与 SQL 草稿自动保存，重启后恢复。
-- **SQL 编辑器**：打开 / 保存 `.sql` 文件（`Ctrl/⌘+S` 保存、`Ctrl/⌘+Shift+S` 另存为）；取消正在执行的查询（MySQL / PostgreSQL / SQL Server / Oracle）；SQL 收藏 / 片段库。
-- **AI 安全与用量**：AI 发送前自动脱敏（手机号 / 邮箱 / 身份证 / 密钥等，支持自定义正则规则，上下文卡片显示「脱敏 N 处」并可预览原文与遮盖效果）；Token 用量 / 请求数 / 估算费用统计与月度预算上限（超限阻止 AI 调用）；模型可按「美元 / 百万 Token」配置输入、输出单价。
+- **SQL 编辑器**：打开 / 保存 `.sql` 文件（`Ctrl/⌘+S` 保存、`Ctrl/⌘+Shift+S` 另存为）；按窗口和单次执行标识取消查询（MySQL / PostgreSQL / SQL Server / Oracle，SQLite 同步查询不支持中断），大结果集按可视区域渲染；SQL 收藏 / 片段库。
+- **AI 安全与用量**：启用脱敏时，普通对话、流式对话、Agent 工具参数及结果在发给模型前统一按规则脱敏（手机号 / 邮箱 / 身份证 / 密钥等，支持自定义正则规则，上下文卡片显示「脱敏 N 处」并可预览原文与遮盖效果）；Token 用量 / 请求数 / 估算费用统计与月度预算上限（超限阻止 AI 调用）；模型可按「美元 / 百万 Token」配置输入、输出单价。
 - **AI 能力**：AI 会话历史持久化；Prompt 模板库与自定义技能（System Prompt）；语义层检索增强（按问题匹配业务术语 / 同义词并排序相关表）；**全局多步 Agent**（数据库只读/写操作、Redis、Elasticsearch、HTTP、SSH、MCP 工具，每次工具调用均需确认，最多 8 步）。
 - **MCP 集成**：作为 Client 连接外部 MCP Server（stdio / Streamable HTTP）并把工具提供给全局 Agent；作为内置 MCP Server（设置 → AI → MCP 集成）在 `127.0.0.1` 暴露只读工具（连接列表 / Schema / 只读 SQL / Redis 安全命令 / ES 搜索 / 操作日志 / HTTP GET），使用 Bearer Token 鉴权，可复制 MCP 配置 JSON 给 Claude Code / Cursor 等工具使用。
 - **数据库管理**：新建表、表结构编辑（加/改/删列与索引，按方言生成 ALTER）、CSV / JSON / SQL 数据导入、Schema 对比、跨连接数据传输（可自动按目标方言建表）、SQL Dump 导出与 SQL 文件恢复、ER 关系图、SQL Server / Oracle 类型标注 Beta。
-- **API Client**：Collection Runner（串行运行集合、汇总断言 / 状态 / 耗时）、WebSocket 与 SSE 流调试、Cookie Jar 自动保存与发送、HTTP/HTTPS 代理设置、从 cURL 导入。
+- **API Client**：Collection Runner（串行运行集合、汇总断言 / 状态 / 耗时）、按窗口隔离的 WebSocket 与 SSE 流调试、按域名、路径、Secure 和有效期自动选择 Cookie（重定向逐跳校验）、HTTP/HTTPS 代理设置、从 cURL 导入。
 - **SSH / SFTP**：SSH 端口转发管理（本地转发 -L）；终端左右分屏、输出搜索、命令片段（收藏发送到终端）；SFTP 批量传输失败重试；可配置 Shell 危险命令规则与「生产环境拒绝执行高危命令」。
 - **Redis / Elasticsearch**：Redis 运维分析（Info 仪表盘、Slowlog、BigKey 采样分析、集群节点、Pub/Sub 订阅与发布）；Elasticsearch 索引管理（创建 / 删除索引、索引模板、别名、快照仓库 / 快照创建与恢复、Reindex）、DSL 字段补全与查询收藏。
 - **首次体验**：首次启动 3 步引导、内置示例 SQLite 数据库（users / products / orders）、从 `.env` 导入连接；首页改版为「继续工作」（已打开标签页、最近使用 / 收藏连接、快速开始）。
-- **国际化**：轻量 i18n 框架（`src/renderer/src/lib/i18n.ts`），设置 → 通用与外观可切换简体中文 / English（核心导航、标题栏与首页已翻译，其余模块将逐步迁移）。
+- **国际化**：轻量 i18n 框架（`src/renderer/src/lib/i18n.ts`），设置 → 通用与外观可切换简体中文 / English（覆盖导航、首页、各工作模块与设置，部分后端错误、审计日志和 AI 上下文仍保留原文）。
 
