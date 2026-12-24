@@ -1,3 +1,4 @@
+import { goBack, tr, invalidateStructures } from '../lib/sqlInsight'
 import { uiText } from '../lib/i18n'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { ArrowRightLeft, Braces, Columns3, Copy, Database, KeyRound, Link2, Pencil, RefreshCw, Table2, Upload } from 'lucide-react'
@@ -23,13 +24,24 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
   const [erOpen, setErOpen] = useState(false)
   const [transferOpen, setTransferOpen] = useState(false)
 
+  const [search,setSearch]=useState('')
+  useEffect(()=>{
+    if(!st)return
+    setSearch('')
+    if(tab.params.focusColumn)requestAnimationFrame(()=>document.querySelector('[data-schema-hit="true"]')?.scrollIntoView({block:'center'}))
+  },[st,tab.params.nonce])
+  useEffect(()=>{
+    const handler=(ev:KeyboardEvent)=>{if(ev.altKey&&ev.key==='ArrowLeft'){ev.preventDefault();goBack()}}
+    window.addEventListener('keydown',handler)
+    return ()=>window.removeEventListener('keydown',handler)
+  },[])
   const load = useCallback(async () => {
     if (!connectionId || !table) return
     setLoading(true)
     setError(null)
     const start = performance.now()
     try {
-      const res = await api.db.tableStructure(connectionId, database, table)
+      const res = await api.db.tableStructure(connectionId, database, table,tab.params.schema)
       setSt(res)
     } catch (e) {
       setError(errMsg(e))
@@ -37,7 +49,7 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
       setTook(performance.now() - start)
       setLoading(false)
     }
-  }, [connectionId, database, table])
+  }, [connectionId, database, table,tab.params.schema])
 
   useEffect(() => {
     void load()
@@ -53,7 +65,7 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
     return (
       <div className="p-4">
         <div className="rounded-lg border border-destructive/30 bg-destructive/8 p-3 text-[12.5px] text-destructive break-all">{error}</div>
-        <Button className="mt-3" variant="outline" size="sm" icon={<RefreshCw size={13} />} onClick={() => void load()}>{uiText('Common.Retry')}</Button>
+        <Button className="mt-3" variant="outline" size="sm" icon={<RefreshCw size={13} />} onClick={() => {invalidateStructures();void load()}}>{uiText('Common.Retry')}</Button>
       </div>
     )
   }
@@ -62,6 +74,7 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="work-toolbar flex min-h-11 shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-border bg-panel px-3">
+        <Button size="xs" onClick={goBack} title="Alt + ←">←</Button>
         <Braces size={14} className="text-teal-600" />
         <span className="text-[13px] font-semibold">{database ? database + '.' : ''}{st.schema ? st.schema + '.' : ''}{st.table}</span>
         {st.comment && <span className="text-[11.5px] text-muted-foreground">· {st.comment}</span>}
@@ -69,7 +82,7 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
         {st.indexes.length > 0 && <Badge color="blue">{st.indexes.length}  {uiText('Common.Index')}</Badge>}
         {st.foreignKeys.length > 0 && <Badge color="purple">{st.foreignKeys.length}  {uiText('TableStructure.ForeignKeys')}</Badge>}
         <span className="ml-auto text-[11.5px] text-muted-foreground">{fmtDuration(took)}</span>
-        <IconButton size="sm" title={uiText('Common.Refresh')} onClick={() => void load()}>
+        <IconButton size="sm" title={uiText('Common.Refresh')} onClick={() => {invalidateStructures();void load()}}>
           <RefreshCw size={14} />
         </IconButton>
         <Button data-java-dto variant="outline" size="sm" icon={<Braces size={13} />} onClick={() => setDtoOpen(true)} title={uiText('DTO.title')}>Java DTO</Button>
@@ -81,13 +94,14 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
           {uiText('TableStructure.ErDiagram')}</Button>
         <Button variant="ghost" size="sm" icon={<ArrowRightLeft size={13} />} onClick={() => setTransferOpen(true)} title={uiText('Common.TransferRowsToAnotherDatabaseOr')}>
           {uiText('Common.Transfer')}</Button>
-        <Button variant="ghost" size="sm" icon={<Table2 size={13} />} onClick={() => openTab({ type: 'table-data', title: table, params: { connectionId, database, schema: tab.params.schema, table }, dedupeKey: `table-data:${connectionId}:${database ?? ''}:${table}` })}>
+        <Button variant="ghost" size="sm" icon={<Table2 size={13} />} onClick={() => openTab({ type: 'table-data', title: table, params: { connectionId, database, schema: tab.params.schema, table }, dedupeKey: `table-data:${connectionId}:${database ?? ''}:${tab.params.schema??''}:${table}` })}>
           {uiText('TableStructure.ViewData')}</Button>
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         {/* 列 */}
         <section>
+          <input className="field-sm mb-3 w-full" value={search} onChange={e=>setSearch(e.target.value)} placeholder={tr('搜索字段、类型或注释','Find columns, types or comments')}/>
           <div className="mb-1.5 flex items-center gap-1.5 text-[12.5px] font-semibold"><Database size={13} />  {uiText('TableStructure.Fields')}{st.columns.length}）</div>
           <div className="overflow-hidden rounded-lg border border-border bg-card">
             <table className="w-full text-[12.5px]">
@@ -103,8 +117,8 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
                 </tr>
               </thead>
               <tbody>
-                {st.columns.map((c) => (
-                  <tr key={c.name} className="border-t border-border hover:bg-muted/40">
+                {st.columns.filter(c=>[c.name,c.comment,c.dataType].join(" ").toLowerCase().includes(search.toLowerCase())).map((c) => (
+                  <tr key={c.name} data-schema-hit={tab.params.focusColumn===c.name} className={tab.params.focusColumn===c.name?'bg-primary/15 ring-1 ring-inset ring-primary/50':''}>
                     <td className="px-2.5 py-1.5 text-muted-foreground">{c.ordinal}</td>
                     <td className="px-2.5 py-1.5 font-mono font-medium">
                       {c.primaryKey && <KeyRound size={11} className="mr-1 inline text-amber-500" />}
@@ -209,8 +223,8 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
       </div>
 
       {dtoOpen && <Suspense fallback={<Spinner />}><JavaDtoModal table={st} close={() => setDtoOpen(false)} /></Suspense>}
-      <AlterTableModal open={alterOpen} connectionId={connectionId} database={database} schema={tab.params.schema} table={table} structure={st} onClose={() => setAlterOpen(false)} onDone={() => void load()} />
-      <ImportDataModal open={importOpen} connectionId={connectionId} database={database} schema={tab.params.schema} table={table} structure={st} onClose={() => setImportOpen(false)} onDone={() => void load()} />
+      <AlterTableModal open={alterOpen} connectionId={connectionId} database={database} schema={tab.params.schema} table={table} structure={st} onClose={() => setAlterOpen(false)} onDone={() => {invalidateStructures();void load()}} />
+      <ImportDataModal open={importOpen} connectionId={connectionId} database={database} schema={tab.params.schema} table={table} structure={st} onClose={() => setImportOpen(false)} onDone={() => {invalidateStructures();void load()}} />
       <ErDiagramModal open={erOpen} connectionId={connectionId} database={database} schema={tab.params.schema} onClose={() => setErOpen(false)} />
       <TransferDataModal open={transferOpen} source={{ connectionId, database, schema: tab.params.schema, table }} onClose={() => setTransferOpen(false)} />
     </div>

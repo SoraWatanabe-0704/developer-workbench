@@ -63,7 +63,10 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 
 const api = {
   app: {
-    info: () => invoke<{ isPrimary: boolean; version: string; platform: string; userData: string; logFile: string; usingSystemKeychain: boolean }>('app:info'),
+    info: () =>
+      invoke<{ isPrimary: boolean; version: string; platform: string; userData: string; logFile: string; usingSystemKeychain: boolean }>(
+        'app:info'
+      ),
     home: () => invoke<string>('app:home'),
     createDemoDb: () => invoke<Connection>('app:createDemoDb')
   },
@@ -86,13 +89,15 @@ const api = {
     load: () => invoke<import('@shared/types').SessionState | null>('session:load')
   },
   favorites: {
-    list: (module: import('@shared/types').FavoriteModule, connectionId?: string | null) => invoke<import('@shared/types').QueryFavorite[]>('favorites:list', module, connectionId),
+    list: (module: import('@shared/types').FavoriteModule, connectionId?: string | null) =>
+      invoke<import('@shared/types').QueryFavorite[]>('favorites:list', module, connectionId),
     save: (input: import('@shared/types').QueryFavoriteInput) => invoke<import('@shared/types').QueryFavorite>('favorites:save', input),
     remove: (id: string) => invoke<boolean>('favorites:remove', id)
   },
   environments: {
     list: () => invoke<Environment[]>('environments:list'),
-    create: (input: { name: string; type: Environment['type']; color?: string; isProduction?: boolean }) => invoke<Environment>('environments:create', input),
+    create: (input: { name: string; type: Environment['type']; color?: string; isProduction?: boolean }) =>
+      invoke<Environment>('environments:create', input),
     update: (id: string, patch: Partial<Environment>) => invoke<Environment>('environments:update', id, patch),
     remove: (id: string) => invoke<boolean>('environments:remove', id)
   },
@@ -117,7 +122,8 @@ const api = {
     pickFile: (opts?: { filters?: { name: string; extensions: string[] }[]; title?: string }) => invoke<string | null>('dialog:pickFile', opts),
     pickFiles: (opts?: { filters?: { name: string; extensions: string[] }[]; title?: string }) => invoke<string[]>('dialog:pickFiles', opts),
     pickDirectory: (title?: string) => invoke<string | null>('dialog:pickDirectory', title),
-    pickSavePath: (defaultName: string, filters?: { name: string; extensions: string[] }[]) => invoke<string | null>('dialog:pickSavePath', defaultName, filters)
+    pickSavePath: (defaultName: string, filters?: { name: string; extensions: string[] }[]) =>
+      invoke<string | null>('dialog:pickSavePath', defaultName, filters)
   },
   file: {
     readText: (path: string) => invoke<string>('file:readText', path),
@@ -125,34 +131,84 @@ const api = {
   },
   db: {
     listDatabases: (connectionId: string) => invoke<string[]>('db:listDatabases', connectionId),
-    listObjects: (connectionId: string, database?: string) => invoke<{ tables: string[]; views: string[]; procedures: string[]; functions: string[]; triggers: string[] }>('db:listObjects', connectionId, database),
-    tableStructure: (connectionId: string, database: string | undefined, table: string) => invoke<TableStructure>('db:tableStructure', connectionId, database, table),
-    tableDdl: (connectionId: string, database: string | undefined, table: string) => invoke<string | null>('db:tableDdl', connectionId, database, table),
-    objectDefinition: (connectionId: string, type: import('@shared/types').DbObjectType, name: string, database?: string, schema?: string) => invoke<string | null>('db:objectDefinition', connectionId, type, name, database ?? schema),
+    listObjects: (connectionId: string, database?: string, schema?: string) =>
+      invoke<{ tables: string[]; views: string[]; procedures: string[]; functions: string[]; triggers: string[] }>(
+        'db:listObjects',
+        connectionId,
+        database,
+        schema
+      ),
+    tableStructure: (connectionId: string, database: string | undefined, table: string, schema?: string) =>
+      invoke<TableStructure>('db:tableStructure', connectionId, database, table, schema),
+    tableDdl: (connectionId: string, database: string | undefined, table: string) =>
+      invoke<string | null>('db:tableDdl', connectionId, database, table),
+    objectDefinition: (connectionId: string, type: import('@shared/types').DbObjectType, name: string, database?: string, schema?: string) =>
+      invoke<string | null>('db:objectDefinition', connectionId, type, name, database, schema),
     tableData: (req: TableDataRequest) => invoke<TableDataResult>('db:tableData', req),
     insertRow: (req: RowMutationRequest) => invoke<RowMutationResponse>('db:insertRow', req),
     updateRow: (req: RowMutationRequest) => invoke<RowMutationResponse>('db:updateRow', req),
     deleteRow: (req: RowMutationRequest) => invoke<RowMutationResponse>('db:deleteRow', req),
+    monitor: (id: string, database: string | undefined, key: string) => invoke<Record<string, unknown>[]>('db:monitor', id, database, key),
+    jobs: (id: string, cmd?: { add?: string; database?: string; minutes?: number; toggle?: string; remove?: string }) =>
+      invoke<import('../shared/types').SqlJob[]>('db:jobs', id, cmd),
+    schemas: (id: string, database?: string) => invoke<string[]>('db:schemas', id, database),
+    begin: (id: string, database?: string) => invoke<string>('db:begin', id, database),
+    finish: (key: string, commit: boolean) => invoke<void>('db:finish', key, commit),
+    protect: (id: string, input?: import('../shared/types').DbPolicy | 'grant' | 'revoke') =>
+      invoke<import('../shared/types').DbPolicy & { locked: boolean; until: number; prod: boolean }>('db:protect', id, input),
     execute: (req: SqlExecuteRequest) => invoke<SqlExecuteResponse>('db:execute', req),
     cancelQuery: (queryId: string) => invoke<boolean>('db:cancelQuery', queryId),
     importRows: (req: import('@shared/types').ImportRowsRequest) => invoke<import('@shared/types').ImportRowsResult>('db:importRows', req),
-    compareSchema: (req: import('@shared/types').SchemaCompareRequest) => invoke<import('@shared/types').SchemaDiffResult>('db:compareSchema', req),
-    transferData: (req: import('@shared/types').DataTransferRequest) => invoke<import('@shared/types').DataTransferResult>('db:transferData', req),
+    compareSchema: (req: import('@shared/types').SchemaCompareRequest) =>
+      invoke<import('@shared/types').SchemaDiffResult>('db:compareSchema', req),
+    transferData: (req: import('@shared/types').DataTransferRequest) =>
+      invoke<import('@shared/types').DataTransferResult>('db:transferData', req),
     dumpToFile: (req: import('@shared/types').DumpRequest) => invoke<import('@shared/types').DumpResult | null>('db:dumpToFile', req),
-    restoreFromFile: (req: import('@shared/types').RestoreFileRequest) => invoke<import('@shared/types').RestoreFileResult | null>('db:restoreFromFile', req),
-    explain: (connectionId: string, sql: string) => invoke<ExplainResponse>('db:explain', connectionId, sql),
+    restoreFromFile: (req: import('@shared/types').RestoreFileRequest) =>
+      invoke<import('@shared/types').RestoreFileResult | null>('db:restoreFromFile', req),
+    explain: (connectionId: string, sql: string, database?: string) => invoke<ExplainResponse>('db:explain', connectionId, sql, database),
     disconnect: (connectionId: string) => invoke<boolean>('db:disconnect', connectionId),
-    schemaContext: (connectionId: string, database?: string, question?: string) => invoke<{ text: string; tableCount: number; dialect: string; semanticTableCount?: number; relationCount?: number }>('db:schemaContext', connectionId, database, question),
-    semanticGet: (connectionId: string, database?: string) => invoke<import('@shared/types').SemanticModel>('db:semanticGet', connectionId, database),
-    semanticLoad: (connectionId: string, database?: string) => invoke<import('@shared/types').SemanticModel>('db:semanticLoad', connectionId, database),
+    schemaContext: (connectionId: string, database?: string, question?: string) =>
+      invoke<{ text: string; tableCount: number; dialect: string; semanticTableCount?: number; relationCount?: number }>(
+        'db:schemaContext',
+        connectionId,
+        database,
+        question
+      ),
+    semanticGet: (connectionId: string, database?: string) =>
+      invoke<import('@shared/types').SemanticModel>('db:semanticGet', connectionId, database),
+    semanticLoad: (connectionId: string, database?: string) =>
+      invoke<import('@shared/types').SemanticModel>('db:semanticLoad', connectionId, database),
     semanticSave: (model: import('@shared/types').SemanticModel) => invoke<import('@shared/types').SemanticModel>('db:semanticSave', model),
     sqlHistory: (connectionId?: string, limit?: number) =>
-      invoke<{ id: string; connectionId: string | null; connectionName: string | null; sql: string; status: string; durationMs: number | null; rowsAffected: number | null; error: string | null; aiGenerated: boolean; createdAt: number }[]>('db:sqlHistory', connectionId, limit),
+      invoke<
+        {
+          id: string
+          connectionId: string | null
+          connectionName: string | null
+          sql: string
+          status: string
+          durationMs: number | null
+          rowsAffected: number | null
+          error: string | null
+          aiGenerated: boolean
+          createdAt: number
+        }[]
+      >('db:sqlHistory', connectionId, limit),
     clearSqlHistory: (connectionId?: string) => invoke<boolean>('db:clearSqlHistory', connectionId),
     commandHistory: (scope: 'redis' | 'terminal' | 'es', connectionId?: string | null, limit?: number) =>
-      invoke<{ id: string; scope: string; connectionId: string | null; command: string; createdAt: number }[]>('db:commandHistory', scope, connectionId, limit),
+      invoke<{ id: string; scope: string; connectionId: string | null; command: string; createdAt: number }[]>(
+        'db:commandHistory',
+        scope,
+        connectionId,
+        limit
+      ),
     clearCommandHistory: (scope: string, connectionId?: string | null) => invoke<boolean>('db:clearCommandHistory', scope, connectionId),
-    esHistory: (connectionId?: string | null) => invoke<{ id: string; connectionId: string | null; indexName: string | null; dsl: string; createdAt: number }[]>('db:esHistory', connectionId),
+    esHistory: (connectionId?: string | null) =>
+      invoke<{ id: string; connectionId: string | null; indexName: string | null; dsl: string; createdAt: number }[]>(
+        'db:esHistory',
+        connectionId
+      ),
     apiHistory: (limit?: number) => invoke<import('@shared/types').ApiHistoryEntry[]>('db:apiHistory', limit),
     clearApiHistory: () => invoke<boolean>('db:clearApiHistory')
   },
@@ -167,19 +223,31 @@ const api = {
     send: (id: string, message: KafkaSend) => invoke<KafkaReceipt | null>('kafka:send', id, message)
   },
   ssh: {
-    connect: (connectionId: string) => invoke<{ connectionId: string; host: string; port: number; username: string; connectedAt: number }>('ssh:connect', connectionId),
+    connect: (connectionId: string) =>
+      invoke<{ connectionId: string; host: string; port: number; username: string; connectedAt: number }>('ssh:connect', connectionId),
     disconnect: (connectionId: string) => invoke<boolean>('ssh:disconnect', connectionId),
     status: (connectionId: string) => invoke<{ connected: boolean }>('ssh:status', connectionId),
-    exec: (connectionId: string, command: string, confirmed: boolean, aiGenerated: boolean) => invoke<{ stdout: string; stderr: string; code: number | null; durationMs: number }>('ssh:exec', connectionId, command, confirmed, aiGenerated),
+    exec: (connectionId: string, command: string, confirmed: boolean, aiGenerated: boolean) =>
+      invoke<{ stdout: string; stderr: string; code: number | null; durationMs: number }>(
+        'ssh:exec',
+        connectionId,
+        command,
+        confirmed,
+        aiGenerated
+      ),
+    forwardImport: (text: string) => invoke<number>('ssh:forwardImport', text),
+    onForwardNotice: (cb: (p: { name: string; retrying: boolean }) => void) => subscribe('ssh:forwardNotice', cb),
     forwardSave: (rule: import('@shared/types').PortForwardRule) => invoke<import('@shared/types').PortForwardStatus>('ssh:forwardSave', rule),
     forwardRemove: (id: string) => invoke<boolean>('ssh:forwardRemove', id),
     forwardStart: (id: string) => invoke<import('@shared/types').PortForwardStatus>('ssh:forwardStart', id),
     forwardRestart: (id: string) => invoke<import('@shared/types').PortForwardStatus>('ssh:forwardRestart', id),
     forwardCheck: (port: number) => invoke<boolean>('ssh:forwardCheck', port),
-    forwardTest: (rule: import('@shared/types').PortForwardRule) => invoke<number>('ssh:forwardTest', rule),
+    forwardTest: (rule: import('@shared/types').PortForwardRule) =>
+      invoke<number | import('@shared/types').SshHostKeyPrompt>('ssh:forwardTest', rule),
     forwardStop: (id: string) => invoke<boolean>('ssh:forwardStop', id),
     forwardList: () => invoke<import('@shared/types').PortForwardStatus[]>('ssh:forwardList'),
-    onForward: (cb: (p: import('@shared/types').PortForwardStatus[]) => void) => subscribe<import('@shared/types').PortForwardStatus[]>('ssh:forward', cb)
+    onForward: (cb: (p: import('@shared/types').PortForwardStatus[]) => void) =>
+      subscribe<import('@shared/types').PortForwardStatus[]>('ssh:forward', cb)
   },
   terminal: {
     create: (req: TerminalCreateRequest) => invoke<boolean>('terminal:create', req),
@@ -193,74 +261,102 @@ const api = {
     mkdir: (connectionId: string, path: string) => invoke<boolean>('sftp:mkdir', connectionId, path),
     rename: (connectionId: string, oldPath: string, newPath: string) => invoke<boolean>('sftp:rename', connectionId, oldPath, newPath),
     delete: (connectionId: string, path: string, recursive = true) => invoke<boolean>('sftp:delete', connectionId, path, recursive),
-    readFile: (connectionId: string, path: string, offset?: number, length?: number) => invoke<RemoteFileReadResult>('sftp:readFile', connectionId, path, offset, length),
+    readFile: (connectionId: string, path: string, offset?: number, length?: number) =>
+      invoke<RemoteFileReadResult>('sftp:readFile', connectionId, path, offset, length),
     writeFile: (req: RemoteFileWriteRequest) => invoke<{ mtime: number | null }>('sftp:writeFile', req),
     readLocal: (path: string, offset?: number, length?: number) => invoke<RemoteFileReadResult>('sftp:readLocal', path, offset, length),
     writeLocal: (path: string, content: string) => invoke<boolean>('sftp:writeLocal', path, content),
     localStat: (path: string) => invoke<SftpEntry | null>('sftp:localStat', path),
     localList: (path: string) => invoke<SftpListResult>('sftp:localList', path),
     search: (connectionId: string, rootPath: string, keyword: string) => invoke<SftpEntry[]>('sftp:search', connectionId, rootPath, keyword),
-    upload: (connectionId: string, localPath: string, remotePath: string, transferId: string) => invoke<boolean>('sftp:upload', connectionId, localPath, remotePath, transferId),
-    download: (connectionId: string, remotePath: string, localPath: string, transferId: string) => invoke<boolean>('sftp:download', connectionId, remotePath, localPath, transferId),
+    upload: (connectionId: string, localPath: string, remotePath: string, transferId: string) =>
+      invoke<boolean>('sftp:upload', connectionId, localPath, remotePath, transferId),
+    download: (connectionId: string, remotePath: string, localPath: string, transferId: string) =>
+      invoke<boolean>('sftp:download', connectionId, remotePath, localPath, transferId),
     cancelTransfer: (transferId: string) => invoke<boolean>('sftp:cancelTransfer', transferId)
   },
   redis: {
-    scan: (connectionId: string, opts: { pattern?: string; cursor?: string; count?: number; type?: string }) => invoke<import('@shared/types').RedisScanResult>('redis:scan', connectionId, opts),
+    scan: (connectionId: string, opts: { pattern?: string; cursor?: string; count?: number; type?: string }) =>
+      invoke<import('@shared/types').RedisScanResult>('redis:scan', connectionId, opts),
     keyspace: (connectionId: string) => invoke<{ db: string; keys: number; expires: number }[]>('redis:keyspace', connectionId),
     dbsize: (connectionId: string) => invoke<number>('redis:dbsize', connectionId),
     getKey: (connectionId: string, key: string) => invoke<import('@shared/types').RedisKeyDetail>('redis:getKey', connectionId, key),
-    setString: (connectionId: string, key: string, value: string, ttl?: number) => invoke<boolean>('redis:setString', connectionId, key, value, ttl),
+    setString: (connectionId: string, key: string, value: string, ttl?: number) =>
+      invoke<boolean>('redis:setString', connectionId, key, value, ttl),
     setTtl: (connectionId: string, key: string, ttl: number) => invoke<boolean>('redis:setTtl', connectionId, key, ttl),
     deleteKey: (connectionId: string, key: string) => invoke<number>('redis:deleteKey', connectionId, key),
     renameKey: (connectionId: string, key: string, newKey: string) => invoke<boolean>('redis:renameKey', connectionId, key, newKey),
-    hashSet: (connectionId: string, key: string, field: string, value: string) => invoke<boolean>('redis:hashSet', connectionId, key, field, value),
+    hashSet: (connectionId: string, key: string, field: string, value: string) =>
+      invoke<boolean>('redis:hashSet', connectionId, key, field, value),
     hashDel: (connectionId: string, key: string, field: string) => invoke<boolean>('redis:hashDel', connectionId, key, field),
-    listPush: (connectionId: string, key: string, value: string, side: 'left' | 'right') => invoke<boolean>('redis:listPush', connectionId, key, value, side),
-    listSet: (connectionId: string, key: string, index: number, value: string) => invoke<boolean>('redis:listSet', connectionId, key, index, value),
+    listPush: (connectionId: string, key: string, value: string, side: 'left' | 'right') =>
+      invoke<boolean>('redis:listPush', connectionId, key, value, side),
+    listSet: (connectionId: string, key: string, index: number, value: string) =>
+      invoke<boolean>('redis:listSet', connectionId, key, index, value),
     listRemove: (connectionId: string, key: string, index: number) => invoke<boolean>('redis:listRemove', connectionId, key, index),
     setAdd: (connectionId: string, key: string, member: string) => invoke<boolean>('redis:setAdd', connectionId, key, member),
     setRemove: (connectionId: string, key: string, member: string) => invoke<boolean>('redis:setRemove', connectionId, key, member),
-    zsetAdd: (connectionId: string, key: string, member: string, score: number) => invoke<boolean>('redis:zsetAdd', connectionId, key, member, score),
+    zsetAdd: (connectionId: string, key: string, member: string, score: number) =>
+      invoke<boolean>('redis:zsetAdd', connectionId, key, member, score),
     zsetRemove: (connectionId: string, key: string, member: string) => invoke<boolean>('redis:zsetRemove', connectionId, key, member),
-    streamAdd: (connectionId: string, key: string, fields: Record<string, string>) => invoke<string>('redis:streamAdd', connectionId, key, fields),
+    streamAdd: (connectionId: string, key: string, fields: Record<string, string>) =>
+      invoke<string>('redis:streamAdd', connectionId, key, fields),
     streamDel: (connectionId: string, key: string, id: string) => invoke<boolean>('redis:streamDel', connectionId, key, id),
-    createKey: (connectionId: string, key: string, type: string, value: unknown) => invoke<boolean>('redis:createKey', connectionId, key, type, value),
-    executeCommand: (connectionId: string, command: string, confirmed: boolean, aiGenerated?: boolean) => invoke<import('@shared/types').RedisCommandResult>('redis:executeCommand', connectionId, command, confirmed, aiGenerated),
-    executeScript: (connectionId: string, script: string, keys: string[], args: string[], confirmed: boolean, aiGenerated?: boolean) => invoke<import('@shared/types').RedisCommandResult>('redis:executeScript', connectionId, script, keys, args, confirmed, aiGenerated),
+    createKey: (connectionId: string, key: string, type: string, value: unknown) =>
+      invoke<boolean>('redis:createKey', connectionId, key, type, value),
+    executeCommand: (connectionId: string, command: string, confirmed: boolean, aiGenerated?: boolean) =>
+      invoke<import('@shared/types').RedisCommandResult>('redis:executeCommand', connectionId, command, confirmed, aiGenerated),
+    executeScript: (connectionId: string, script: string, keys: string[], args: string[], confirmed: boolean, aiGenerated?: boolean) =>
+      invoke<import('@shared/types').RedisCommandResult>('redis:executeScript', connectionId, script, keys, args, confirmed, aiGenerated),
     disconnect: (connectionId: string) => invoke<boolean>('redis:disconnect', connectionId),
     info: (connectionId: string, section?: string) => invoke<import('@shared/types').RedisInfoResult>('redis:info', connectionId, section),
     slowlog: (connectionId: string, count?: number) => invoke<import('@shared/types').RedisSlowlogEntry[]>('redis:slowlog', connectionId, count),
-    analyzeBigKeys: (connectionId: string, opts?: { pattern?: string; sampleSize?: number; typeFilter?: string }) => invoke<import('@shared/types').RedisBigKeyResult>('redis:analyzeBigKeys', connectionId, opts),
+    analyzeBigKeys: (connectionId: string, opts?: { pattern?: string; sampleSize?: number; typeFilter?: string }) =>
+      invoke<import('@shared/types').RedisBigKeyResult>('redis:analyzeBigKeys', connectionId, opts),
     clusterNodes: (connectionId: string) => invoke<import('@shared/types').RedisClusterNodeInfo[]>('redis:clusterNodes', connectionId),
     publish: (connectionId: string, channel: string, message: string) => invoke<number>('redis:publish', connectionId, channel, message),
     subscribe: (connectionId: string, channels: string[]) => invoke<string[]>('redis:subscribe', connectionId, channels),
     unsubscribe: (connectionId: string) => invoke<boolean>('redis:unsubscribe', connectionId),
-    onPubSub: (cb: (ev: import('@shared/types').RedisPubSubEvent) => void) => subscribe<import('@shared/types').RedisPubSubEvent>('redis:pubsub', cb)
+    onPubSub: (cb: (ev: import('@shared/types').RedisPubSubEvent) => void) =>
+      subscribe<import('@shared/types').RedisPubSubEvent>('redis:pubsub', cb)
   },
   es: {
     clusterInfo: (connectionId: string) => invoke<EsClusterInfo>('es:clusterInfo', connectionId),
     listIndices: (connectionId: string, pattern?: string) => invoke<EsIndexInfo[]>('es:listIndices', connectionId, pattern),
-    createIndex: (connectionId: string, name: string, body?: Record<string, unknown>) => invoke<boolean>('es:createIndex', connectionId, name, body),
+    createIndex: (connectionId: string, name: string, body?: Record<string, unknown>) =>
+      invoke<boolean>('es:createIndex', connectionId, name, body),
     deleteIndex: (connectionId: string, name: string) => invoke<boolean>('es:deleteIndex', connectionId, name),
     indexDetail: (connectionId: string, name: string) => invoke<EsIndexDetail>('es:indexDetail', connectionId, name),
-    searchDocs: (connectionId: string, index: string, dsl: Record<string, unknown>, page: number, pageSize: number) => invoke<EsSearchResult>('es:searchDocs', connectionId, index, dsl, page, pageSize),
+    searchDocs: (connectionId: string, index: string, dsl: Record<string, unknown>, page: number, pageSize: number) =>
+      invoke<EsSearchResult>('es:searchDocs', connectionId, index, dsl, page, pageSize),
     executeDsl: (req: EsDslRequest) => invoke<EsSearchResult>('es:executeDsl', req),
     getDoc: (connectionId: string, index: string, id: string) => invoke<Record<string, unknown>>('es:getDoc', connectionId, index, id),
-    indexDoc: (connectionId: string, index: string, doc: Record<string, unknown>, id?: string) => invoke<{ _id: string; result: string }>('es:indexDoc', connectionId, index, doc, id),
+    indexDoc: (connectionId: string, index: string, doc: Record<string, unknown>, id?: string) =>
+      invoke<{ _id: string; result: string }>('es:indexDoc', connectionId, index, doc, id),
     deleteDoc: (connectionId: string, index: string, id: string) => invoke<boolean>('es:deleteDoc', connectionId, index, id),
     disconnect: (connectionId: string) => invoke<boolean>('es:disconnect', connectionId),
     listTemplates: (connectionId: string) => invoke<import('@shared/types').EsIndexTemplateInfo[]>('es:listTemplates', connectionId),
     putTemplate: (connectionId: string, name: string, bodyText: string) => invoke<boolean>('es:putTemplate', connectionId, name, bodyText),
     deleteTemplate: (connectionId: string, name: string) => invoke<boolean>('es:deleteTemplate', connectionId, name),
     listAliases: (connectionId: string, index?: string) => invoke<import('@shared/types').EsAliasInfo[]>('es:listAliases', connectionId, index),
-    updateAlias: (connectionId: string, action: 'add' | 'remove', index: string, alias: string) => invoke<boolean>('es:updateAlias', connectionId, action, index, alias),
+    updateAlias: (connectionId: string, action: 'add' | 'remove', index: string, alias: string) =>
+      invoke<boolean>('es:updateAlias', connectionId, action, index, alias),
     listSnapshotRepos: (connectionId: string) => invoke<import('@shared/types').EsSnapshotRepoInfo[]>('es:listSnapshotRepos', connectionId),
-    createSnapshotRepo: (connectionId: string, name: string, bodyText: string) => invoke<boolean>('es:createSnapshotRepo', connectionId, name, bodyText),
+    createSnapshotRepo: (connectionId: string, name: string, bodyText: string) =>
+      invoke<boolean>('es:createSnapshotRepo', connectionId, name, bodyText),
     deleteSnapshotRepo: (connectionId: string, name: string) => invoke<boolean>('es:deleteSnapshotRepo', connectionId, name),
-    listSnapshots: (connectionId: string, repo: string) => invoke<import('@shared/types').EsSnapshotInfo[]>('es:listSnapshots', connectionId, repo),
-    createSnapshot: (connectionId: string, repo: string, snapshot: string, opts?: { indices?: string; includeGlobalState?: boolean }) => invoke<unknown>('es:createSnapshot', connectionId, repo, snapshot, opts),
-    restoreSnapshot: (connectionId: string, repo: string, snapshot: string, opts?: { indices?: string; renamePattern?: string; renameReplacement?: string }) => invoke<unknown>('es:restoreSnapshot', connectionId, repo, snapshot, opts),
-    reindex: (connectionId: string, source: string, dest: string, queryText?: string) => invoke<Record<string, unknown>>('es:reindex', connectionId, source, dest, queryText),
+    listSnapshots: (connectionId: string, repo: string) =>
+      invoke<import('@shared/types').EsSnapshotInfo[]>('es:listSnapshots', connectionId, repo),
+    createSnapshot: (connectionId: string, repo: string, snapshot: string, opts?: { indices?: string; includeGlobalState?: boolean }) =>
+      invoke<unknown>('es:createSnapshot', connectionId, repo, snapshot, opts),
+    restoreSnapshot: (
+      connectionId: string,
+      repo: string,
+      snapshot: string,
+      opts?: { indices?: string; renamePattern?: string; renameReplacement?: string }
+    ) => invoke<unknown>('es:restoreSnapshot', connectionId, repo, snapshot, opts),
+    reindex: (connectionId: string, source: string, dest: string, queryText?: string) =>
+      invoke<Record<string, unknown>>('es:reindex', connectionId, source, dest, queryText),
     getFields: (connectionId: string, index: string) => invoke<{ name: string; type: string }[]>('es:getFields', connectionId, index)
   },
   api: {
@@ -270,66 +366,90 @@ const api = {
     deleteCollection: (id: string) => invoke<boolean>('api:deleteCollection', id),
     listItems: (collectionId?: string) => invoke<ApiItem[]>('api:listItems', collectionId),
     getItem: (id: string) => invoke<ApiItem | null>('api:getItem', id),
-    createItem: (input: { collectionId: string; parentId?: string | null; type: 'folder' | 'request'; name: string; data?: ApiRequestConfig | Record<string, unknown> }) => invoke<ApiItem>('api:createItem', input),
-    updateItem: (id: string, patch: { name?: string; data?: ApiRequestConfig | Record<string, unknown>; parentId?: string | null; sortOrder?: number }) => invoke<ApiItem>('api:updateItem', id, patch),
+    createItem: (input: {
+      collectionId: string
+      parentId?: string | null
+      type: 'folder' | 'request'
+      name: string
+      data?: ApiRequestConfig | Record<string, unknown>
+    }) => invoke<ApiItem>('api:createItem', input),
+    updateItem: (
+      id: string,
+      patch: { name?: string; data?: ApiRequestConfig | Record<string, unknown>; parentId?: string | null; sortOrder?: number }
+    ) => invoke<ApiItem>('api:updateItem', id, patch),
     deleteItem: (id: string) => invoke<boolean>('api:deleteItem', id),
     duplicateItem: (id: string, parentId?: string | null) => invoke<ApiItem | null>('api:duplicateItem', id, parentId),
     moveItem: (id: string, parentId: string | null, collectionId?: string) => invoke<ApiItem>('api:moveItem', id, parentId, collectionId),
     listEnvironments: () => invoke<ApiVarEnvironment[]>('api:listEnvironments'),
-    createEnvironment: (input: { name: string; vars?: KeyValueItem[]; isProduction?: boolean }) => invoke<ApiVarEnvironment>('api:createEnvironment', input),
+    createEnvironment: (input: { name: string; vars?: KeyValueItem[]; isProduction?: boolean }) =>
+      invoke<ApiVarEnvironment>('api:createEnvironment', input),
     updateEnvironment: (id: string, patch: Partial<ApiVarEnvironment>) => invoke<ApiVarEnvironment>('api:updateEnvironment', id, patch),
     deleteEnvironment: (id: string) => invoke<boolean>('api:deleteEnvironment', id),
     getActiveEnv: () => invoke<string | null>('api:getActiveEnv'),
     setActiveEnv: (id: string | null) => invoke<string | null>('api:setActiveEnv', id),
     send: (opts: ApiSendOptions) => invoke<ApiSendResult>('api:send', opts),
-    importPostman: (text: string, targetCollectionId?: string) => invoke<{ collectionId: string; name: string; warnings: string[] }>('api:importPostman', text, targetCollectionId),
+    importPostman: (text: string, targetCollectionId?: string) =>
+      invoke<{ collectionId: string; name: string; warnings: string[] }>('api:importPostman', text, targetCollectionId),
     exportPostman: (collectionId: string) => invoke<string>('api:exportPostman', collectionId),
     importOpenApi: (text: string) => invoke<{ collectionId: string; name: string; requestCount: number }>('api:importOpenApi', text),
     generateOpenApi: (collectionId: string) => invoke<string>('api:generateOpenApi', collectionId),
     history: (limit?: number) => invoke<import('@shared/types').ApiHistoryEntry[]>('api:history', limit),
     clearHistory: () => invoke<boolean>('api:clearHistory'),
-    listCookies: () => invoke<{ domain: string; name: string; value: string; path: string; secure: boolean; httpOnly: boolean; expires: number | null | undefined }[]>('api:listCookies'),
+    listCookies: () =>
+      invoke<
+        { domain: string; name: string; value: string; path: string; secure: boolean; httpOnly: boolean; expires: number | null | undefined }[]
+      >('api:listCookies'),
     clearCookies: () => invoke<boolean>('api:clearCookies'),
     curlImport: (text: string) => invoke<import('@shared/curl').CurlParseResult>('api:curlImport', text),
-    runCollection: (opts: import('@shared/types').CollectionRunOptions) => invoke<import('@shared/types').CollectionRunResult>('api:runCollection', opts),
+    runCollection: (opts: import('@shared/types').CollectionRunOptions) =>
+      invoke<import('@shared/types').CollectionRunResult>('api:runCollection', opts),
     streamStart: (req: import('@shared/types').ApiStreamRequest) => invoke<boolean>('api:streamStart', req),
     streamCancel: (streamId: string) => invoke<boolean>('api:streamCancel', streamId),
     wsConnect: (req: import('@shared/types').ApiWsRequest) => invoke<boolean>('api:wsConnect', req),
     wsSend: (wsId: string, data: string) => invoke<boolean>('api:wsSend', wsId, data),
     wsClose: (wsId: string) => invoke<boolean>('api:wsClose', wsId),
-    onStreamEvent: (cb: (ev: import('@shared/types').ApiStreamEvent) => void) => subscribe<import('@shared/types').ApiStreamEvent>('api:streamEvent', cb)
+    onStreamEvent: (cb: (ev: import('@shared/types').ApiStreamEvent) => void) =>
+      subscribe<import('@shared/types').ApiStreamEvent>('api:streamEvent', cb)
   },
   ai: {
     listProviders: () => invoke<AiProvider[]>('ai:listProviders'),
     createProvider: (input: AiProviderInput) => invoke<AiProvider>('ai:createProvider', input),
     updateProvider: (input: AiProviderInput & { id: string }) => invoke<AiProvider>('ai:updateProvider', input),
     removeProvider: (id: string) => invoke<boolean>('ai:removeProvider', id),
-    testProvider: (input: AiProviderInput & { id?: string }) => invoke<{ ok: boolean; message: string; models?: string[] }>('ai:testProvider', input),
+    testProvider: (input: AiProviderInput & { id?: string }) =>
+      invoke<{ ok: boolean; message: string; models?: string[] }>('ai:testProvider', input),
     chat: (req: AiChatRequest) => invoke<{ requestId: string }>('ai:chat', req),
     skill: (req: AiChatRequest) => invoke<AiSkillResult>('ai:skill', req),
-    invokeTool: (payload: { tool: string; args: Record<string, unknown>; confirmed?: boolean; environmentId?: string | null }) => invoke<{ allowed: boolean; requiresConfirm?: boolean; reason?: string; result?: unknown }>('ai:invokeTool', payload),
+    invokeTool: (payload: { tool: string; args: Record<string, unknown>; confirmed?: boolean; environmentId?: string | null }) =>
+      invoke<{ allowed: boolean; requiresConfirm?: boolean; reason?: string; result?: unknown }>('ai:invokeTool', payload),
     agentStep: (req: import('@shared/types').AiAgentStepRequest) => invoke<import('@shared/types').AiAgentStepResult>('ai:agentStep', req),
     agentExec: (req: import('@shared/types').AiAgentExecRequest) => invoke<import('@shared/types').AiAgentExecResult>('ai:agentExec', req),
     usage: () => invoke<import('@shared/types').AiUsageStats>('ai:usage'),
     clearUsage: () => invoke<boolean>('ai:usageClear'),
     listConversations: () => invoke<import('@shared/types').AiConversation[]>('ai:listConversations'),
     getConversation: (id: string) => invoke<import('@shared/types').AiConversation | null>('ai:getConversation', id),
-    saveConversation: (input: import('@shared/types').AiConversationInput) => invoke<import('@shared/types').AiConversation>('ai:saveConversation', input),
+    saveConversation: (input: import('@shared/types').AiConversationInput) =>
+      invoke<import('@shared/types').AiConversation>('ai:saveConversation', input),
     deleteConversation: (id: string) => invoke<boolean>('ai:deleteConversation', id),
     listTemplates: () => invoke<import('@shared/types').PromptTemplate[]>('ai:listTemplates'),
-    saveTemplate: (input: import('@shared/types').PromptTemplateInput) => invoke<import('@shared/types').PromptTemplate>('ai:saveTemplate', input),
+    saveTemplate: (input: import('@shared/types').PromptTemplateInput) =>
+      invoke<import('@shared/types').PromptTemplate>('ai:saveTemplate', input),
     deleteTemplate: (id: string) => invoke<boolean>('ai:deleteTemplate', id),
     listCustomSkills: () => invoke<import('@shared/types').CustomSkill[]>('ai:listCustomSkills'),
-    saveCustomSkill: (input: import('@shared/types').CustomSkillInput) => invoke<import('@shared/types').CustomSkill>('ai:saveCustomSkill', input),
+    saveCustomSkill: (input: import('@shared/types').CustomSkillInput) =>
+      invoke<import('@shared/types').CustomSkill>('ai:saveCustomSkill', input),
     deleteCustomSkill: (id: string) => invoke<boolean>('ai:deleteCustomSkill', id),
     listMcpServers: () => invoke<import('@shared/types').McpServerConfig[]>('ai:listMcpServers'),
     saveMcpServer: (input: import('@shared/types').McpServerInput) => invoke<import('@shared/types').McpServerConfig>('ai:saveMcpServer', input),
     deleteMcpServer: (id: string) => invoke<boolean>('ai:deleteMcpServer', id),
     mcpServerStatus: () => invoke<{ running: boolean; port: number; url: string; token: string; error?: string }>('ai:mcpServerStatus'),
     applyMcpServer: () => invoke<{ running: boolean; port: number; url: string; token: string; error?: string }>('ai:applyMcpServer'),
-    mcpTools: () => invoke<{ tools: { name: string; description: string; inputSchema: Record<string, unknown> }[]; errors: string[] }>('ai:mcpTools'),
-    mcpCall: (serverId: string, name: string, args: Record<string, unknown>) => invoke<import('@shared/types').McpCallResult>('ai:mcpCall', serverId, name, args),
-    testMcpServer: (id: string) => invoke<{ ok: boolean; message: string; tools?: { name: string; description?: string }[]; durationMs: number }>('ai:testMcpServer', id),
+    mcpTools: () =>
+      invoke<{ tools: { name: string; description: string; inputSchema: Record<string, unknown> }[]; errors: string[] }>('ai:mcpTools'),
+    mcpCall: (serverId: string, name: string, args: Record<string, unknown>) =>
+      invoke<import('@shared/types').McpCallResult>('ai:mcpCall', serverId, name, args),
+    testMcpServer: (id: string) =>
+      invoke<{ ok: boolean; message: string; tools?: { name: string; description?: string }[]; durationMs: number }>('ai:testMcpServer', id),
     onStream: (cb: (ev: AiStreamEvent) => void) => subscribe<AiStreamEvent>('ai:stream', cb)
   },
   logs: {
@@ -339,10 +459,31 @@ const api = {
   },
   backup: {
     exportAll: (includeSecrets: boolean) => invoke<string>('backup:exportAll', includeSecrets),
-    restoreText: (text: string, opts: { connections?: boolean; environments?: boolean; aiProviders?: boolean; api?: boolean; settings?: boolean }) => invoke<{ connections: number; environments: number; aiProviders: number; collections: number; items: number; apiEnvironments: number; settings: boolean }>('backup:restoreText', text, opts),
-    exportToFile: (kind: 'all' | 'connections' | 'collections' | 'envvars' | 'layout', includeSecrets: boolean) => invoke<{ path: string; size: number } | null>('backup:exportToFile', kind, includeSecrets),
+    restoreText: (
+      text: string,
+      opts: { connections?: boolean; environments?: boolean; aiProviders?: boolean; api?: boolean; settings?: boolean }
+    ) =>
+      invoke<{
+        connections: number
+        environments: number
+        aiProviders: number
+        collections: number
+        items: number
+        apiEnvironments: number
+        settings: boolean
+      }>('backup:restoreText', text, opts),
+    exportToFile: (kind: 'all' | 'connections' | 'collections' | 'envvars' | 'layout', includeSecrets: boolean) =>
+      invoke<{ path: string; size: number } | null>('backup:exportToFile', kind, includeSecrets),
     restoreFromFile: (opts: { connections?: boolean; environments?: boolean; aiProviders?: boolean; api?: boolean; settings?: boolean }) =>
-      invoke<{ connections: number; environments: number; aiProviders: number; collections: number; items: number; apiEnvironments: number; settings: boolean } | null>('backup:restoreFromFile', opts)
+      invoke<{
+        connections: number
+        environments: number
+        aiProviders: number
+        collections: number
+        items: number
+        apiEnvironments: number
+        settings: boolean
+      } | null>('backup:restoreFromFile', opts)
   },
   net: {
     importFromFile: (kind: 'postman' | 'openapi') => invoke<Record<string, unknown> | null>('net:importFromFile', kind)

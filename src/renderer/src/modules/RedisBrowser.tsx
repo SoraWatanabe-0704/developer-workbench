@@ -35,7 +35,7 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
   const confirm = useApp((s) => s.confirm)
   const conn = connections.find((c) => c.id === connectionId)
 
-  const [pattern, setPattern] = useState('*')
+  const [pattern, setPattern] = useState(tab.params.dbLookup||'*')
   const [typeFilter, setTypeFilter] = useState('')
   const [keys, setKeys] = useState<RedisKeyInfo[]>([])
   const [cursor, setCursor] = useState('0')

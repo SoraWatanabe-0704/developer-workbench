@@ -12,6 +12,7 @@ import type {
 } from '../../../shared/types'
 
 export interface QueryOptions {
+  params?: unknown[]
   control?: import('./queryControl').QueryControl
   maxRows?: number
   timeoutMs?: number
@@ -45,6 +46,8 @@ export interface AdapterError extends Error {
 export interface DbAdapter {
   readonly dialect: DbDialect
   readonly connectionId: string
+  begin?(database?: string): Promise<void>
+  finish?(commit: boolean): Promise<void>
   connect(): Promise<void>
   close(): Promise<void>
   ping(): Promise<boolean>
@@ -54,16 +57,16 @@ export interface DbAdapter {
   /** 执行单条 SQL，出错时抛异常（供元数据查询/行编辑使用） */
   queryStrict(sql: string, params?: unknown[], opts?: QueryOptions): Promise<RawQueryResult>
   listDatabases(): Promise<string[]>
-  listObjects(database?: string): Promise<DbObjects>
-  getTableStructure(database: string | undefined, table: string): Promise<TableStructure>
+  listObjects(database?: string, schema?: string): Promise<DbObjects>
+  getTableStructure(database: string | undefined, table: string, schema?: string): Promise<TableStructure>
   getTableDdl(database: string | undefined, table: string): Promise<string | null>
   /** 读取存储过程 / 函数 / 视图 / 触发器的定义正文（不支持或权限不足时返回 null） */
-  getObjectDefinition(database: string | undefined, type: DbObjectType, name: string): Promise<string | null>
+  getObjectDefinition(database: string | undefined, type: DbObjectType, name: string,schema?:string): Promise<string | null>
   getTableData(req: Omit<TableDataRequest, 'connectionId'>): Promise<TableDataResult>
   insertRow(req: RowMutationRequest): Promise<RowMutationResponse>
   updateRow(req: RowMutationRequest): Promise<RowMutationResponse>
   deleteRow(req: RowMutationRequest): Promise<RowMutationResponse>
-  explain(sql: string): Promise<ExplainResponse>
+  explain(sql: string, database?: string): Promise<ExplainResponse>
   /** 当前默认数据库/模式名，用于跨库判断 */
   currentDatabase(): string | undefined
 }

@@ -1,3 +1,4 @@
+import { diagnosticSummary } from '../../../shared/forwarding'
 import type { AiChatRequest, AiContextSection, AiMessage, AiProvider, AiSkillName, AiSkillResult, Connection, DbDialect } from '../../../shared/types'
 import type { AiProviderService } from '../aiProviderService'
 import type { DatabaseService } from '../databaseService'
@@ -135,6 +136,16 @@ export class AiAssistant {
     const user = (text: string): AiMessage => ({ role: 'user', content: text })
 
     switch (skill) {
+      case 'forward-diagnose': {
+        const rule = params.rule as import('../../../shared/types').PortForwardStatus
+        const summary = diagnosticSummary(rule)
+        return { messages: [
+          sys('Diagnose the SSH forwarding state from this anonymized summary. Reply in ' +
+            (this.deps.settings.get().locale === 'en-US' ? 'English' : 'Simplified Chinese') +
+            '. Explain what is known and what is uncertain. Give at most three safe, specific checks. Do not run commands, suggest disabling security controls, or request secrets.'),
+          user(JSON.stringify(summary))
+        ] }
+      }
       case 'java-dto': {
         if (!Array.isArray(params.columns) || !params.columns.length) throw new Error('No columns')
         const columns = params.columns.map(({ name, dataType, nullable }) => ({ name, dataType, nullable }))
@@ -202,7 +213,7 @@ export class AiAssistant {
           schemaPart = `\n\n相关 Schema：\n${s.text}`
           if (!planText) {
             try {
-              const exp = await this.deps.dbService.explain(String(params.connectionId), sql)
+              const exp = await this.deps.dbService.explain(String(params.connectionId), sql,typeof params.database==='string'?params.database:undefined)
               if (exp.ok) planText = exp.planText
             } catch {
               /* 无法获取原生执行计划时继续，不阻断 */

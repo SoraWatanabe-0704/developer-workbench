@@ -1105,11 +1105,11 @@ export function ErDiagramModal({ open, connectionId, database, schema, onClose }
     setStructs([])
     void (async () => {
       try {
-        const objs = await loadObjects(connectionId, database)
+        const objs = await loadObjects(connectionId, database,schema,true)
         const tables = objs.tables.slice(0, 60)
         const out: TableStructure[] = []
         for (let i = 0; i < tables.length; i += 4) {
-          const batch = await Promise.all(tables.slice(i, i + 4).map((t) => api.db.tableStructure(connectionId, database, t).catch(() => null)))
+          const batch = await Promise.all(tables.slice(i, i + 4).map((t) => api.db.tableStructure(connectionId, database, t,schema).catch(() => null)))
           for (const st of batch) if (st && alive) out.push(st)
         }
         if (alive) {

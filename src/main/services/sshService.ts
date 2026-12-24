@@ -48,6 +48,23 @@ export class SshService extends EventEmitter {
     }
   }
 
+  private endpoints(connection: Connection, secrets: Record<string, string>): [SshEndpointOptions | undefined, SshEndpointOptions] {
+    const jump = connection.config.jumpHost
+    const via: SshEndpointOptions | undefined = jump?.host ? {
+      ...jump, ...pickEndpointSecrets(secrets, 'jumpHost.'), port: jump.port || 22,
+      username: jump.username || 'root', authType: jump.authType || 'password', timeoutMs: connection.config.timeoutMs
+    } : undefined
+    return [via, this.buildEndpoint(connection, secrets)]
+  }
+
+  // Dedicated forwarding sessions keep remote listeners independent of terminal tabs.
+  async forwardingClient(route: { connection: Connection; secrets: Record<string, string> }[]) {
+    const endpoints = route.flatMap(({ connection, secrets }) => this.endpoints(connection, secrets))
+      .filter((ep): ep is SshEndpointOptions => !!ep)
+    const target = endpoints.pop()!
+    return (await connectSshClient(target, this.settings.getKnownHosts(), endpoints)).client
+  }
+
   async connect(connection: Connection, secrets: Record<string, string>): Promise<SshSession> {
     const existing = this.sessions.get(connection.id)
     if (existing && existing.status === 'connected') return existing
@@ -63,24 +80,7 @@ export class SshService extends EventEmitter {
 
   private async openSession(connection: Connection, secrets: Record<string, string>, current: () => boolean): Promise<SshSession> {
 
-    const c = connection.config
-    const target = this.buildEndpoint(connection, secrets)
-    let jump: SshEndpointOptions | undefined
-    if (c.jumpHost && c.jumpHost.host) {
-      const js = pickEndpointSecrets(secrets, 'jumpHost.')
-      jump = {
-        host: c.jumpHost.host,
-        port: c.jumpHost.port || 22,
-        username: c.jumpHost.username || 'root',
-        authType: c.jumpHost.authType || 'password',
-        password: js.password,
-        passphrase: js.passphrase,
-        privateKeyPem: js.privateKeyPem,
-        privateKeyPath: c.jumpHost.privateKeyPath,
-        keepAliveInterval: c.jumpHost.keepAliveInterval ?? 15000,
-        timeoutMs: c.timeoutMs ?? 15000
-      }
-    }
+    const [jump, target] = this.endpoints(connection, secrets)
     const { client, jumpClient } = await connectSshClient(target, this.settings.getKnownHosts(), jump, (status, message) => {
       this.emit('status', { connectionId: connection.id, status, message })
     })

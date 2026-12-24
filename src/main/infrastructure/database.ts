@@ -250,6 +250,7 @@ export class LocalDatabase {
         updated_at INTEGER NOT NULL
       );
     `)
+    this.ensureColumn('ssh_forwards', 'options', "TEXT NOT NULL DEFAULT '{}'")
     this.ensureColumn('ai_providers', 'input_price_per_1m', 'REAL NOT NULL DEFAULT 0')
     this.ensureColumn('ai_providers', 'output_price_per_1m', 'REAL NOT NULL DEFAULT 0')
   }

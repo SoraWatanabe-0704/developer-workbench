@@ -1,41 +1,205 @@
 import { uiText } from './i18n'
 import type { editor, IDisposable, languages, Position } from 'monaco-editor'
+import { sqlScope, ident } from '@shared/sqlTools'
+import { structure, type Context } from './sqlInsight'
+import { api } from './utils'
 import { monaco } from './monaco'
 
-export interface SqlCompletionContext {
+export interface SqlCompletionContext extends Context {
   connectionId: string
   database?: string
   databases: string[]
   tables: string[]
   views: string[]
-  /** 表名 → 列名列表 */
-  columns: Record<string, string[]>
 }
 
 const KEYWORDS: string[] = [
-  'SELECT', 'DISTINCT', 'FROM', 'WHERE', 'AND', 'OR', 'NOT', 'IN', 'IS NULL', 'IS NOT NULL', 'BETWEEN', 'LIKE', 'EXISTS',
-  'JOIN', 'INNER JOIN', 'LEFT JOIN', 'RIGHT JOIN', 'FULL JOIN', 'CROSS JOIN', 'ON', 'USING',
-  'GROUP BY', 'ORDER BY', 'HAVING', 'LIMIT', 'OFFSET', 'ASC', 'DESC', 'UNION', 'UNION ALL',
-  'INSERT INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE FROM', 'REPLACE INTO', 'INSERT IGNORE',
-  'CREATE TABLE', 'CREATE INDEX', 'CREATE VIEW', 'ALTER TABLE', 'DROP TABLE', 'DROP INDEX', 'DROP VIEW', 'TRUNCATE TABLE',
-  'PRIMARY KEY', 'FOREIGN KEY', 'REFERENCES', 'UNIQUE', 'DEFAULT', 'AUTO_INCREMENT', 'CONSTRAINT', 'IF EXISTS', 'IF NOT EXISTS',
-  'CASE', 'WHEN', 'THEN', 'ELSE', 'END', 'AS', 'WITH', 'OVER', 'PARTITION BY', 'WINDOW',
-  'SHOW TABLES', 'SHOW DATABASES', 'SHOW CREATE TABLE', 'DESCRIBE', 'EXPLAIN', 'USE', 'ANALYZE',
-  'BEGIN', 'START TRANSACTION', 'COMMIT', 'ROLLBACK', 'SAVEPOINT', 'LOCK TABLES', 'UNLOCK TABLES',
-  'NULL', 'TRUE', 'FALSE', 'TABLE', 'DATABASE', 'SCHEMA', 'INDEX', 'COLUMN'
+  'SELECT',
+  'DISTINCT',
+  'FROM',
+  'WHERE',
+  'AND',
+  'OR',
+  'NOT',
+  'IN',
+  'IS NULL',
+  'IS NOT NULL',
+  'BETWEEN',
+  'LIKE',
+  'EXISTS',
+  'JOIN',
+  'INNER JOIN',
+  'LEFT JOIN',
+  'RIGHT JOIN',
+  'FULL JOIN',
+  'CROSS JOIN',
+  'ON',
+  'USING',
+  'GROUP BY',
+  'ORDER BY',
+  'HAVING',
+  'LIMIT',
+  'OFFSET',
+  'ASC',
+  'DESC',
+  'UNION',
+  'UNION ALL',
+  'INSERT INTO',
+  'VALUES',
+  'UPDATE',
+  'SET',
+  'DELETE FROM',
+  'REPLACE INTO',
+  'INSERT IGNORE',
+  'CREATE TABLE',
+  'CREATE INDEX',
+  'CREATE VIEW',
+  'ALTER TABLE',
+  'DROP TABLE',
+  'DROP INDEX',
+  'DROP VIEW',
+  'TRUNCATE TABLE',
+  'PRIMARY KEY',
+  'FOREIGN KEY',
+  'REFERENCES',
+  'UNIQUE',
+  'DEFAULT',
+  'AUTO_INCREMENT',
+  'CONSTRAINT',
+  'IF EXISTS',
+  'IF NOT EXISTS',
+  'CASE',
+  'WHEN',
+  'THEN',
+  'ELSE',
+  'END',
+  'AS',
+  'WITH',
+  'OVER',
+  'PARTITION BY',
+  'WINDOW',
+  'SHOW TABLES',
+  'SHOW DATABASES',
+  'SHOW CREATE TABLE',
+  'DESCRIBE',
+  'EXPLAIN',
+  'USE',
+  'ANALYZE',
+  'BEGIN',
+  'START TRANSACTION',
+  'COMMIT',
+  'ROLLBACK',
+  'SAVEPOINT',
+  'LOCK TABLES',
+  'UNLOCK TABLES',
+  'NULL',
+  'TRUE',
+  'FALSE',
+  'TABLE',
+  'DATABASE',
+  'SCHEMA',
+  'INDEX',
+  'COLUMN'
 ]
 
 const FUNCTIONS: string[] = [
-  'COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'GROUP_CONCAT', 'STRING_AGG', 'ARRAY_AGG',
-  'CONCAT', 'CONCAT_WS', 'SUBSTRING', 'SUBSTR', 'LEFT', 'RIGHT', 'LENGTH', 'CHAR_LENGTH', 'LOWER', 'UPPER', 'TRIM', 'LTRIM', 'RTRIM',
-  'REPLACE', 'INSTR', 'LOCATE', 'POSITION', 'LPAD', 'RPAD', 'REVERSE', 'FORMAT', 'SPLIT_PART', 'REGEXP_REPLACE',
-  'COALESCE', 'IFNULL', 'NULLIF', 'IF', 'GREATEST', 'LEAST', 'CAST', 'CONVERT',
-  'NOW', 'CURDATE', 'CURTIME', 'CURRENT_DATE', 'CURRENT_TIME', 'CURRENT_TIMESTAMP', 'DATE', 'TIME', 'YEAR', 'MONTH', 'DAY', 'HOUR', 'MINUTE', 'SECOND',
-  'DATE_FORMAT', 'STR_TO_DATE', 'DATEDIFF', 'TIMESTAMPDIFF', 'DATE_ADD', 'DATE_SUB', 'DATE_TRUNC', 'EXTRACT', 'UNIX_TIMESTAMP', 'FROM_UNIXTIME',
-  'ROUND', 'CEIL', 'CEILING', 'FLOOR', 'ABS', 'MOD', 'POW', 'POWER', 'SQRT', 'RAND', 'SIGN', 'TRUNCATE',
-  'JSON_EXTRACT', 'JSON_OBJECT', 'JSON_ARRAY', 'JSON_CONTAINS', 'JSON_LENGTH', 'JSON_SET', 'JSON_UNQUOTE',
-  'ROW_NUMBER', 'RANK', 'DENSE_RANK', 'LAG', 'LEAD', 'NTILE', 'FIRST_VALUE', 'LAST_VALUE', 'NTH_VALUE',
-  'MD5', 'SHA1', 'SHA2', 'UUID', 'INET_ATON', 'INET_NTOA'
+  'COUNT',
+  'SUM',
+  'AVG',
+  'MIN',
+  'MAX',
+  'GROUP_CONCAT',
+  'STRING_AGG',
+  'ARRAY_AGG',
+  'CONCAT',
+  'CONCAT_WS',
+  'SUBSTRING',
+  'SUBSTR',
+  'LEFT',
+  'RIGHT',
+  'LENGTH',
+  'CHAR_LENGTH',
+  'LOWER',
+  'UPPER',
+  'TRIM',
+  'LTRIM',
+  'RTRIM',
+  'REPLACE',
+  'INSTR',
+  'LOCATE',
+  'POSITION',
+  'LPAD',
+  'RPAD',
+  'REVERSE',
+  'FORMAT',
+  'SPLIT_PART',
+  'REGEXP_REPLACE',
+  'COALESCE',
+  'IFNULL',
+  'NULLIF',
+  'IF',
+  'GREATEST',
+  'LEAST',
+  'CAST',
+  'CONVERT',
+  'NOW',
+  'CURDATE',
+  'CURTIME',
+  'CURRENT_DATE',
+  'CURRENT_TIME',
+  'CURRENT_TIMESTAMP',
+  'DATE',
+  'TIME',
+  'YEAR',
+  'MONTH',
+  'DAY',
+  'HOUR',
+  'MINUTE',
+  'SECOND',
+  'DATE_FORMAT',
+  'STR_TO_DATE',
+  'DATEDIFF',
+  'TIMESTAMPDIFF',
+  'DATE_ADD',
+  'DATE_SUB',
+  'DATE_TRUNC',
+  'EXTRACT',
+  'UNIX_TIMESTAMP',
+  'FROM_UNIXTIME',
+  'ROUND',
+  'CEIL',
+  'CEILING',
+  'FLOOR',
+  'ABS',
+  'MOD',
+  'POW',
+  'POWER',
+  'SQRT',
+  'RAND',
+  'SIGN',
+  'TRUNCATE',
+  'JSON_EXTRACT',
+  'JSON_OBJECT',
+  'JSON_ARRAY',
+  'JSON_CONTAINS',
+  'JSON_LENGTH',
+  'JSON_SET',
+  'JSON_UNQUOTE',
+  'ROW_NUMBER',
+  'RANK',
+  'DENSE_RANK',
+  'LAG',
+  'LEAD',
+  'NTILE',
+  'FIRST_VALUE',
+  'LAST_VALUE',
+  'NTH_VALUE',
+  'MD5',
+  'SHA1',
+  'SHA2',
+  'UUID',
+  'INET_ATON',
+  'INET_NTOA'
 ]
 
 type CtxGetter = () => SqlCompletionContext
@@ -48,7 +212,7 @@ function registerProvider(): void {
   registered = true
   monaco.languages.registerCompletionItemProvider('sql', {
     triggerCharacters: ['.'],
-    provideCompletionItems(model, position) {
+    async provideCompletionItems(model, position) {
       const getter = getters.get(model.uri.toString())
       if (!getter) return { suggestions: [] }
       const ctx = getter()
@@ -81,51 +245,68 @@ function registerProvider(): void {
         seen.add(key)
         suggestions.push({ ...item, range } as languages.CompletionItem)
       }
-      const lowerMap = (map: Record<string, string[]>): Map<string, string[]> => {
-        const m = new Map<string, string[]>()
-        for (const [t, cols] of Object.entries(map)) m.set(t.toLowerCase(), cols)
-        return m
-      }
-      const colsMap = lowerMap(ctx.columns)
-      const tablesLower = new Map(ctx.tables.map((t) => [t.toLowerCase(), t]))
-      const viewsLower = new Map(ctx.views.map((v) => [v.toLowerCase(), v]))
-      const dbsLower = new Map(ctx.databases.map((d) => [d.toLowerCase(), d]))
-
-      // 解析 FROM/JOIN 中的别名：FROM orders o / JOIN order_item AS oi
-      const fullText = model.getValue()
-      const aliasToTable = new Map<string, string>()
-      const re = /\b(?:from|join|update|into)\s+([`"]?)([\w$]+)\1(?:\s+(?:as\s+)?([a-zA-Z_][\w$]*))?/gi
-      for (const m of fullText.matchAll(re)) {
-        const table = m[2]
-        if (m[3] && !/^(where|on|join|inner|left|right|full|cross|group|order|having|limit|union|set|values|using)$/i.test(m[3])) {
-          aliasToTable.set(m[3].toLowerCase(), table)
-        }
-        aliasToTable.set(table.toLowerCase(), table)
-      }
-
-      const pushColumns = (table: string): void => {
-        const cols = colsMap.get(table.toLowerCase())
-        if (!cols) return
-        for (const c of cols) {
+      const { refs } = sqlScope(model.getValue(), model.getOffsetAt(position), ctx.dialect)
+      const relevant = qualifier ? refs.filter((t) => [t.alias.toLowerCase(), t.table.toLowerCase()].includes(qualifier.toLowerCase())) : refs
+      if (qualifier && !relevant.length && ctx.tables.includes(qualifier)) relevant.push({ table: qualifier, alias: qualifier, from: 0, end: 0 })
+      const meta = await Promise.all(relevant.slice(0, 12).map(async (ref) => ({ ref, st: await structure(ctx, ref).catch(() => undefined) })))
+      const quote = (v: string) => (/^[a-z_]\w*$/i.test(v) && !(ctx.dialect === 'postgres' && /[A-Z]/.test(v)) ? v : ident(v, ctx.dialect))
+      for (const { ref, st } of meta)
+        for (const col of st?.columns ?? []) {
+          const name = col.name
+          const duplicate = meta.filter((m) => m.st?.columns.some((c) => c.name === name)).length > 1
+          const insertText = (duplicate ? quote(ref.alias) + '.' : '') + quote(name)
           add({
-            label: c,
+            label: duplicate ? insertText : name,
+            insertText,
+            filterText: name + ' ' + (col.comment || ''),
             kind: monaco.languages.CompletionItemKind.Field,
-            detail: uiText('Feedback.Column', table),
-            sortText: '0_' + c.toLowerCase(),
-            insertText: c
+            detail: [col.primaryKey ? 'PK' : '', col.dataType, ref.alias, col.comment].filter(Boolean).join(' · '),
+            sortText: '0_' + name
           })
+        }
+      if (qualifier) {
+        if (!relevant.length && (ctx.databases.includes(qualifier) || ['postgres', 'sqlserver'].includes(ctx.dialect))) {
+          const bySchema = ['postgres', 'sqlserver'].includes(ctx.dialect)
+          const objects = await api.db
+            .listObjects(ctx.connectionId, bySchema ? ctx.database : qualifier, bySchema ? qualifier : undefined)
+            .catch(() => undefined)
+          for (const name of [...(objects?.tables ?? []), ...(objects?.views ?? [])])
+            add({ label: name, insertText: quote(name), kind: monaco.languages.CompletionItemKind.Struct })
+        }
+        return { suggestions }
+      }
+      const joining = /\bjoin\s+$/i.test(beforeWord)
+      if (joining) {
+        const semantic = await api.db.semanticGet(ctx.connectionId, ctx.database).catch(() => undefined)
+        for (const { ref, st } of meta) {
+          const links = [
+            ...(st?.foreignKeys ?? []),
+            ...(semantic?.relations ?? [])
+              .filter((r) => r.enabled !== false && r.leftTable === ref.table)
+              .map((r) => ({ columns: r.leftColumns, refTable: r.rightTable, refColumns: r.rightColumns }))
+          ]
+          for (const link of links) {
+            const t = link.refTable
+            if (!link.columns.length || link.columns.length !== link.refColumns.length) continue
+            const on = link.columns
+              .map((col, i) => quote(ref.alias) + '.' + quote(col) + ' = ' + quote(t) + '.' + quote(link.refColumns[i]))
+              .join(' AND ')
+            if (!on) continue
+            const sql = quote(t) + ' ON ' + on
+            add({ label: sql, insertText: sql, sortText: '00' + sql, kind: monaco.languages.CompletionItemKind.Snippet })
+          }
         }
       }
       const pushTables = (sortBase = '1'): void => {
         for (const t of ctx.tables) {
-          const cols = ctx.columns[t] || []
+          const cols = meta.find((m) => m.ref.table === t)?.st?.columns.map((c) => c.name) || []
           add({
             label: t,
             kind: monaco.languages.CompletionItemKind.Struct,
             detail: uiText('Feedback.Table'),
             documentation: cols.length ? uiText('Feedback.Columns', cols.join(', ')) : undefined,
             sortText: `${sortBase}_${t.toLowerCase()}`,
-            insertText: t
+            insertText: quote(t)
           })
         }
         for (const v of ctx.views) {
@@ -139,27 +320,10 @@ function registerProvider(): void {
         }
       }
 
-      if (qualifier) {
-        const q = qualifier.toLowerCase()
-        // 1) 别名 → 对应表的列
-        const aliased = aliasToTable.get(q)
-        if (aliased && colsMap.has(aliased.toLowerCase())) {
-          pushColumns(aliased)
-          return { suggestions }
-        }
-        // 2) 表名 / 视图名 → 列
-        if (colsMap.has(q)) {
-          pushColumns(tablesLower.get(q) ?? viewsLower.get(q) ?? qualifier)
-          return { suggestions }
-        }
-        // 3) 库名 → 该库的表 / 视图
-        if (dbsLower.has(q)) {
-          pushTables('1')
-          return { suggestions }
-        }
-        // 4) 未识别的限定符：用户可能是 alias 写法特殊，回退到普通补全
+      if (/\b(from|join|update|into)\s+$/i.test(beforeWord)) {
+        pushTables('01')
+        return { suggestions }
       }
-
       for (const k of KEYWORDS) {
         add({
           label: k,
@@ -169,7 +333,16 @@ function registerProvider(): void {
           insertText: k
         })
       }
-      for (const fn of FUNCTIONS) {
+      for (const fn of [
+        ...FUNCTIONS,
+        ...{
+          postgres: ['JSONB_AGG', 'TO_CHAR'],
+          mysql: ['JSON_EXTRACT', 'IF'],
+          sqlite: ['STRFTIME', 'TOTAL'],
+          sqlserver: ['GETDATE', 'ISNULL'],
+          oracle: ['NVL', 'TO_DATE']
+        }[ctx.dialect]
+      ]) {
         add({
           label: fn,
           kind: monaco.languages.CompletionItemKind.Function,
@@ -190,28 +363,6 @@ function registerProvider(): void {
       }
       pushTables('1')
 
-      // 列名去重：同名列合并展示所属表
-      const colTables = new Map<string, { name: string; tables: string[] }>()
-      for (const [t, cols] of Object.entries(ctx.columns)) {
-        for (const c of cols) {
-          const k = c.toLowerCase()
-          const cur = colTables.get(k)
-          if (cur) {
-            if (!cur.tables.includes(t)) cur.tables.push(t)
-          } else colTables.set(k, { name: c, tables: [t] })
-        }
-      }
-      for (const { name, tables } of colTables.values()) {
-        const shown = tables.slice(0, 4).join(', ') + (tables.length > 4 ? uiText('Feedback.TotalTables', tables.length) : '')
-        add({
-          label: name,
-          kind: monaco.languages.CompletionItemKind.Field,
-          detail: uiText('Feedback.Column', shown),
-          documentation: uiText('Feedback.Tables', tables.join(', ')),
-          sortText: '0_' + name.toLowerCase(),
-          insertText: name
-        })
-      }
       return { suggestions }
     }
   })

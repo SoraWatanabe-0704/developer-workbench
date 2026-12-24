@@ -45,7 +45,7 @@ A fresh demo database contains 40 orders across four statuses. Expect one summar
 | Message queues | Inspect Kafka clusters and partitions, filter messages, follow new records, publish individual messages, and investigate group membership and consumer lag. |
 | Redis | Browse with `SCAN` and filter by pattern or type. Edit strings, hashes, lists, sets, sorted sets, and streams. Manage TTLs, run commands and Lua scripts, inspect INFO and Slowlog, sample large keys, view cluster nodes, and use Pub/Sub. |
 | Elasticsearch | Manage indexes, documents, mappings, templates, aliases, snapshots, and reindexing. The JSON DSL editor offers field completion, templates, history, favorites, aggregation charts, and raw responses. |
-| Local and SSH terminals | Use tabs, split panes, output search, command history, and snippets. SSH supports passwords, private keys, host fingerprint verification, and local port forwarding. |
+| Local and SSH terminals | Use tabs, split panes, output search, command history, and snippets. SSH supports passwords, private keys, host fingerprint verification, jump chains, local and remote forwarding, and SOCKS5. |
 | SFTP | Browse local and remote files side by side. Queue transfers, monitor progress, cancel or retry transfers, search, rename, and confirm recursive deletion. Remote edits check modification times for conflicts. |
 | API client | Test HTTP, WebSocket, and SSE endpoints. Use inherited authentication, variables, cookies, proxies, pre-request scripts, assertions, and collection runs. Import and export Postman collections or import cURL and OpenAPI 3 requests. |
 | AI assistant | Choose what to share, then generate or explain SQL, Java DTOs, Redis commands, Lua scripts, Elasticsearch queries, and API tests. Save conversations, reuse prompts, define custom skills, track usage, and connect MCP tools. |
@@ -58,13 +58,42 @@ A fresh demo database contains 40 orders across four statuses. Expect one summar
 - Redis supports standalone, Sentinel, and cluster connections. The project has tested Redis 6.0 and Elasticsearch 7.17, with support for Elasticsearch 7.14+. Local Kafka integration tests used 3.9.1.
 - The SQL editor supports query cancellation for MySQL, PostgreSQL, SQL Server, and Oracle. Synchronous SQLite queries cannot be interrupted once they start.
 
-### Local SSH port forwarding
+### SQL editing and database tools
 
-Open **Servers → Port forwarding**, or right-click an SSH connection and select **New forwarding rule**. Enter a rule name, a local port, and a host and port reachable from the SSH server. Check local port availability and test TCP connectivity to the target independently. On first use, test the SSH connection and verify its host fingerprint in connection settings.
+Try `SELECT o.id, o.user_id, o.status FROM orders o;` in the demo database. Hover over a table, alias or column for metadata. Ctrl-click `o.user_id` (⌘-click on macOS) to open the table definition with the column highlighted. Right-click for data, explorer navigation, DDL, Java DTO, formatting and AI actions. Metadata loads on demand. Use the object tree for ambiguous names. PostgreSQL and SQL Server support a schema selector in the sidebar. Qualify names when working across schemas.
 
-For example, set the local port to `15432`, the target to `127.0.0.1:5432`, and select **Save and start**. Local clients can now connect to `127.0.0.1:15432` to reach PostgreSQL on the SSH server. Use `0` to allocate a local port automatically, then copy the assigned address from the list.
+**Execution and results**
 
-Rules listen on loopback only and are stored in local SQLite. Start them manually after an app restart or SSH disconnect. Stopping or restarting closes active forwarded connections. Stop a rule before editing or deleting it. Deleting an SSH connection also deletes its rules.
+- Run the selection or current statement. Named parameters such as `:userId` bind text, numbers or NULL. In **SQL tools → Editor & drafts**, adjust keyword case and indentation, restore the previous run-all behavior, or reopen up to 25 local drafts (500,000 characters each, subject to local storage limits). SQL text, scripts and parameters explicitly marked for reuse are stored locally in plain text. Keep secrets out of them.
+- Click an error to jump to its location or the relevant statement. EXPLAIN uses the selected database. Run two plans in succession and choose **Compare last** in the results view. Cost estimates do not measure actual elapsed time.
+- Filter and sort results, switch to record, JSON, text or chart views, or compare results using a unique column. Shift-click a range and right-click to copy IN conditions, INSERT, JSON, CSV, TSV or Markdown. Follow a foreign key or pass a value to another tool. After confirmation, Redis scans keys, API saves an unsent GET request, and Kafka or Elasticsearch opens a prefilled query.
+- For simple single-table results with a complete primary key, double-click a non-key field to stage edits. Review SQL and bindings or undo changes before submitting. A separate transaction checks the key and original edited values. Conflicts roll back the batch. Rerun the query to see server-side conversions. Staged edits do not survive app restarts.
+- **Begin** reserves a session for queries and data changes in this tab. Commit or roll back from the toolbar. Closing the tab rolls back pending work. Grid editing is disabled during manual transactions. Production connections start read-only. **SQL tools → Write protection** allows a five-minute write grant. Simple UPDATE and DELETE statements can show a matching-row estimate before confirmation. The editor's per-statement DML row limit relies on transactional tables and cannot undo external side effects. Enforce access control with database privileges.
+
+**SQL tools**
+
+- Build queries from columns, foreign keys, predicates, sort order and row limits. Generate Java, MyBatis, Spring, TypeScript, Go, Python, Kotlin and SQL templates, mock INSERT statements and Markdown, HTML, Word or Excel dictionaries. Review generated types and constraints before use.
+- Compare same-name tables across connections by a unique column, up to 5,000 rows per side. With a compatible single-column target primary key and supported values, review an INSERT / UPDATE draft on the target connection. Deletions are excluded. Save, diff and export local migration snapshots.
+- Inspect local slow queries and engine-specific sessions, waits, deadlock statistics, performance counters and slow queries. Server privileges or extensions may be required. SQLite shows page statistics and the busy timeout. Supported engines prepare session termination commands for review.
+- Scheduled queries run restricted single SELECT statements while the app is open and pause on failure. Refresh the list to download the latest in-memory report (up to 100 rows and 500,000 characters for the last 10 jobs). Job SQL is stored locally. Use a read-only account.
+- Edit business terms, column descriptions and logical foreign keys in the knowledge base. Preview the Text2SQL context locally. Logical relationships also inform JOIN suggestions and related-row navigation.
+
+### SSH port forwarding
+
+Open **Servers → Port forwarding**, or right-click an SSH connection and choose **New forwarding rule**. Choose a mode based on where the client runs. Set the listening port to `0` for automatic allocation and copy the assigned address after startup.
+
+| Mode | Listener | Use |
+| --- | --- | --- |
+| Local forwarding `-L` | Local loopback | Map port `15432` to `127.0.0.1:5432` as seen by the SSH server. Local PostgreSQL clients connect to `127.0.0.1:15432`. |
+| Remote forwarding `-R` | Requests loopback on the SSH server | A program on the server can reach a service on your computer’s loopback interface. Only connections originating from server loopback are accepted. Server policy controls the actual binding. |
+| Dynamic proxy `-D` | Local loopback | SOCKS5 clients can use TCP CONNECT with remote DNS resolution. UDP, BIND and proxy authentication are unsupported. Other local users can use the port. |
+
+- **Connection path.** Add up to five saved SSH profiles in order as jump hosts. Test the route and verify each new host fingerprint. A changed fingerprint blocks connection. A remote forwarding test checks SSH and the local target. The server validates bind permissions at startup. A dynamic proxy test checks SSH only.
+- **Controls and metrics.** Select multiple rules to start or stop them together. Click a rule name for the network topology, traffic totals, and current transfer rates. Stop or restart closes active streams. Stop before editing or deleting. Removing an SSH profile also removes rules that use it as a server or jump host.
+- **Automation and alerts.** Enable start with app and automatic reconnection independently per rule. Both default to off. Retry delays are 1, 2, 4, 8, 16, and 30 seconds. A manual stop cancels retries. Alerts appear in the app and, where permitted, as background desktop notifications. You can turn alerts off per rule.
+- **Quick connect.** A running local forward can prefill database, Redis or Elasticsearch settings, or create an unsent GET request in the API client. Use a fixed port for long-lived links because automatically assigned ports can change.
+- **Moving rules.** Rules are stored in local SQLite. JSON exports contain addresses, ports and SSH profile references. Credentials and runtime state are excluded. Imports match profiles by ID or unique name and append up to 500 stopped rules with startup disabled.
+- **AI diagnosis.** When requested, the selected model receives the mode, state, error category, hop count, automatic port flag, connection and retry information, and indicators of bidirectional traffic. Hostnames, addresses, credentials, raw errors and payloads are excluded. Suggestions are never executed automatically.
 
 ### API requests and variables
 
@@ -135,7 +164,10 @@ In the default shortcuts below, `Mod` means `⌘` on macOS or `Ctrl` on Windows 
 | `Mod+P` / `Mod+Shift+P` | Open search / the command palette. Type `>` in search to enter command mode. |
 | `Mod+Shift+N` | Open a new window |
 | `Mod+T` / `Mod+W` | Open a SQL tab (a Kafka tab in the Kafka workspace) / close the active unpinned tab |
-| `Mod+Enter` | Run SQL |
+| `Mod+Enter` / `Mod+Shift+Enter` | Run selection or current statement / run all |
+| `Mod+click` or `F12` / `Alt+F12` | Go to definition / peek at schema |
+| `Alt+←` | Return from a definition to the SQL editor |
+| `Mod+Alt+L` | Format selection or entire script |
 | `Mod+S` / `Mod+Shift+S` | Save a SQL file / save as |
 | `Mod+,` / `Mod+Shift+A` | Open settings / toggle the AI panel |
 | `Mod+=`, `Mod+-`, or `Mod` with the mouse wheel | Adjust the font size in the focused editor, terminal, or results grid |

@@ -190,11 +190,14 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     const offSettings = api.events.onSettingsChanged((s) => useApp.getState().applyExternalSettings(s))
     const offConns = api.events.onConnectionsChanged(() => void useApp.getState().refreshConnections())
+    const offForward = api.ssh.onForwardNotice(p => useApp.getState().toast('warning',
+      uiText(p.retrying ? 'Forward.retryNotice' : 'Forward.notice', p.name)))
     const offEnvs = api.events.onEnvironmentsChanged(() => void useApp.getState().refreshEnvironments())
     return () => {
       offSettings()
       offConns()
       offEnvs()
+      offForward()
     }
   }, [])
 

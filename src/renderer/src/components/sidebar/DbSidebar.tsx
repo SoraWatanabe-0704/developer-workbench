@@ -1,3 +1,4 @@
+import { tr } from '../../lib/dbText'
 import { uiText } from '../../lib/i18n'
 import { loadObjects } from '../../lib/tableIndex'
 import { useEffect, useState } from 'react'
@@ -99,7 +100,7 @@ export function EnvDot({ envId }: { envId: string }): React.JSX.Element | null {
 }
 
 function TreeItem({ label, icon, depth, onClick, onDoubleClick, title, badge, action, active }: {
-  label: string
+  label: React.ReactNode
   icon?: React.ReactNode
   depth: number
   onClick?: () => void
@@ -129,16 +130,26 @@ function TreeItem({ label, icon, depth, onClick, onDoubleClick, title, badge, ac
 
 function SqlTableNode({ connId, database, schema, table, kind }: { connId: string; database?: string; schema?: string; table: string; kind: 'table' | 'view' }): React.JSX.Element {
   const openTab = useApp((s) => s.openTab)
+  const target = useApp((s) => s.tabs.find((t) => t.id === s.activeTabId)?.params)
+  const selected =
+    target?.dbLookup === table &&
+    target.connectionId === connId &&
+    (!database || target.lookupDb === database) &&
+    (!target.lookupSchema || target.lookupSchema === schema)
+  useEffect(() => {
+    if (selected) document.querySelector('[data-located-table]')?.scrollIntoView({ block: 'nearest' })
+  }, [selected, target?.lookupNonce])
   const explainView = async (): Promise<void> => {
     const res = await askAiAboutDbObject({ connectionId: connId, database, schema }, 'view', table)
     if (!res.ok && res.message) useApp.getState().toast('error', res.message)
   }
   return (
     <TreeItem
-      label={table}
+      active={selected}
+      label={selected?<span data-located-table>{table}</span>:table}
       depth={3}
       icon={kind === 'view' ? <Search size={12} className="shrink-0 text-purple-500" /> : <Table2 size={12} className="shrink-0 text-teal-600 dark:text-teal-400" />}
-      onClick={() => openTab({ type: 'table-data', title: `${table}`, params: { connectionId: connId, database, schema, table }, dedupeKey: `table-data:${connId}:${database ?? ''}:${table}` })}
+      onClick={() => openTab({ type: 'table-data', title: `${table}`, params: { connectionId: connId, database, schema, table }, dedupeKey: `table-data:${connId}:${database ?? ''}:${schema??''}:${table}` })}
       title={uiText('DbSidebar.ClickToViewData', table)}
       action={
         <span className="flex items-center">
@@ -159,7 +170,7 @@ function SqlTableNode({ connId, database, schema, table, kind }: { connId: strin
             title={uiText('DbSidebar.ViewSchema')}
             onClick={(e) => {
               e.stopPropagation()
-              openTab({ type: 'table-structure', title: uiText('DbSidebar.Schema', table), params: { connectionId: connId, database, schema, table }, dedupeKey: `table-structure:${connId}:${database ?? ''}:${table}` })
+              openTab({ type: 'table-structure', title: uiText('DbSidebar.Schema', table), params: { connectionId: connId, database, schema, table }, dedupeKey: `table-structure:${connId}:${database ?? ''}:${schema??''}:${table}` })
             }}
           >
             <Braces size={12} />
@@ -179,6 +190,11 @@ function DbObjectsList({ connId, database, schema }: { connId: string; database?
   const [explainingKey, setExplainingKey] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
+  useEffect(()=>{
+    const reload=()=>setReloadKey(k=>k+1)
+    window.addEventListener('sql-schema-change',reload)
+    return ()=>window.removeEventListener('sql-schema-change',reload)
+  },[])
 
   const explainObj = async (type: DbObjectType, name: string): Promise<void> => {
     const key = `${type}:${name}`
@@ -190,14 +206,14 @@ function DbObjectsList({ connId, database, schema }: { connId: string; database?
   useEffect(() => {
     let alive = true
     setLoading(true)
-    loadObjects(connId, database)
+    loadObjects(connId, database,schema,true)
       .then((o) => alive && setObjs(o))
       .catch((e) => alive && setError(errMsg(e)))
       .finally(() => alive && setLoading(false))
     return () => {
       alive = false
     }
-  }, [connId, database, reloadKey])
+  }, [connId, database, schema,reloadKey])
   if (loading && !objs) return <div className="flex items-center gap-1.5 py-1 pl-12 text-[12px] text-muted-foreground"><Spinner size={11} />  {uiText('DbSidebar.LoadingObjects')}</div>
   if (error) return <div className="py-1 pl-12 pr-2 text-[11.5px] text-destructive break-all">{error}</div>
   if (!objs) return <></>
@@ -234,7 +250,10 @@ function DbObjectsList({ connId, database, schema }: { connId: string; database?
               ] as [DbObjectType, string, string[], string][]).map(([type, label, list, prefix]) =>
                 list.map((name) => (
                   <div key={prefix + name} className="group flex items-center gap-1">
-                    <span className="min-w-0 flex-1 truncate" title={name}>{label} · {name}</span>
+                    <button className="min-w-0 flex-1 truncate text-left hover:text-primary" title={tr('打开定义','Open definition')} onClick={()=>void api.db.objectDefinition(connId,type,name,database,schema).then(sql=>{
+                      if(!sql)throw Error(tr('无法读取定义','Definition unavailable'))
+                      useApp.getState().openTab({type:'sql',title:name,params:{connectionId:connId,database,sql}})
+                    }).catch(e=>toast('error',errMsg(e)))}>{label} · {name}</button>
                     <button
                       className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-primary disabled:opacity-50"
                       title={uiText('DbSidebar.SendDefinitionToAiForExplanation', type === 'procedure' ? uiText('DbSidebar.Procedures') : type === 'function' ? uiText('DbSidebar.Functions') : uiText('DbSidebar.Triggers'))}
@@ -260,6 +279,17 @@ function DbDatabaseNode({ conn, database }: { conn: Connection; database: string
   const activeTabId = useApp((s) => s.activeTabId)
   const tabs = useApp((s) => s.tabs)
   const activeTab = tabs.find((t) => t.id === activeTabId)
+  const [schema,setSchema]=useState(conn.kind==='postgres'?'public':conn.kind==='sqlserver'?'dbo':undefined)
+  const [schemas,setSchemas]=useState<string[]>([])
+  useEffect(()=>{
+    if(schema&&expanded)void api.db.schemas(conn.id,database).then(setSchemas).catch(()=>{})
+  },[conn.id,database,expanded])
+  useEffect(()=>{
+    if(activeTab?.params.dbLookup&&activeTab.params.connectionId===conn.id&&activeTab.params.lookupDb===database){
+      setExpanded(true)
+      setSchema(activeTab.params.lookupSchema||(conn.kind==='postgres'?'public':conn.kind==='sqlserver'?'dbo':undefined))
+    }
+  },[activeTab?.params.lookupNonce])
   const active = activeTab?.type === 'sql' && activeTab.params.connectionId === conn.id && activeTab.params.database === database
   const openSql = (): void => {
     // 选中数据库即打开（或聚焦）针对该库的 SQL 编辑窗，默认数据库已带入
@@ -286,7 +316,8 @@ function DbDatabaseNode({ conn, database }: { conn: Connection; database: string
         onClick={openSql}
         title={uiText('DbSidebar.OpenSqlEditorFor', database)}
       />
-      {expanded && <DbObjectsList connId={conn.id} database={database} schema={conn.kind === 'sqlserver' ? 'dbo' : undefined} />}
+      {expanded&&schema&&<select className="field-sm ml-10 max-w-[70%]" value={schema} onChange={e=>setSchema(e.target.value)}>{[...new Set([schema,...schemas])].map(v=><option key={v}>{v}</option>)}</select>}
+      {expanded && <DbObjectsList key={schema} connId={conn.id} database={database} schema={schema} />}
     </div>
   )
 }
@@ -331,6 +362,19 @@ function DbConnItem({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
     }
   }
 
+  useEffect(() => {
+    const locate = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail
+      const app = useApp.getState()
+      if (detail.connectionId !== conn.id || !app.activeTabId) return
+      setExpanded(true)
+      const database = detail.database || conn.config.database || dbs?.[0]
+      app.updateTabParams(app.activeTabId, { dbLookup: detail.table, lookupSchema: detail.schema, lookupNonce: Date.now(), lookupDb: database })
+      if (!dbs) void load()
+    }
+    window.addEventListener('sql-locate', locate)
+    return () => window.removeEventListener('sql-locate', locate)
+  }, [conn, dbs])
   const toggle = (e: React.MouseEvent): void => {
     e.stopPropagation()
     if (expanded) {

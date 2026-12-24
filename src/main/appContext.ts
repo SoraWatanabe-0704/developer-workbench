@@ -1,5 +1,5 @@
 import { join } from 'path'
-import type { BrowserWindow } from 'electron'
+import { Notification, type BrowserWindow } from 'electron'
 import { LocalDatabase } from './infrastructure/database'
 import { SecureStorage } from './infrastructure/secureStorage'
 import { FileLogger } from './infrastructure/fileLogger'
@@ -140,6 +140,16 @@ export function createAppContext(userDataDir: string): AppContext {
   localShell.on('exit', (p) => send('terminal:exit', p))
   sftp.on('progress', (p) => send('sftp:progress', p))
   portForward.on('status', (p) => send('ssh:forward', p))
+  portForward.on('notice', (notice: { name: string; retrying: boolean }) => {
+    send('ssh:forwardNotice', notice)
+    if (!aliveWins().some(win => win.isFocused()) && Notification.isSupported()) {
+      const en = settings.get().locale === 'en-US'
+      try {
+        new Notification({ title: en ? 'SSH forwarding issue' : 'SSH 端口转发异常',
+          body: notice.name + (notice.retrying ? (en ? ' · Retrying' : ' · 正在重连') : '') }).show()
+      } catch { /* In-app notifications still work without OS notification permissions. */ }
+    }
+  })
   redis.onPubSub((ev) => send('redis:pubsub', ev))
 
   const terminalRouter = {

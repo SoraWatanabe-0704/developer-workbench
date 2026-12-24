@@ -224,6 +224,9 @@ export interface QueryResult {
 }
 
 export interface SqlExecuteRequest {
+  transactionId?: string
+  bindings?: Record<string, string | number | null>
+  expectOne?: boolean
   queryId?: string
   connectionId: string
   sql: string
@@ -909,6 +912,7 @@ export interface SemanticModel {
 }
 
 export type AiSkillName =
+  | 'forward-diagnose'
   | 'java-dto'
   | 'text2sql'
   | 'sql-explain'
@@ -1027,7 +1031,12 @@ export const DEFAULT_SHELL_DANGER_RULES: ShellDangerRule[] = [
   { id: 'rm-rf', name: '递归强制删除', pattern: 'rm\\s+-[a-zA-Z]*r[a-zA-Z]*f|rm\\s+-[a-zA-Z]*f[a-zA-Z]*r', enabled: true }
 ]
 
+export interface DbPolicy { readOnly: boolean; maxRows: number; timeoutMs: number }
+export interface SqlJob { id:string; connectionId:string; database?:string; sql:string; minutes:number; next:number; enabled:boolean; last?:string; sample?:string }
 export interface AppSettings {
+  sqlLegacyRun?: boolean
+  sqlIndent?: number
+  sqlLowercase?: boolean
   theme: 'light' | 'dark' | 'system'
   locale: 'zh-CN' | 'en-US'
   editorFontFamily: string
@@ -1153,6 +1162,11 @@ export type WorkspaceTabType =
   | 'logs'
 
 export interface WorkspaceTabParams {
+  focusColumn?: string
+  dbLookup?: string
+  lookupDb?:string
+  lookupSchema?:string
+  lookupNonce?:number
   connectionId?: string
   database?: string
   schema?: string
@@ -1451,7 +1465,13 @@ export interface RestoreFileResult {
 
 // ------------------------------ Port Forwarding -----------------------------
 
+export type ForwardMode = 'local' | 'remote' | 'dynamic'
 export interface PortForwardRule {
+  mode: ForwardMode
+  jumpIds: string[]
+  autoStart: boolean
+  reconnect: boolean
+  notify: boolean
   id: string
   name: string
   connectionId: string
@@ -1462,7 +1482,13 @@ export interface PortForwardRule {
 }
 
 export interface PortForwardStatus extends PortForwardRule {
-  status: 'starting' | 'running' | 'stopped' | 'error'
+  status: 'starting' | 'running' | 'stopped' | 'error' | 'retrying'
+  uploaded: number
+  downloaded: number
+  uploadRate: number
+  downloadRate: number
+  retries: number
+  retryAt?: number
   boundPort?: number
   startedAt?: number
   error?: string

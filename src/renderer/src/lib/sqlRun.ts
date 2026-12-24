@@ -41,6 +41,10 @@ export async function executeSqlWithConfirm(
     if (res.status === 'blocked') return { ok: false, executed: 0, errors: [res.error || uiText('Feedback.Blocked')] }
     if (res.status === 'error') return { ok: false, executed: 0, errors: [res.error || uiText('Feedback.ExecutionFailed')] }
     const errors = (res.results ?? []).filter((r) => r.error).map((r) => r.error!.message)
+    if(res.results?.some(r=>!r.error&&['ALTER','CREATE','DROP','TRUNCATE'].includes(r.kind))) {
+      const {invalidateStructures}=await import('./sqlInsight')
+      invalidateStructures()
+    }
     return { ok: errors.length === 0, executed: (res.results ?? []).length, errors }
   } catch (e) {
     return { ok: false, executed: 0, errors: [errMsg(e)] }

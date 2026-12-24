@@ -123,9 +123,9 @@ function Groups({ id, refresh }: { id: string; refresh: number }) {
   </div>
 }
 
-function Workspace({ conn }: { conn: Connection }) {
-  const [page, setPage] = useState<Page>('overview')
-  const [selected, setSelected] = useState('')
+function Workspace({ conn,tab }: { conn: Connection;tab:WorkspaceTab }) {
+  const [page, setPage] = useState<Page>(tab.params.dbLookup?'browse':'overview')
+  const [selected, setSelected] = useState(tab.params.index||'')
   const [version, refresh] = useState(0)
   const env = useApp(s => s.environments.find(item => item.id === conn.environmentId))
   const cluster = useRequest(() => api.kafka.cluster(conn.id), conn.id + version)
@@ -163,7 +163,7 @@ function Workspace({ conn }: { conn: Connection }) {
       : !topic ? <p className="p-4">{t('K.emptyTopics')}</p>
       : page === 'partitions' ? parts.data ? <Partitions rows={parts.data} /> : <Feedback error={parts.error} />
       : page === 'send' ? <KafkaProducer key={name} id={conn.id} topic={name} count={topic.count} production={!!env?.isProduction || env?.type === 'production'} />
-      : <KafkaMessages key={name} id={conn.id} topic={name} count={topic.count} />}
+      : <KafkaMessages lookup={tab.params.dbLookup} key={name} id={conn.id} topic={name} count={topic.count} />}
   </div>
 }
 
@@ -177,5 +177,5 @@ export default function Kafka({ tab }: { tab: WorkspaceTab }) {
       useApp.getState().updateTab(tab.id, { title: c.name })
     }}>{c.name}</Button>)}
   </div>
-  return <Workspace key={conn.id + ':' + conn.updatedAt} conn={conn} />
+  return <Workspace key={conn.id + ':' + conn.updatedAt} conn={conn} tab={tab} />
 }

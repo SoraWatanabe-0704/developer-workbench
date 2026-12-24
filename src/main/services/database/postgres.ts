@@ -120,11 +120,29 @@ export class PostgresAdapter implements DbAdapter {
     return this.config.database || 'postgres'
   }
 
+  private pinned?: pg.PoolClient
+  async begin(database?: string) {
+    const c = await this.poolFor(database).connect()
+    try { await c.query('BEGIN') } catch (error) { c.release(true); throw error }
+    this.pinned = c
+  }
+  async finish(commit: boolean) {
+    const c = this.pinned!
+    try {
+      const result = await c.query(commit ? 'COMMIT' : 'ROLLBACK')
+      if (commit && result.command !== 'COMMIT') throw new Error('事务已回滚')
+    } finally {
+      this.pinned = undefined
+      c.release(true)
+    }
+  }
+
   private async exec(sql: string, params: unknown[] = [], opts?: QueryOptions): Promise<RawQueryResult & { error?: ReturnType<typeof errorToFields> }> {
     const start = performance.now()
     let client: pg.PoolClient | null = null
     try {
-      client = await this.poolFor(opts?.database).connect()
+      client = this.pinned ?? await this.poolFor(opts?.database).connect()
+      if (opts?.timeoutMs) await client.query('SET statement_timeout = ' + Math.trunc(opts.timeoutMs))
       const pid = Number((client as unknown as { processID: number }).processID)
       opts?.control?.attach(async () => {
         if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('无效的 PostgreSQL 进程标识')
@@ -172,7 +190,7 @@ export class PostgresAdapter implements DbAdapter {
     } finally {
       await opts?.control?.detach()
       try {
-        client?.release()
+        if (!this.pinned) client?.release(!!opts?.timeoutMs)
       } catch {
         /* ignore */
       }
@@ -180,7 +198,7 @@ export class PostgresAdapter implements DbAdapter {
   }
 
   async query(sql: string, opts?: QueryOptions): Promise<RawQueryResult & { error?: ReturnType<typeof errorToFields> }> {
-    return this.exec(sql, [], opts)
+    return this.exec(sql, opts?.params ?? [], opts)
   }
 
   async queryStrict(sql: string, params: unknown[] = [], opts?: QueryOptions): Promise<RawQueryResult> {
@@ -198,12 +216,12 @@ export class PostgresAdapter implements DbAdapter {
     return res.rows.map((r) => String(r.datname))
   }
 
-  async listObjects(_database?: string): Promise<DbObjects> {
-    const pool = this.ensure()
-    const tables = await pool.query("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = $1 AND table_type = 'BASE TABLE' ORDER BY table_name", [SCHEMA])
-    const views = await pool.query("SELECT table_name AS name FROM information_schema.views WHERE table_schema = $1 ORDER BY table_name", [SCHEMA])
-    const routines = await pool.query('SELECT routine_name AS name, routine_type AS type FROM information_schema.routines WHERE routine_schema = $1 ORDER BY routine_name', [SCHEMA])
-    const triggers = await pool.query('SELECT trigger_name AS name FROM information_schema.triggers WHERE trigger_schema = $1 ORDER BY trigger_name', [SCHEMA])
+  async listObjects(database?: string, schema = SCHEMA): Promise<DbObjects> {
+    const pool = this.poolFor(database)
+    const tables = await pool.query("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = $1 AND table_type = 'BASE TABLE' ORDER BY table_name", [schema])
+    const views = await pool.query("SELECT table_name AS name FROM information_schema.views WHERE table_schema = $1 ORDER BY table_name", [schema])
+    const routines = await pool.query('SELECT routine_name AS name, routine_type AS type FROM information_schema.routines WHERE routine_schema = $1 ORDER BY routine_name', [schema])
+    const triggers = await pool.query('SELECT trigger_name AS name FROM information_schema.triggers WHERE trigger_schema = $1 ORDER BY trigger_name', [schema])
     return {
       tables: tables.rows.map((r) => String(r.name)),
       views: views.rows.map((r) => String(r.name)),
@@ -226,17 +244,17 @@ export class PostgresAdapter implements DbAdapter {
     return dt
   }
 
-  async getTableStructure(database: string | undefined, table: string): Promise<TableStructure> {
-    const pool = this.ensure()
-    const schema = database && database !== this.currentDatabase() ? SCHEMA : SCHEMA
+  async getTableStructure(database: string | undefined, table: string, schema = SCHEMA): Promise<TableStructure> {
+    const pool = this.poolFor(database)
     const colsRes = await pool.query(
-      `SELECT column_name, data_type, udt_name, is_nullable, column_default, character_maximum_length, numeric_precision, numeric_scale, ordinal_position
+      `SELECT column_name, data_type, udt_name, is_nullable, column_default, character_maximum_length, numeric_precision, numeric_scale, ordinal_position,
+         col_description(to_regclass(format('%I.%I',table_schema,table_name)),ordinal_position::integer) AS column_comment
        FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 ORDER BY ordinal_position`,
       [schema, table]
     )
     const pkRes = await pool.query(
       `SELECT kcu.column_name FROM information_schema.table_constraints tc
-       JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
+       JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema AND tc.table_name = kcu.table_name
        WHERE tc.table_schema = $1 AND tc.table_name = $2 AND tc.constraint_type = 'PRIMARY KEY'`,
       [schema, table]
     )
@@ -251,7 +269,7 @@ export class PostgresAdapter implements DbAdapter {
     const fkRes = await pool.query(
       `SELECT tc.constraint_name, kcu.column_name, ccu.table_name AS ref_table, ccu.column_name AS ref_column, rc.delete_rule, rc.update_rule
        FROM information_schema.table_constraints tc
-       JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
+       JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema AND tc.table_name = kcu.table_name
        JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
        LEFT JOIN information_schema.referential_constraints rc ON rc.constraint_name = tc.constraint_name AND rc.constraint_schema = tc.table_schema
        WHERE tc.table_schema = $1 AND tc.table_name = $2 AND tc.constraint_type = 'FOREIGN KEY'`,
@@ -275,6 +293,7 @@ export class PostgresAdapter implements DbAdapter {
     const columns = colsRes.rows.map((r, i) => ({
       name: String(r.column_name),
       dataType: this.pgType(r),
+      comment:r.column_comment||undefined,
       nullable: r.is_nullable === 'YES',
       defaultValue: r.column_default !== null && r.column_default !== undefined ? String(r.column_default) : null,
       primaryKey: pkSet.has(String(r.column_name)),
@@ -285,7 +304,7 @@ export class PostgresAdapter implements DbAdapter {
     if (columns.length) {
       ddl = generateCreateTableDdl('postgres', quoteTableRef('postgres', { schema, table }), columns, [...pkSet])
     }
-    return { database: this.currentDatabase(), schema, table, columns, indexes, foreignKeys: [...fkMap.values()], ddl }
+    return { database: database || this.currentDatabase(), schema, table, columns, indexes, foreignKeys: [...fkMap.values()], ddl }
   }
 
   async getTableDdl(database: string | undefined, table: string): Promise<string | null> {
@@ -297,9 +316,8 @@ export class PostgresAdapter implements DbAdapter {
     }
   }
 
-  async getObjectDefinition(_database: string | undefined, type: DbObjectType, name: string): Promise<string | null> {
-    const schema = SCHEMA
-    const pool = this.ensure()
+  async getObjectDefinition(_database: string | undefined, type: DbObjectType, name: string,schema=SCHEMA): Promise<string | null> {
+    const pool = this.poolFor(_database)
     try {
       if (type === 'view') {
         const r = await pool.query(
@@ -330,7 +348,7 @@ export class PostgresAdapter implements DbAdapter {
 
   async getTableData(req: Omit<TableDataRequest, 'connectionId'>): Promise<TableDataResult> {
     const start = performance.now()
-    const pool = this.ensure()
+    const pool = this.poolFor(req.database)
     const ref = quoteTableRef('postgres', { schema: req.schema || SCHEMA, table: req.table })
     const pb = new ParamBuilder('postgres')
     const where = buildWhereClause('postgres', req.filters, pb)
@@ -340,7 +358,7 @@ export class PostgresAdapter implements DbAdapter {
     const { suffix } = buildPagination('postgres', req.page * req.pageSize, req.pageSize)
     const query = `SELECT * FROM ${ref}${where}${order}${suffix}`
     const res = await pool.query(query, pb.params)
-    const structure = await this.getTableStructure(req.database, req.table)
+    const structure = await this.getTableStructure(req.database, req.table, req.schema)
     return {
       columns: (res.fields ?? []).map((f) => ({ name: f.name })),
       rows: (res.rows as Record<string, unknown>[]).map(serializeRow),
@@ -366,10 +384,10 @@ export class PostgresAdapter implements DbAdapter {
     return runDelete(this, req)
   }
 
-  async explain(sql: string): Promise<ExplainResponse> {
+  async explain(sql: string, database?: string): Promise<ExplainResponse> {
     const start = performance.now()
     try {
-      const res = await this.ensure().query(`EXPLAIN (FORMAT JSON) ${sql}`)
+      const res = await this.poolFor(database).query(`EXPLAIN (FORMAT JSON) ${sql}`)
       const plan = res.rows[0]?.['QUERY PLAN']
       const planText = JSON.stringify(plan, null, 2)
       return { ok: true, dialect: 'postgres', planText, durationMs: performance.now() - start, source: 'native' }

@@ -1,3 +1,5 @@
+import { monitoring } from '../shared/dbStudio'
+import { SqlJobs } from './services/sqlJobs'
 import * as kafka from './services/kafka'
 import type { KafkaQuery, KafkaSend } from '../shared/kafka'
 import { adjustFont, type FontScope } from '../shared/fonts'
@@ -26,7 +28,7 @@ import type {
 } from '../shared/types'
 import type { AppContext } from './appContext'
 import { approvedSshExec, type ApproveCommand } from './services/ssh/approvedExec'
-import { connectSshClient } from './services/ssh/sshClient'
+import { connectSshClient, SshHostKeyError } from './services/ssh/sshClient'
 import { chatCompletionStream } from './services/ai/gateway'
 import { runAgentStep, execAgentTool } from './services/ai/agent'
 import { importPostmanCollection } from './services/api/postman'
@@ -279,24 +281,85 @@ export function registerIpc(ctx: AppContext): void {
   // ------------------------------- Database --------------------------------
 
   h('db:listDatabases', async (_e, connectionId: string) => (await ctx.dbService.getAdapter(connectionId)).listDatabases())
-  h('db:listObjects', async (_e, connectionId: string, database?: string) => (await ctx.dbService.getAdapter(connectionId)).listObjects(database))
-  h('db:tableStructure', async (_e, connectionId: string, database: string | undefined, table: string) => ctx.dbService.getTableStructure(connectionId, database, table))
-  h('db:tableDdl', async (_e, connectionId: string, database: string | undefined, table: string) => (await ctx.dbService.getAdapter(connectionId)).getTableDdl(database, table))
-  h('db:objectDefinition', async (_e, connectionId: string, type: import('../shared/types').DbObjectType, name: string, database?: string) => ctx.dbService.getObjectDefinition(connectionId, type, name, database))
+  h('db:listObjects', async (_e, connectionId: string, database?: string, schema?: string) =>
+    (await ctx.dbService.getAdapter(connectionId)).listObjects(database, schema)
+  )
+  h('db:tableStructure', async (_e, connectionId: string, database: string | undefined, table: string, schema?: string) =>
+    ctx.dbService.getTableStructure(connectionId, database, table, schema)
+  )
+  h('db:tableDdl', async (_e, connectionId: string, database: string | undefined, table: string) =>
+    (await ctx.dbService.getAdapter(connectionId)).getTableDdl(database, table)
+  )
+  h(
+    'db:objectDefinition',
+    async (_e, connectionId: string, type: import('../shared/types').DbObjectType, name: string, database?: string, schema?: string) =>
+      ctx.dbService.getObjectDefinition(connectionId, type, name, database, schema)
+  )
   h('db:tableData', async (_e, req: TableDataRequest) => {
     const adapter = await ctx.dbService.getAdapter(req.connectionId)
     return adapter.getTableData({ ...req, connectionId: undefined } as Omit<TableDataRequest, 'connectionId'>)
   })
-  h('db:insertRow', async (_e, req: RowMutationRequest) => (await ctx.dbService.getAdapter(req.connectionId)).insertRow(req))
-  h('db:updateRow', async (_e, req: RowMutationRequest) => (await ctx.dbService.getAdapter(req.connectionId)).updateRow(req))
-  h('db:deleteRow', async (_e, req: RowMutationRequest) => (await ctx.dbService.getAdapter(req.connectionId)).deleteRow(req))
+  h('db:insertRow', async (_e, req: RowMutationRequest) => {
+    ctx.dbService.writable(req.connectionId)
+    return (await ctx.dbService.getAdapter(req.connectionId)).insertRow(req)
+  })
+  h('db:updateRow', async (_e, req: RowMutationRequest) => {
+    ctx.dbService.writable(req.connectionId)
+    return (await ctx.dbService.getAdapter(req.connectionId)).updateRow(req)
+  })
+  h('db:deleteRow', async (_e, req: RowMutationRequest) => {
+    ctx.dbService.writable(req.connectionId)
+    return (await ctx.dbService.getAdapter(req.connectionId)).deleteRow(req)
+  })
+  h('db:monitor', async (_e, id: string, database: string | undefined, key: string) => {
+    const adapter = await ctx.dbService.getAdapter(id)
+    const options = monitoring[adapter.dialect]
+    if (!Object.hasOwn(options, key)) throw Error('Unsupported monitor')
+    const result = await adapter.queryStrict(options[key], [], { database, maxRows: 500, timeoutMs: 10000 })
+    return result.rows
+  })
+  const jobs = new SqlJobs(ctx.settings, ctx.dbService)
+  app.once('before-quit', () => jobs.close())
+  h('db:jobs', (_e, id: string, cmd?: Parameters<SqlJobs['update']>[1]) => jobs.update(id, cmd))
+  h('db:schemas', async (_e, id: string, database?: string) => {
+    const adapter = await ctx.dbService.getAdapter(id)
+    if (!['postgres', 'sqlserver'].includes(adapter.dialect)) return []
+    const result = await adapter.queryStrict('SELECT schema_name FROM information_schema.schemata ORDER BY schema_name', [], { database })
+    return result.rows.map((r) => String(Object.values(r)[0]))
+  })
+  const observed = new Set<number>()
+  h('db:begin', async (event, id: string, database?: string) => {
+    const owner = event.sender.id
+    if (!observed.has(owner)) {
+      observed.add(owner)
+      const release = () => void ctx.dbService.releaseOwner(owner)
+      event.sender.on('render-process-gone', release)
+      event.sender.on('did-start-loading', release)
+      event.sender.once('destroyed', () => {
+        observed.delete(owner)
+        release()
+      })
+    }
+    const key = await ctx.dbService.begin(id, database, owner)
+    if (event.sender.isDestroyed()) await ctx.dbService.finish(key, false, owner)
+    return key
+  })
+  h('db:finish', (event, key: string, commit: boolean) => ctx.dbService.finish(key, commit, event.sender.id))
+  h('db:protect', (_e, id: string, input?: import('../shared/types').DbPolicy | 'grant' | 'revoke') => ctx.dbService.protect(id, input))
   const queries = new QueryRegistry()
   h('db:execute', (event, req: SqlExecuteRequest) =>
-    queries.run(event.sender.id, req.queryId || randomUUID(), control => ctx.dbService.execute(req, { control })))
+    queries.run(event.sender.id, req.queryId || randomUUID(), (control) => ctx.dbService.execute(req, { control, owner: event.sender.id }))
+  )
   h('db:cancelQuery', (event, queryId: string) => queries.cancel(event.sender.id, queryId))
-  h('db:importRows', async (_e, req: import('../shared/types').ImportRowsRequest) => ctx.dbExtras.importRows(req))
+  h('db:importRows', async (_e, req: import('../shared/types').ImportRowsRequest) => {
+    ctx.dbService.writable(req.connectionId)
+    return ctx.dbExtras.importRows(req)
+  })
   h('db:compareSchema', async (_e, req: import('../shared/types').SchemaCompareRequest) => ctx.dbExtras.compareSchema(req))
-  h('db:transferData', async (_e, req: import('../shared/types').DataTransferRequest) => ctx.dbExtras.transferData(req))
+  h('db:transferData', async (_e, req: import('../shared/types').DataTransferRequest) => {
+    ctx.dbService.writable(req.target.connectionId)
+    return ctx.dbExtras.transferData(req)
+  })
   h('db:dumpToFile', async (_e, req: import('../shared/types').DumpRequest) => {
     const win = BrowserWindow.getFocusedWindow() ?? ctx.getWindow()
     const conn = ctx.conns.get(req.connectionId)
@@ -306,6 +369,7 @@ export function registerIpc(ctx: AppContext): void {
     return ctx.dbExtras.dumpToFile(req, res.filePath)
   })
   h('db:restoreFromFile', async (_e, req: import('../shared/types').RestoreFileRequest) => {
+    ctx.dbService.writable(req.connectionId)
     let filePath = req.filePath
     if (!filePath) {
       const win = BrowserWindow.getFocusedWindow() ?? ctx.getWindow()
@@ -315,7 +379,7 @@ export function registerIpc(ctx: AppContext): void {
     }
     return ctx.dbExtras.restoreFromFile({ ...req, filePath })
   })
-  h('db:explain', async (_e, connectionId: string, sql: string) => ctx.dbService.explain(connectionId, sql))
+  h('db:explain', async (_e, connectionId: string, sql: string,database?:string) => ctx.dbService.explain(connectionId, sql,database))
   h('db:disconnect', async (_e, connectionId: string) => {
     await ctx.dbService.invalidate(connectionId)
     return true
@@ -355,12 +419,20 @@ export function registerIpc(ctx: AppContext): void {
     ctx.ssh.disconnect(connectionId)
     return true
   })
+  h('ssh:forwardImport', (_e, text: string) => ctx.portForward.importFile(text))
   h('ssh:forwardSave', (_e, rule: import('../shared/types').PortForwardRule) => ctx.portForward.save(rule))
   h('ssh:forwardRemove', (_e, id: string) => ctx.portForward.remove(id))
   h('ssh:forwardStart', (_e, id: string) => ctx.portForward.start(id))
   h('ssh:forwardRestart', (_e, id: string) => ctx.portForward.restart(id))
   h('ssh:forwardCheck', (_e, port: number) => ctx.portForward.checkPort(port))
-  h('ssh:forwardTest', (_e, rule: import('../shared/types').PortForwardRule) => ctx.portForward.test(rule))
+  h('ssh:forwardTest', async (_e, rule: import('../shared/types').PortForwardRule) => {
+    try { return await ctx.portForward.test(rule) } catch (e) {
+      if (e instanceof SshHostKeyError && e.reason === 'unknown') {
+        return { host: e.host, port: e.port, fingerprint: e.fingerprint, reason: e.reason }
+      }
+      throw e
+    }
+  })
   h('ssh:forwardStop', (_e, id: string) => ctx.portForward.stop(id))
   h('ssh:forwardList', () => ctx.portForward.list())
   h('ssh:status', (_e, connectionId: string) => ({ connected: ctx.ssh.isConnected(connectionId) }))
@@ -884,7 +956,14 @@ export function registerIpc(ctx: AppContext): void {
     })()
     return { requestId }
   })
-  h('ai:skill', async (_e, req: AiChatRequest) => ctx.ai.runSkill(req))
+  h('ai:skill', async (_e, req: AiChatRequest) => {
+    if (req.skill === 'forward-diagnose') {
+      const rule = ctx.portForward.list().find(item => item.id === req.skillParams?.ruleId)
+      if (!rule) throw new Error('Unknown forwarding rule')
+      return ctx.ai.runSkill({ skill: req.skill, providerId: req.providerId, messages: [], skillParams: { rule } })
+    }
+    return ctx.ai.runSkill(req)
+  })
   h('ai:agentStep', async (_e, req: AiAgentStepRequest) => runAgentStep(ctx, req))
   h('ai:agentExec', async (event, req: AiAgentExecRequest) => execAgentTool(ctx, req, approvalFor(event)))
   h('ai:invokeTool', async (event, payload: { tool: string; args: Record<string, unknown>; confirmed?: boolean; environmentId?: string | null }) => {

@@ -40,7 +40,6 @@ export function serializeRow(row: Record<string, unknown>): Record<string, unkno
 /** 标识符引用 */
 export function quoteIdent(dialect: DbDialect, name: string): string {
   if (name === '*') return name
-  if (name.includes('*')) return name // 例如 t.*
   switch (dialect) {
     case 'mysql':
       return '`' + name.replace(/`/g, '``') + '`'
@@ -175,7 +174,7 @@ export function normalizeCellValue(v: unknown): unknown {
 }
 
 export function errorToFields(err: unknown): AdapterError {
-  const e = err as { message?: string; code?: string; errno?: number; sqlMessage?: string; errorNum?: number; number?: number }
+  const e = err as { message?: string; code?: string; errno?: number; sqlMessage?: string; lineNumber?:number; position?:number|string; offset?:number; errorNum?: number; number?: number }
   const message = e?.sqlMessage || e?.message || String(err)
   const out = { name: 'AdapterError', message } as AdapterError
   if (e?.code) out.code = String(e.code)
@@ -188,5 +187,8 @@ export function errorToFields(err: unknown): AdapterError {
   if (colMatch) out.column = Number(colMatch[1])
   const posMatch = message.match(/at character (\d+)/i) || message.match(/position (\d+)/i)
   if (posMatch) out.position = Number(posMatch[1])
+  if (e?.lineNumber && e.lineNumber>0)out.line=e.lineNumber
+  if (Number(e?.position)>0)out.position=Number(e.position)
+  if (e?.errorNum&&e.offset!=null&&e.offset>=0)out.position=e.offset+1
   return out
 }

@@ -13,7 +13,9 @@ export interface DataGridProps {
   dense?: boolean
   onCellDoubleClick?: (value: unknown, row: Record<string, unknown>, column: string) => void
   onRowClick?: (row: Record<string, unknown>, index: number) => void
-  onCellClick?: (value: unknown, row: Record<string, unknown>, rowIndex: number, column: string, event: React.MouseEvent) => void
+  onContext?:(event:React.MouseEvent,index:number,col:string)=>void
+  highlight?:(index:number,col:string)=>string
+  onCellClick?: (value: unknown, row: Record<string, unknown>, rowIndex: number, column: string, event: React.MouseEvent, range?:number[]) => void
   selectedIndex?: number | null
   /** 多选行（行索引，0 开始） */
   selectedRowIndices?: number[]
@@ -24,7 +26,7 @@ export interface DataGridProps {
   footerNote?: React.ReactNode
 }
 
-export function DataGrid({ columns, rows, maxRows = 5000, dense, onCellDoubleClick, onRowClick, onCellClick, selectedIndex, selectedRowIndices = [], selectedCell, pkColumns = [], className, footerNote }: DataGridProps): React.JSX.Element {
+export function DataGrid({ columns, rows, maxRows = 5000, dense, onContext,highlight, onCellDoubleClick, onRowClick, onCellClick, selectedIndex, selectedRowIndices = [], selectedCell, pkColumns = [], className, footerNote }: DataGridProps): React.JSX.Element {
   const shown = useMemo(() => (rows.length > maxRows ? rows.slice(0, maxRows) : rows), [rows, maxRows])
   const viewport = useRef<HTMLDivElement>(null)
   const font = resolveFont(useApp(s => s.settings), 'grid')
@@ -105,6 +107,7 @@ export function DataGrid({ columns, rows, maxRows = 5000, dense, onCellDoubleCli
                     key={c}
                     title={isNull ? 'NULL' : cellText(v).slice(0, 500)}
                     className={cn(
+                      highlight?.(i,c),
                       dense && '!py-[2px]',
                       onCellClick && 'cursor-cell',
                       isNull && 'italic text-muted-foreground/70',
@@ -112,6 +115,7 @@ export function DataGrid({ columns, rows, maxRows = 5000, dense, onCellDoubleCli
                       cellSelected && 'bg-primary/20 ring-1 ring-inset ring-primary/60'
                     )}
                     onClick={(e) => onCellClick?.(v, r, i, c, e)}
+                    onContextMenu={e=>onContext?.(e,i,c)}
                     onDoubleClick={() => onCellDoubleClick?.(v, r, c)}
                   >
                     {isNull ? 'NULL' : cellText(v)}

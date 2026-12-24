@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto'
+import { parameters, tokens,impactQuery } from '../../shared/sqlTools'
+import type { DbPolicy } from '../../shared/types'
 import type {
   Connection,
   ConnectionTestResult,
@@ -64,7 +67,7 @@ export class DatabaseService {
     const pending = this.connecting.get(connectionId)
     if (pending) return pending
     // All waiters share the same validation, including invalidation during a cold open.
-    const opening: Promise<DbAdapter> = this.connectAdapter(connectionId).then(async adapter => {
+    const opening: Promise<DbAdapter> = this.connectAdapter(connectionId).then(async (adapter) => {
       if (this.connecting.get(connectionId) !== opening) {
         await adapter.close()
         throw new Error('连接已失效')
@@ -96,7 +99,89 @@ export class DatabaseService {
     return adapter
   }
 
+  private sessions = new Map<
+    string,
+    { adapter: DbAdapter; database?: string; owner: number; busy: boolean; discard?: boolean; wrote?: boolean }
+  >()
+  private grants = new Map<string, number>()
+  policy(id: string) {
+    const conn = this.conns.get(id)
+    if (!conn) throw new Error('连接不存在')
+    const env = this.envOf(conn)
+    const prod = !!env?.isProduction || env?.type === 'production'
+    const policy = this.settings.getSettingRaw<DbPolicy>('sql.policy.' + id, { readOnly: false, timeoutMs: 0, maxRows: 0 })
+    const until = this.grants.get(id) || 0
+    return { ...policy, prod, until, locked: policy.readOnly || (prod && until < Date.now()) }
+  }
+  protect(id: string, input?: DbPolicy | 'grant' | 'revoke') {
+    if (input && typeof input === 'object') {
+      const { readOnly, maxRows, timeoutMs } = input
+      if (![timeoutMs, maxRows].every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 2147483647)) throw new Error('无效限制')
+      this.settings.setSettingRaw('sql.policy.' + id, { readOnly: !!readOnly, maxRows, timeoutMs })
+    } else if (input) this.grants.set(id, input === 'grant' ? Date.now() + 300000 : 0)
+    if (input)
+      this.opLog.log({
+        module: 'database',
+        connectionId: id,
+        action: 'SQL 写入保护',
+        result: 'success',
+        detail: JSON.stringify(input),
+        userConfirmed: true
+      })
+    return this.policy(id)
+  }
+  writable(id: string) {
+    if (this.policy(id).locked) throw new Error('连接只读，请在 SQL 工具 → 写入保护中检查权限')
+  }
+  async begin(id: string, database: string | undefined, owner: number) {
+    const adapter = await this.connectAdapter(id)
+    try {
+      if (!adapter.begin || !adapter.finish) throw new Error('不支持事务')
+      await adapter.begin(database)
+      const key = randomUUID()
+      this.sessions.set(key, { adapter, database, owner, busy: false })
+      return key
+    } catch (error) {
+      await adapter.close()
+      throw error
+    }
+  }
+  async finish(key: string, commit: boolean, owner: number) {
+    const session = this.sessions.get(key)
+    if (!session || session.owner !== owner) throw new Error('事务已结束')
+    if (session.busy) {
+      if (commit) throw new Error('事务执行中')
+      session.discard = true
+      return
+    }
+    this.sessions.delete(key)
+    const adapter = session.adapter
+    try {
+      if (commit && session.wrote && this.policy(adapter.connectionId).locked) {
+        await adapter.finish!(false)
+        throw new Error('写入授权已过期，已回滚')
+      }
+      await adapter.finish!(commit)
+      this.opLog.log({
+        module: 'database',
+        connectionId: adapter.connectionId,
+        action: commit ? '提交事务' : '回滚事务',
+        result: 'success',
+        userConfirmed: commit
+      })
+    } finally {
+      await adapter.close()
+    }
+  }
+  async releaseOwner(owner?: number, id?: string) {
+    for (const [key, session] of this.sessions) {
+      if ((owner === undefined || owner === session.owner) && (!id || session.adapter.connectionId === id))
+        await this.finish(key, false, session.owner).catch(() => {})
+    }
+  }
   async invalidate(connectionId: string): Promise<void> {
+    this.grants.delete(connectionId)
+    await this.releaseOwner(undefined, connectionId)
     const a = this.adapters.get(connectionId)
     this.connecting.delete(connectionId)
     this.adapters.delete(connectionId)
@@ -111,6 +196,7 @@ export class DatabaseService {
   }
 
   async closeAll(): Promise<void> {
+    await this.releaseOwner()
     this.connecting.clear()
     for (const id of [...this.adapters.keys()]) await this.invalidate(id)
   }
@@ -120,7 +206,12 @@ export class DatabaseService {
   }
 
   /** 连接测试（使用临时适配器，不影响已建立的会话） */
-  async testConnection(kind: Connection['kind'], config: Connection['config'], secrets: Record<string, string>, tempKey = `test:${Date.now()}:${Math.random()}`): Promise<ConnectionTestResult> {
+  async testConnection(
+    kind: Connection['kind'],
+    config: Connection['config'],
+    secrets: Record<string, string>,
+    tempKey = `test:${Date.now()}:${Math.random()}`
+  ): Promise<ConnectionTestResult> {
     if (!['mysql', 'postgres', 'oracle', 'sqlserver', 'sqlite'].includes(kind)) {
       return { ok: false, message: '不是数据库连接' }
     }
@@ -170,7 +261,38 @@ export class DatabaseService {
   }
 
   /** 执行 SQL（带安全检查、确认流程、历史与操作日志） */
-  async execute(req: SqlExecuteRequest, internal?: { readOnlyTool?: boolean; control?: import('./database/queryControl').QueryControl }): Promise<SqlExecuteResponse> {
+  async execute(
+    req: SqlExecuteRequest,
+    internal?: { owner?: number; readOnlyTool?: boolean; control?: import('./database/queryControl').QueryControl }
+  ): Promise<SqlExecuteResponse> {
+    const owner = internal?.owner ?? -1
+    const key = req.transactionId
+    const session = key ? this.sessions.get(key) : undefined
+    if (
+      key &&
+      (!session ||
+        session.busy ||
+        session.owner !== owner ||
+        session.database !== req.database ||
+        session.adapter.connectionId !== req.connectionId)
+    )
+      return { status: 'blocked', error: '事务已结束、正在执行或连接上下文有变' }
+    if (session) session.busy = true
+    try {
+      return await this.run(req, internal, session?.adapter)
+    } finally {
+      if (session && key) {
+        session.busy = false
+        if (session.discard) await this.finish(key, false, owner)
+      }
+    }
+  }
+
+  private async run(
+    req: SqlExecuteRequest,
+    internal?: { readOnlyTool?: boolean; control?: import('./database/queryControl').QueryControl },
+    dedicated?: DbAdapter
+  ): Promise<SqlExecuteResponse> {
     const cws = this.conns.getWithSecrets(req.connectionId)
     if (!cws) return { status: 'error', error: '连接不存在' }
     const connection = cws.connection
@@ -178,10 +300,16 @@ export class DatabaseService {
     const dialect = connection.kind as DbDialect
     let adapter: DbAdapter
     try {
-      adapter = await this.getAdapter(req.connectionId)
+      adapter = dedicated ?? (await this.getAdapter(req.connectionId))
     } catch (e) {
       if (e instanceof SshHostKeyError) return { status: 'error', error: e.message }
-      return { status: 'error', error: (e as Error).message, connectionId: req.connectionId, environmentId: connection.environmentId, environmentType: env?.type ?? null }
+      return {
+        status: 'error',
+        error: (e as Error).message,
+        connectionId: req.connectionId,
+        environmentId: connection.environmentId,
+        environmentType: env?.type ?? null
+      }
     }
 
     const mode = req.mode ?? this.settings.get().sqlExecutionMode
@@ -197,11 +325,43 @@ export class DatabaseService {
       analysis = analysis.filter((a) => a.index === req.onlyStatementIndex)
     }
     if (analysis.length === 0) {
-      return { status: 'error', error: '没有可执行的 SQL 语句', connectionId: req.connectionId, environmentId: connection.environmentId, environmentType: env?.type ?? null }
+      return {
+        status: 'error',
+        error: '没有可执行的 SQL 语句',
+        connectionId: req.connectionId,
+        environmentId: connection.environmentId,
+        environmentType: env?.type ?? null
+      }
     }
 
+    const policy = this.policy(req.connectionId)
+    const writing = analysis.some(
+      (a) =>
+        a.risk !== 'safe' ||
+        !['SELECT', 'SHOW', 'DESCRIBE', 'EXPLAIN'].includes(a.kind) ||
+        /\b(into|update|delete|insert|merge|call|exec|execute|create|drop|alter|truncate|attach|detach|grant|revoke|commit|rollback|pg_terminate_backend|pg_cancel_backend|setval|nextval|pg_reload_conf)\b/i.test(
+          tokens(a.statement, dialect)
+            .filter((t) => t.kind === 'word')
+            .map((t) => t.raw)
+            .join(' ')
+        )
+    )
+    if (writing && policy.locked) return { status: 'blocked', error: '连接只读，请在 SQL 工具 → 写入保护中检查权限' }
+    if (analysis.some((a) => a.kind === 'TRANSACTION')) return { status: 'blocked', error: '请使用工具栏的独立事务，避免连接池串用会话' }
+    if (dedicated && analysis.some((a) => !['SELECT', 'UPDATE', 'DELETE', 'INSERT', 'MERGE', 'REPLACE', 'SHOW', 'DESCRIBE'].includes(a.kind)))
+      return { status: 'blocked', error: '事务中仅支持查询与数据修改' }
     const confirmations = buildConfirmations(analysis)
     if (confirmations.length > 0 && !req.confirmed) {
+      if (!dedicated && !req.aiGenerated && confirmations.length === 1 && analysis.length === 1) {
+        const preview = impactQuery(confirmations[0].statement, dialect)
+        if (preview) {
+          const { text, params } = parameters(preview, dialect, req.bindings)
+          const result = await adapter.query(text, { database: selectedDatabase, params, timeoutMs: 3000, control: internal?.control })
+          const count = Number(Object.values(result.rows[0] || {})[0])
+          if (!result.error && Number.isSafeInteger(count))
+            confirmations[0].reason += ' · 预计匹配 ' + (count > 10000 ? '10000+' : count) + ' 行'
+        }
+      }
       return {
         status: 'awaiting-confirmation',
         confirmations,
@@ -212,12 +372,50 @@ export class DatabaseService {
       }
     }
 
+    const bound = analysis.map((a) => parameters(a.statement, dialect, req.bindings))
+    const guarded =
+      !!req.expectOne || (policy.maxRows > 0 && analysis.some((a) => ['UPDATE', 'DELETE', 'INSERT', 'MERGE', 'REPLACE'].includes(a.kind)))
+    if (guarded && !dedicated) {
+      const key = await this.begin(req.connectionId, req.database, -2)
+      try {
+        const response = await this.execute({ ...req, transactionId: key }, { ...internal, owner: -2 })
+        const commit = response.status === 'ok' && !response.cancelled && !response.results?.some((r) => r.error)
+        if (this.sessions.has(key)) await this.finish(key, commit, -2)
+        else if (commit) throw new Error('连接已关闭，事务未提交')
+        return response
+      } catch (error) {
+        await this.finish(key, false, -2).catch(() => {})
+        throw error
+      }
+    }
+    if (writing && req.transactionId) this.sessions.get(req.transactionId)!.wrote = true
     const results: QueryResult[] = []
     const totalStart = performance.now()
     const control = internal?.control
     for (const item of analysis) {
       if (control?.cancelled) break
-      const r = await adapter.query(item.statement, { control, maxRows: req.maxRows ?? 5000, database: selectedDatabase })
+      if (writing && policy.prod && this.policy(req.connectionId).locked) {
+        if (req.transactionId) this.sessions.get(req.transactionId)!.discard = true
+        return { status: 'blocked', error: '写入授权已过期，剩余语句未执行' }
+      }
+      const { text, params } = bound[results.length]
+      const r = await adapter.query(text, {
+        params,
+        control,
+        timeoutMs: policy.timeoutMs || undefined,
+        maxRows: req.maxRows ?? 5000,
+        database: selectedDatabase
+      })
+      if (
+        !r.error &&
+        guarded &&
+        ((req.expectOne && r.affectedRows !== 1) ||
+          (policy.maxRows > 0 && (r.affectedRows ?? 0) > policy.maxRows) ||
+          (r.affectedRows == null && ['UPDATE', 'INSERT', 'DELETE', 'MERGE', 'REPLACE'].includes(item.kind)))
+      ) {
+        if (req.transactionId) this.sessions.get(req.transactionId)!.discard = true
+        r.error = { name: 'RowLimit', message: req.expectOne ? '原始数据已变化，已回滚' : '超过影响行数限制或无法确定行数，已回滚' }
+      }
       const qr: QueryResult = {
         index: item.index,
         statement: item.statement,
@@ -254,7 +452,10 @@ export class DatabaseService {
       action: req.aiGenerated ? 'AI 生成 SQL 执行' : '执行 SQL',
       target: `${analysis[0].kind}${analysis[0].targets.length ? ' · ' + analysis[0].targets.join(', ') : ''}`,
       result: wasCancelled ? 'cancelled' : last?.error ? 'failure' : 'success',
-      detail: analysis.map((a) => a.statement).join(';\n').slice(0, 800),
+      detail: analysis
+        .map((a) => a.statement)
+        .join(';\n')
+        .slice(0, 800),
       aiGenerated: !!req.aiGenerated,
       userConfirmed: !!req.confirmed
     })
@@ -271,19 +472,21 @@ export class DatabaseService {
     }
   }
 
-  async explain(connectionId: string, sql: string): Promise<ExplainResponse> {
+  async explain(connectionId: string, sql: string, database?: string): Promise<ExplainResponse> {
     const adapter = await this.getAdapter(connectionId)
-    return adapter.explain(sql)
+    const a = analyzeSql(sql, adapter.dialect, { mode: 'mixed' })
+    if (a.length !== 1 || a[0].kind !== 'SELECT' || a[0].risk !== 'safe') throw new Error('请选择单条 SELECT 查询')
+    return adapter.explain(a[0].statement, database)
   }
 
-  async getTableStructure(connectionId: string, database: string | undefined, table: string): Promise<TableStructure> {
+  async getTableStructure(connectionId: string, database: string | undefined, table: string, schema?: string): Promise<TableStructure> {
     const adapter = await this.getAdapter(connectionId)
-    return adapter.getTableStructure(database, table)
+    return adapter.getTableStructure(database, table, schema)
   }
 
-  async getObjectDefinition(connectionId: string, type: DbObjectType, name: string, database?: string): Promise<string | null> {
+  async getObjectDefinition(connectionId: string, type: DbObjectType, name: string, database?: string, schema?: string): Promise<string | null> {
     const adapter = await this.getAdapter(connectionId)
-    return adapter.getObjectDefinition(database, type, name)
+    return adapter.getObjectDefinition(database, type, name, schema)
   }
 
   /** 为 AI Text2SQL / Explain / Optimize 构建 Schema 上下文（仅读取必要的表结构） */
@@ -366,7 +569,12 @@ export class DatabaseService {
   }
 
   /** 构造给 AI 的 Schema 上下文：自动元数据 + 用户维护的语义层（表/列说明、枚举、关系、索引备注） */
-  async buildSchemaContext(connectionId: string, database?: string, maxTables = 40, question?: string): Promise<{ text: string; tableCount: number; dialect: string; semanticTableCount: number; relationCount: number }> {
+  async buildSchemaContext(
+    connectionId: string,
+    database?: string,
+    maxTables = 40,
+    question?: string
+  ): Promise<{ text: string; tableCount: number; dialect: string; semanticTableCount: number; relationCount: number }> {
     const adapter = await this.getAdapter(connectionId)
     const objs = await adapter.listObjects(database)
     const semantic = this.semantic.get(connectionId, database || '')
@@ -414,14 +622,22 @@ export class DatabaseService {
       }
       // 命中业务术语的表/列：术语解释中包含的字段/表描述词强化相关度
       if (glossaryTokens.size > 0) {
-        const allText = [hay, ...(st.columns ?? []).map((c) => [c.name, c.businessName, c.description, ...(c.synonyms ?? [])].filter(Boolean).join(' '))].join(' ').toLowerCase()
+        const allText = [
+          hay,
+          ...(st.columns ?? []).map((c) => [c.name, c.businessName, c.description, ...(c.synonyms ?? [])].filter(Boolean).join(' '))
+        ]
+          .join(' ')
+          .toLowerCase()
         let hits = 0
         for (const gtok of glossaryTokens) if (gtok.length >= 2 && allText.includes(gtok)) hits++
         score += Math.min(hits, 8) * 3
       }
       return score
     }
-    let ordered = q || matchedGlossary.length > 0 ? [...allNames].sort((a, b) => scoreTable(b) - scoreTable(a)) : [...new Set([...enabledTables, ...allNames])]
+    let ordered =
+      q || matchedGlossary.length > 0
+        ? [...allNames].sort((a, b) => scoreTable(b) - scoreTable(a))
+        : [...new Set([...enabledTables, ...allNames])]
     ordered = [...new Set(ordered)]
     // 关系闭包：与已选表有显式关系的表尽量带入
     const selected: string[] = []
@@ -445,10 +661,22 @@ export class DatabaseService {
     if (objs.views.length) parts.push(`视图：${objs.views.slice(0, 20).join(', ')}${objs.views.length > 20 ? ' ...' : ''}`)
     const semIncluded = tables.filter((t) => {
       const st = semTableMap.get(t)
-      return st && st.enabled !== false && (st.businessName || st.description || (st.synonyms?.length ?? 0) > 0 || st.grain || st.filters || (st.columns ?? []).some((c) => c.businessName || c.description || (c.synonyms?.length ?? 0) > 0 || (c.enums?.length ?? 0) > 0) || (st.indexes ?? []).some((i) => i.note))
+      return (
+        st &&
+        st.enabled !== false &&
+        (st.businessName ||
+          st.description ||
+          (st.synonyms?.length ?? 0) > 0 ||
+          st.grain ||
+          st.filters ||
+          (st.columns ?? []).some((c) => c.businessName || c.description || (c.synonyms?.length ?? 0) > 0 || (c.enums?.length ?? 0) > 0) ||
+          (st.indexes ?? []).some((i) => i.note))
+      )
     })
     if (semIncluded.length) {
-      parts.push(`【业务语义字典（用户维护，优先级高于表名/列名猜测）】以下表/列的业务名、说明、同义词、枚举值请严格参考；物理表名与列名仍用于生成 SQL。`)
+      parts.push(
+        `【业务语义字典（用户维护，优先级高于表名/列名猜测）】以下表/列的业务名、说明、同义词、枚举值请严格参考；物理表名与列名仍用于生成 SQL。`
+      )
     } else {
       parts.push(`【数据库 Schema】`)
     }
@@ -458,14 +686,19 @@ export class DatabaseService {
     for (const r of semantic.relations ?? []) {
       if (r.enabled === false) continue
       if (!included.has(r.leftTable) && !included.has(r.rightTable)) continue
-      const cond = r.condition?.trim() || r.leftColumns.map((lc, i) => `${r.leftTable}.${lc} = ${r.rightTable}.${r.rightColumns[i] ?? r.rightColumns[0] ?? lc}`).join(' AND ')
+      const cond =
+        r.condition?.trim() ||
+        r.leftColumns.map((lc, i) => `${r.leftTable}.${lc} = ${r.rightTable}.${r.rightColumns[i] ?? r.rightColumns[0] ?? lc}`).join(' AND ')
       const card = r.cardinality ? `，关系 ${r.cardinality}` : ''
       relLines.push(`- ${cond}（${r.leftTable} → ${r.rightTable}${card}${r.description ? `，含义：${r.description}` : ''}）`)
     }
     if (relLines.length) {
       parts.push(`【表间关系（用户显式指定，生成 JOIN 时优先按这些条件关联）】\n${relLines.join('\n')}`)
     }
-    const gl = matchedGlossary.length > 0 ? [...matchedGlossary, ...glItems.filter((g) => !matchedGlossary.includes(g))].slice(0, 30) : glItems.slice(0, 30)
+    const gl =
+      matchedGlossary.length > 0
+        ? [...matchedGlossary, ...glItems.filter((g) => !matchedGlossary.includes(g))].slice(0, 30)
+        : glItems.slice(0, 30)
     if (gl.length) {
       parts.push(
         `【业务术语${matchedGlossary.length ? '（★ 标记为与本次问题匹配，请优先采用其定义）' : ''}】\n` +
@@ -506,10 +739,12 @@ export class DatabaseService {
         block += colLines.join('\n') + '\n'
         // 索引：包含语义备注，明确告知仅作性能参考
         const semIdx = new Map((semT?.indexes ?? []).map((i) => [i.name, i]))
-        const idxLines = (st.indexes ?? []).filter((i) => !i.primary).map((i) => {
-          const note = semIdx.get(i.name)?.note
-          return `-- 索引 ${i.name}${i.unique ? ' UNIQUE' : ''} (${i.columns.join(', ')})${note ? ` — ${note}` : ''}`
-        })
+        const idxLines = (st.indexes ?? [])
+          .filter((i) => !i.primary)
+          .map((i) => {
+            const note = semIdx.get(i.name)?.note
+            return `-- 索引 ${i.name}${i.unique ? ' UNIQUE' : ''} (${i.columns.join(', ')})${note ? ` — ${note}` : ''}`
+          })
         if (idxLines.length) block += idxLines.join('\n') + '\n-- 注意：索引仅用于性能/过滤参考，不能单独作为表关联关系的依据。\n'
         if (st.foreignKeys.length) {
           block += st.foreignKeys.map((fk) => `-- 外键：${fk.columns.join(',')} -> ${fk.refTable}(${fk.refColumns.join(',')})`).join('\n') + '\n'
@@ -548,10 +783,7 @@ export class DatabaseService {
       currentDatabase: database || adapter.currentDatabase()
     })
     const allowed = new Set(['SELECT', 'SHOW', 'DESCRIBE', 'EXPLAIN'])
-    if (
-      analysis.length === 0 ||
-      analysis.some((a) => !allowed.has(a.kind) || a.risk !== 'safe' || a.crossDatabase)
-    ) {
+    if (analysis.length === 0 || analysis.some((a) => !allowed.has(a.kind) || a.risk !== 'safe' || a.crossDatabase)) {
       throw new Error('AI 只读查询包含非只读/跨库/高危语句，已阻止执行')
     }
     const res = await this.execute({ connectionId, sql, mode: 'mixed', confirmed: false, aiGenerated: true, database }, { readOnlyTool: true })

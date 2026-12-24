@@ -89,10 +89,26 @@ export class SqlServerAdapter implements DbAdapter {
     return this.config.database || 'master'
   }
 
+  private pinned?: mssql.Transaction
+  async begin(database?: string) {
+    const c = await this.ensure().transaction()
+    try { await c.begin() } catch (error) { ; throw error }
+    this.pinned = c
+  }
+  async finish(commit: boolean) {
+    const c = this.pinned!
+    try {
+      await (commit ? c.commit() : c.rollback())
+    } finally {
+      this.pinned = undefined
+
+    }
+  }
+
   private async exec(sql: string, params: unknown[] = [], opts?: QueryOptions): Promise<RawQueryResult & { error?: ReturnType<typeof errorToFields> }> {
     const start = performance.now()
     try {
-      const request = this.ensure().request()
+      const request = (this.pinned ?? this.ensure()).request()
       opts?.control?.attach(async () => { request.cancel() })
       ;(request as unknown as { requestTimeout: number }).requestTimeout = opts?.timeoutMs ?? 60000
       params.forEach((v, i) => {
@@ -138,7 +154,7 @@ export class SqlServerAdapter implements DbAdapter {
   }
 
   async query(sql: string, opts?: QueryOptions): Promise<RawQueryResult & { error?: ReturnType<typeof errorToFields> }> {
-    return this.exec(sql, [], opts)
+    return this.exec(sql, opts?.params ?? [], opts)
   }
 
   async queryStrict(sql: string, params: unknown[] = [], opts?: QueryOptions): Promise<RawQueryResult> {
@@ -156,13 +172,14 @@ export class SqlServerAdapter implements DbAdapter {
     return (r.recordset as { name: string }[]).map((x) => x.name)
   }
 
-  async listObjects(database?: string): Promise<DbObjects> {
+  async listObjects(database?: string, schema = 'dbo'): Promise<DbObjects> {
     const db = quoteIdent('sqlserver', database || this.currentDatabase() || 'master')
     const req = this.ensure().request()
-    const tables = await req.query(`SELECT TABLE_NAME AS name FROM ${db}.INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME`)
-    const views = await this.ensure().request().query(`SELECT TABLE_NAME AS name FROM ${db}.INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'VIEW' ORDER BY TABLE_NAME`)
-    const routines = await this.ensure().request().query(`SELECT ROUTINE_NAME AS name, ROUTINE_TYPE AS type FROM ${db}.INFORMATION_SCHEMA.ROUTINES ORDER BY ROUTINE_NAME`)
-    const triggers = await this.ensure().request().query(`SELECT name FROM ${db}.sys.triggers WHERE parent_class = 1 ORDER BY name`)
+    const filter = "N'" + schema.replaceAll("'", "''") + "'"
+    const tables = await req.query(`SELECT TABLE_NAME AS name FROM ${db}.INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ${filter} AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME`)
+    const views = await this.ensure().request().query(`SELECT TABLE_NAME AS name FROM ${db}.INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ${filter} AND TABLE_TYPE = 'VIEW' ORDER BY TABLE_NAME`)
+    const routines = await this.ensure().request().query(`SELECT ROUTINE_NAME AS name, ROUTINE_TYPE AS type FROM ${db}.INFORMATION_SCHEMA.ROUTINES WHERE ROUTINE_SCHEMA = ${filter} ORDER BY ROUTINE_NAME`)
+    const triggers = await this.ensure().request().query(`SELECT t.name FROM ${db}.sys.triggers t JOIN ${db}.sys.objects o ON o.object_id=t.parent_id JOIN ${db}.sys.schemas s ON s.schema_id=o.schema_id WHERE t.parent_class = 1 AND s.name = ${filter} ORDER BY t.name`)
     return {
       tables: (tables.recordset as { name: string }[]).map((x) => x.name),
       views: (views.recordset as { name: string }[]).map((x) => x.name),
@@ -188,13 +205,14 @@ export class SqlServerAdapter implements DbAdapter {
     colReq.input('p1', table)
     colReq.input('p2', schema)
     const colRes = await colReq.query(
-      `SELECT c.name AS column_name, ty.name AS data_type, c.max_length, c.precision, c.scale, c.is_nullable, c.is_identity, dc.definition AS default_value, c.column_id
+      `SELECT c.name AS column_name, ty.name AS data_type, c.max_length, c.precision, c.scale, c.is_nullable, c.is_identity, dc.definition AS default_value, c.column_id, CAST(ep.value AS nvarchar(max)) AS column_comment
        FROM ${db}.sys.columns c
        JOIN ${db}.sys.objects o ON c.object_id = o.object_id
        JOIN ${db}.sys.schemas s ON o.schema_id = s.schema_id
        JOIN ${db}.sys.types ty ON c.user_type_id = ty.user_type_id
+       LEFT JOIN ${db}.sys.extended_properties ep ON ep.class=1 AND ep.major_id=c.object_id AND ep.minor_id=c.column_id AND ep.name='MS_Description'
        LEFT JOIN ${db}.sys.default_constraints dc ON c.default_object_id = dc.object_id
-       WHERE o.type = 'U' AND o.name = @p1 AND s.name = @p2 ORDER BY c.column_id`
+       WHERE o.type IN ('U','V') AND o.name = @p1 AND s.name = @p2 ORDER BY c.column_id`
     )
     const pkReq = this.ensure().request()
     pkReq.input('p1', table)
@@ -259,6 +277,7 @@ export class SqlServerAdapter implements DbAdapter {
     const columns = (colRes.recordset as Record<string, unknown>[]).map((r, i) => ({
       name: String(r.column_name),
       dataType: this.formatType(r),
+      comment:r.column_comment?String(r.column_comment):undefined,
       nullable: !!r.is_nullable,
       defaultValue: r.default_value !== null && r.default_value !== undefined ? String(r.default_value) : null,
       primaryKey: pkSet.has(String(r.column_name)),
@@ -280,15 +299,16 @@ export class SqlServerAdapter implements DbAdapter {
     }
   }
 
-  async getObjectDefinition(database: string | undefined, type: DbObjectType, name: string): Promise<string | null> {
+  async getObjectDefinition(database: string | undefined, type: DbObjectType, name: string,schema='dbo'): Promise<string | null> {
     if (!['view', 'procedure', 'function', 'trigger'].includes(type)) return null
     const dbRaw = database || this.currentDatabase() || 'master'
     const db = quoteIdent('sqlserver', dbRaw)
     try {
       const req = this.ensure().request()
       req.input('p1', name)
+      req.input('p2', schema)
       const res = await req.query(
-        `SELECT TOP 5 m.definition AS ddl FROM ${db}.sys.sql_modules m JOIN ${db}.sys.objects o ON m.object_id = o.object_id WHERE o.name = @p1`
+        `SELECT TOP 5 m.definition AS ddl FROM ${db}.sys.sql_modules m JOIN ${db}.sys.objects o ON m.object_id = o.object_id JOIN ${db}.sys.schemas s ON s.schema_id=o.schema_id WHERE o.name = @p1 AND s.name=@p2`
       )
       const rows = (res.recordset as { ddl?: string }[]) ?? []
       const defs = rows.map((r) => r.ddl).filter((x): x is string => !!x)
@@ -343,11 +363,11 @@ export class SqlServerAdapter implements DbAdapter {
     return runDelete(this, req)
   }
 
-  async explain(sql: string): Promise<ExplainResponse> {
+  async explain(sql: string, database?: string): Promise<ExplainResponse> {
     const start = performance.now()
     let explainPool: mssql.ConnectionPool | null = null
     try {
-      explainPool = await new mssql.ConnectionPool(this.poolConfig(this.currentDatabase())).connect()
+      explainPool = await new mssql.ConnectionPool({ ...this.poolConfig(database || this.currentDatabase()), pool: { max: 1, min: 1 } }).connect()
       await explainPool.request().batch('SET SHOWPLAN_XML ON')
       const r = await explainPool.request().batch(sql)
       let xml = ''

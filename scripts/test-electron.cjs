@@ -70,10 +70,37 @@ async function verifySshFont(win) {
   const key = utils.generateKeyPairSync('ed25519')
   const sizes = []
   let shellCount = 0, peer
+  const net = require('node:net')
+  let jumpCount = 0
   const server = new Server({ hostKeys: [key.private] }, client => {
     client.on('error', () => {})
     peer = client
+    client.on('request', (accept, reject, name, info) => {
+      if (name === 'cancel-tcpip-forward') return accept?.()
+      if (name !== 'tcpip-forward' || info.bindAddr !== '127.0.0.1') return reject?.()
+      const listener = net.createServer(socket => {
+        client.forwardOut(host, listener.address().port, host, socket.remotePort, (e, channel) => {
+          if (e) return socket.destroy()
+          channel.on('error', () => socket.destroy())
+          socket.on('error', () => channel.destroy())
+          socket.pipe(channel).pipe(socket)
+        })
+      })
+      listener.on('error', () => reject?.())
+      listener.listen(info.bindPort, host, () => accept(listener.address().port))
+      client.once('close', () => listener.close())
+    })
     client.on('tcpip', (accept, reject, info) => {
+      if (info.destIP === host && info.destPort === port) {
+        jumpCount++
+        const stream = accept()
+        const socket = net.connect(port, host)
+        stream.on('error', () => socket.destroy())
+        socket.on('error', () => stream.destroy())
+        stream.on('close', () => socket.destroy())
+        socket.pipe(stream).pipe(socket)
+        return
+      }
       if (info.destIP !== '127.0.0.1' || info.destPort !== 5432) return reject()
       const channel = accept()
       channel.on('error', () => {})
@@ -117,6 +144,13 @@ async function verifySshFont(win) {
     assert.ok((await output()).includes('connected'))
     console.log('Electron passed: SSH resize, scrollback and live channel')
     await verifyForwards(term, id, () => peer.end())
+    const hops = []
+    for (const name of ['Gateway A', 'Gateway B']) {
+      const hop = await js(win, 'window.api.connections.create(' + JSON.stringify({ ...input, name }) + ')')
+      hops.push(hop.id)
+    }
+    await verifyForwardModes(term, id, hops, () => peer.end())
+    assert.ok(jumpCount >= 2)
   } finally {
     if (term) term.destroy()
     if (id) await js(win, 'window.api.ssh.disconnect(' + JSON.stringify(id) + ')')
@@ -155,9 +189,18 @@ async function verifyForwards(win, connectionId, disconnect) {
     const [reply] = await require('node:events').once(socket, 'data')
     assert.equal(reply.toString(), 'fixture')
     await until(async () => (await first()).connections === 1, 'active forwarded connection')
+    await until(async () => (await first()).uploaded === 7 && (await first()).downloaded === 7, 'traffic totals')
     await preview(win, 'ssh-forward')
+    await click(win, '[data-forward-details]')
+    await visible(win, '[data-forward-topology]')
+    for (const kind of ['db', 'redis', 'es']) {
+      await click(win, '[data-link-' + kind + ']')
+      await until(() => js(win, "Array.from(document.querySelectorAll('.dialog-surface input')).some(el=>el.value==='" + rule.boundPort + "')"), 'forward port prefill for ' + kind)
+      await js(win, "Array.from(document.querySelectorAll('.dialog-surface')).at(-1).querySelector('button').click()")
+    }
+    await click(win, '.dialog-surface button')
     await js(win, "window.api.settings.update({theme:'dark',locale:'en-US'})")
-    await until(() => js(win, "document.documentElement.classList.contains('dark') && document.querySelector('[data-forward-page]').innerText.includes('Local port forwarding')"), 'dark English forwarding page')
+    await until(() => js(win, "document.documentElement.classList.contains('dark') && document.querySelector('[data-forward-page]').innerText.includes('SSH port forwarding')"), 'dark English forwarding page')
     await js(win, "window.api.settings.update({theme:'light',locale:'zh-CN'})")
     await click(win, '[data-forward-restart]')
     await until(async () => socket.destroyed && (await first()).startedAt > rule.startedAt, 'restart closes socket')
@@ -186,6 +229,134 @@ async function verifyForwards(win, connectionId, disconnect) {
   await invoke('Remove', rule.id)
   assert.equal((await invoke('List')).length, 0)
   console.log('Electron passed: SSH forwarding, TCP checks, persistence, copy, edit, restart, conflicts and disconnect cleanup')
+}
+
+async function verifyForwardDiagnosis(win) {
+  const requests = []
+  const server = require('node:http').createServer(async (req, res) => {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    requests.push(JSON.parse(body))
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ choices: [{ message: { content: 'Test diagnosis' } }] }))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  let provider
+  try {
+    const input = { type: 'openai', model: 'fixture', name: 'Diagnostic test', apiKey: 'fixture', baseUrl: 'http://127.0.0.1:' + server.address().port }
+    provider = await js(win, 'window.api.ai.createProvider(' + JSON.stringify(input) + ')')
+    await click(win, '[data-forward-ai]')
+    await visible(win, '[data-forward-answer]')
+    assert.equal(requests.length, 1)
+    const data = JSON.parse(requests[0].messages.find(message => message.role === 'user').content)
+    assert.equal(data.hops, 2)
+    assert.equal(data.mode, 'local')
+    assert.equal(data.sentData, true)
+    assert.doesNotMatch(JSON.stringify(requests[0].messages), /127\.0\.0\.1|5432|Gateway A|PostgreSQL|payload|SSH test/)
+    console.log('Electron passed: explicit AI diagnosis with minimized forwarding metadata')
+  } finally {
+    server.close()
+    if (provider) await js(win, 'window.api.ai.removeProvider(' + JSON.stringify(provider.id) + ')')
+  }
+}
+
+async function verifyForwardModes(win, connectionId, jumpIds, disconnect) {
+  const net = require('node:net')
+  const { once } = require('node:events')
+  const host = '127.0.0.1'
+  const invoke = (name, arg) => js(win, 'window.api.ssh.forward' + name + '(' + (JSON.stringify(arg) || '') + ')')
+  const find = async id => (await invoke('List')).find(r => r.id === id)
+  const echo = net.createServer(socket => { socket.on('error', () => {}); socket.pipe(socket) })
+  echo.listen(0, host)
+  await once(echo, 'listening')
+  const base = { id: '', connectionId, localHost: host, localPort: 0, remoteHost: host, remotePort: 5432, notify: false }
+  const exchange = async (port, socks = false) => {
+    const client = net.connect(port, host)
+    client.setTimeout(4000, () => client.destroy(new Error('Timeout testing forwarding on ' + port)))
+    try {
+      await once(client, 'connect')
+      const read = async n => {
+        const parts = []
+        let total = 0
+        while (total < n) {
+          const [data] = await once(client, 'data')
+          parts.push(data)
+          total += data.length
+        }
+        return Buffer.concat(parts)
+      }
+      if (socks) {
+        client.write(Buffer.from([5, 1]))
+        client.write(Buffer.from([0]))
+        assert.deepEqual(await read(2), Buffer.from([5, 0]))
+        client.write(Buffer.concat([Buffer.from([5,1,0,1,127,0,0,1,21,56]), Buffer.from('payload')]))
+        const result = await read(17)
+        assert.equal(result[1], 0)
+        assert.equal(result.subarray(10).toString(), 'payload')
+      } else {
+        client.write('payload')
+        assert.equal((await read(7)).toString(), 'payload')
+      }
+    } finally { client.destroy() }
+  }
+  try {
+    const local = await invoke('Save', { ...base, name: 'PostgreSQL', mode: 'local', jumpIds })
+    const remote = await invoke('Save', { ...base, name: 'Callback', mode: 'remote', remotePort: echo.address().port })
+    const proxy = await invoke('Save', { ...base, name: 'SOCKS5', mode: 'dynamic' })
+    await until(() => js(win, "document.querySelectorAll('[data-forward-row]').length === 3"), 'three forwarding modes')
+    await click(win, '[data-forward-all]')
+    await click(win, '[data-forward-batch-start]')
+    await until(async () => (await invoke('List')).every(r => r.status === 'running' || r.status === 'error'), 'batch start')
+    const profiles = await invoke('List')
+    for (const profile of profiles) assert.equal(profile.status, 'running', profile.name + ' ' + profile.error)
+    await exchange((await find(local.id)).boundPort)
+    await exchange((await find(remote.id)).boundPort)
+    await exchange((await find(proxy.id)).boundPort, true)
+    await until(async () => (await invoke('List')).every(r => r.downloaded >= 7 && r.uploaded >= 7), 'traffic in all three modes')
+    if (process.env.WB_PREVIEW_DIR) {
+      await until(() => js(win, "!document.body.innerText.includes('转发异常 ·')"), 'notification timeout')
+      await Promise.all(profiles.map(r => exchange(r.boundPort, r.mode === 'dynamic')))
+      await until(async () => (await invoke('List')).some(r => r.downloadRate > 0), 'traffic rates')
+    }
+    await preview(win, 'forward-modes')
+    await click(win, '[data-forward-details]')
+    await visible(win, '[data-forward-topology]')
+    assert.match(await js(win, "document.querySelector('[data-forward-topology]').textContent"), /Gateway A.*Gateway B/)
+    await preview(win, 'forward-topology')
+    await verifyForwardDiagnosis(win)
+    await click(win, '.dialog-surface button')
+    await click(win, '[data-forward-all]')
+    await click(win, '[data-forward-batch-stop]')
+    await until(async () => (await invoke('List')).every(r => r.status === 'stopped'), 'batch stop')
+    await invoke('Save', { ...local, jumpIds: [], reconnect: true })
+    await invoke('Start', local.id)
+    disconnect()
+    await until(async () => (await find(local.id)).status === 'retrying', 'retry scheduled')
+    await until(async () => (await find(local.id)).status === 'running', 'automatic reconnect')
+    disconnect()
+    await until(async () => (await find(local.id)).status === 'retrying', 'manual stop before retry')
+    await invoke('Stop', local.id)
+    await sleep(2100)
+    assert.equal((await find(local.id)).status, 'stopped')
+    const json = JSON.stringify({ format: 'workbench.ssh-forwards', version: 1,
+      rules: [{ ...base, name: 'imported', server: {id: connectionId}, via: [], mode: 'local', autoStart: true }] })
+    assert.equal(await invoke('Import', json), 1)
+    const imported = (await invoke('List')).at(-1)
+    assert.equal(imported.autoStart, false)
+    assert.equal(imported.status, 'stopped')
+    const linked = await invoke('Start', local.id)
+    await click(win, '[data-forward-details]')
+    await click(win, '[data-link-api]')
+    const url = 'http://127.0.0.1:' + linked.boundPort + '/'
+    await until(() => js(win, "Array.from(document.querySelectorAll('input')).some(el=>el.value==='" + url + "')"), 'linked API request')
+    console.log('Electron passed: forwarding in three modes, traffic, two hops, batch controls, import, quick links and reconnect cancellation')
+  } finally {
+    for (const rule of await invoke('List')) {
+      await invoke('Stop', rule.id)
+      await invoke('Remove', rule.id)
+    }
+    echo.close()
+  }
 }
 
 async function verifyFonts(win, large) {
@@ -386,6 +557,129 @@ async function verifyKafka(win) {
   }
 }
 
+async function verifyDbStudio(win, connectionId) {
+  const sql = 'SELECT o.id, o.user_id, o.status FROM orders o ORDER BY o.id LIMIT 5;\nSELECT * FROM users;'
+  const child = await openWindow(win, { tabs: [{ type: 'sql', title: 'SQL · Orders', params: { connectionId, sql } }] })
+  const call = (method, ...args) => js(child, 'window.api.db.' + method + '(...' + JSON.stringify(args) + ')')
+  const query = (sql, params = {}) => call('execute', { connectionId, sql, confirmed: true, ...params })
+  try {
+    await visible(child, '.monaco-editor .view-line')
+    await click(child, '.sql-toolbar [data-variant="primary"]')
+    await visible(child, '.data-grid[aria-rowcount="6"]')
+    await preview(child, 'database-editor')
+    await click(child, '[data-db-tools]')
+    await click(child, '[data-tool=builder]')
+    await until(() => js(child, "document.querySelector('.db-studio pre')?.textContent.includes('orders')"), 'Query builder')
+    await preview(child, 'database-builder')
+    await click(child, '[data-tool=code]')
+    await until(() => js(child, "document.querySelector('.db-studio pre')?.textContent.includes('interface Orders')"), 'TypeScript output')
+    await click(child, '[data-tool=mock]')
+    await until(() => js(child, "document.querySelector('.db-studio pre')?.textContent.includes('INSERT INTO')"), 'Mock rows')
+    await click(child, '.dialog-surface button[title="关闭"]')
+    const clickWord = async (word, modifiers = []) => {
+      const pos = await js(
+        child,
+        "(()=>{const el=[...document.querySelectorAll('.monaco-editor .view-line span')].find(el=>el.childElementCount===0&&el.textContent.includes(" +
+          JSON.stringify(word) +
+          '));if(!el)return null;const text=el.firstChild,range=document.createRange(),idx=text.textContent.indexOf(' +
+          JSON.stringify(word) +
+          ');range.setStart(text,idx);range.setEnd(text,idx+' +
+          word.length +
+          ');const b=range.getBoundingClientRect();return {x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2)}})()'
+      )
+      assert.ok(pos, word)
+      child.focus()
+      for (const type of ['mouseMove', 'mouseDown', 'mouseUp'])
+        child.webContents.sendInputEvent({ type, ...pos, button: 'left', clickCount: 1, modifiers })
+    }
+    await clickWord('user_id')
+    await sleep(150)
+    child.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F12', modifiers: ['alt'] })
+    child.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'F12', modifiers: ['alt'] })
+    await visible(child, '.dialog-surface .data-grid')
+    await preview(child, 'database-peek')
+    await click(child, '.dialog-surface button[title="关闭"]')
+    await sleep(100)
+    await clickWord('user_id', ['meta'])
+    await visible(child, '[data-schema-hit=true]')
+    assert.match(await js(child, "document.querySelector('[data-schema-hit=true]').innerText"), /user_id/)
+    await preview(child, 'database-column')
+    await click(child, 'button[title="Alt + ←"]')
+    await visible(child, '.monaco-editor .view-line')
+    const data = await call('tableData', { connectionId, table: 'orders', page: 0, pageSize: 100 })
+    assert.equal(data.rows.length, 40)
+    const row = await query("SELECT :name AS label, :name AS other, ':name' AS raw", { bindings: { name: "O'Neil" } })
+    assert.deepEqual(row.results[0].rows[0], { label: "O'Neil", other: "O'Neil", raw: ':name' })
+    const read = async (transactionId) => (await query('SELECT status FROM orders WHERE id=1', { transactionId })).results[0].rows[0].status
+    const original = await read()
+    const estimate = await query("UPDATE orders SET status='preview' WHERE id=1", { confirmed: false })
+    assert.match(estimate.confirmations[0].reason, /预计匹配 1 行/)
+    await visible(child, '.data-grid tbody tr:first-child td:nth-child(4)')
+    await js(
+      child,
+      `document.querySelector('.data-grid tbody tr:first-child td:nth-child(4)').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`
+    )
+    await visible(child, '[data-db-stage]')
+    await js(
+      child,
+      `(()=>{const el=document.querySelector('[data-db-cell-edit]'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,'reviewed'); el.dispatchEvent(new Event('input',{bubbles:true}))})()`
+    )
+    await click(child, '[data-db-stage]')
+    await click(child, '[data-db-review]')
+    assert.equal(await read(), original)
+    await preview(child, 'database-review')
+    await click(child, '[data-db-commit]')
+    await until(async () => (await read()) === 'reviewed', 'commit staged changes')
+    await query('UPDATE orders SET status=:original WHERE id=1', { bindings: { original } })
+    const tx = await call('begin', connectionId)
+    await query("UPDATE orders SET status='temporary' WHERE id=1", { transactionId: tx })
+    assert.equal(await read(tx), 'temporary')
+    assert.equal(await read(), original)
+    const wrong = await js(win, 'window.api.db.execute(' + JSON.stringify({ connectionId, sql: 'SELECT 1', transactionId: tx }) + ')')
+    assert.equal(wrong.status, 'blocked')
+    await call('finish', tx, false)
+    assert.equal(await read(), original)
+    const tx2 = await call('begin', connectionId)
+    await query('UPDATE orders SET status=:s WHERE id=1', { transactionId: tx2, bindings: { s: 'committed' } })
+    await call('finish', tx2, true)
+    assert.equal(await read(), 'committed')
+    const conflict = await query("UPDATE orders SET status='first' WHERE id=1;UPDATE orders SET status='second' WHERE id=2 AND status='stale'", {
+      expectOne: true
+    })
+    assert.ok(conflict.results[1].error)
+    assert.equal(await read(), 'committed')
+    await call('protect', connectionId, { readOnly: false, maxRows: 1, timeoutMs: 0 })
+    assert.ok((await query("UPDATE orders SET status='blocked'")).results[0].error)
+    assert.equal(await read(), 'committed')
+    await call('protect', connectionId, { readOnly: true, maxRows: 0, timeoutMs: 0 })
+    assert.equal((await query('DELETE FROM orders')).status, 'blocked')
+    await call('protect', connectionId, { readOnly: false, maxRows: 0, timeoutMs: 0 })
+    await query('UPDATE orders SET status=:value WHERE id=1', { bindings: { value: original }, expectOne: true })
+    assert.equal(await read(), original)
+    await click(child, '[data-db-explain]')
+    await visible(child, '[data-db-plan]')
+    await click(child, '[data-db-explain]')
+    await visible(child, '[data-db-view] option[value="diff"]')
+    await js(
+      child,
+      `(()=>{const el=document.querySelector('[data-db-view]');el.value='diff';el.dispatchEvent(new Event('change',{bubbles:true}))})()`
+    )
+    await until(() => js(child, "document.querySelectorAll('[data-db-plan]').length===2"), 'plan comparison')
+    const jobs = await call('jobs', connectionId, { add: 'SELECT COUNT(*) FROM orders', minutes: 5 })
+    assert.equal(jobs.length, 1)
+    assert.equal((await call('jobs', connectionId, { remove: jobs[0].id })).length, 0)
+    assert.ok((await call('monitor', connectionId, undefined, 'metrics'))[0].pages)
+    console.log(
+      'Electron passed: SQL current statement, peek, definition, builder, code, mock, bindings, transaction isolation, conflicts, protection and schedules'
+    )
+  } catch (e) {
+    await preview(child, 'db-error')
+    throw e
+  } finally {
+    child.destroy()
+  }
+}
+
 async function verify(win) {
   await visible(win, '.home-start')
   await click(win, '.dialog-surface button[title="关闭"]')
@@ -415,6 +709,7 @@ async function verify(win) {
   await visible(large, '.data-grid tr[aria-rowindex="5001"]')
   assert.equal(await js(large, "document.querySelector('.data-grid tr[aria-rowindex=\"5001\"] td').textContent"), '5000')
   assert.deepEqual(await js(win, 'window.api.session.load()'), snapshot)
+  await verifyDbStudio(win, connectionId)
   await verifyFonts(win, large)
   await verifyDto(win, connectionId)
   if (process.env.WB_TEST_KAFKA) await verifyKafka(win)
@@ -434,7 +729,7 @@ async function verify(win) {
   console.log('Electron passed: lazy loading, demo query, session ownership, 5000 rows, table cache and language switch')
 }
 
-const timer = setTimeout(() => app.exit(2), 65000)
+const timer = setTimeout(() => app.exit(2), 95000)
 app.once('browser-window-created', (_, win) => {
   win.webContents.once('did-finish-load', async () => {
     try {

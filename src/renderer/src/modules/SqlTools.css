@@ -1,0 +1,36 @@
+.db-studio {
+  height: min(62vh, 600px);
+  min-height: 260px;
+}
+.db-studio pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgb(var(--muted));
+  max-height: 300px;
+  overflow: auto;
+  line-height: 1.65;
+}
+.db-studio p {
+  line-height: 1.6;
+  color: rgb(var(--muted-foreground));
+}
+.db-studio .field {
+  min-width: 0;
+}
+.db-studio .data-grid {
+  user-select: text;
+}
+.sql-current {
+  background: rgba(94, 109, 255, 0.055);
+}
+.sql-execution-line {
+  border-left: 2px solid #6875df;
+}
+.sql-link {
+  cursor: pointer;
+  text-decoration: underline;
+  color: #5080f6 !important;
+}

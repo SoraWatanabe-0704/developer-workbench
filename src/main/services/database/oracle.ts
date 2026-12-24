@@ -107,14 +107,31 @@ export class OracleAdapter implements DbAdapter {
     return this.config.username ? this.config.username.toUpperCase() : undefined
   }
 
+  private pinned?: oracledb.Connection
+  async begin(database?: string) {
+    const c = await this.ensure().getConnection()
+
+    this.pinned = c
+  }
+  async finish(commit: boolean) {
+    const c = this.pinned!
+    try {
+      await (commit ? c.commit() : c.rollback())
+    } finally {
+      this.pinned = undefined
+      await c.close()
+    }
+  }
+
   private async exec(sql: string, params: unknown[] = [], opts?: QueryOptions): Promise<RawQueryResult & { error?: ReturnType<typeof errorToFields> }> {
     const start = performance.now()
     let conn: oracledb.Connection | null = null
     try {
-      conn = await this.ensure().getConnection()
+      conn = this.pinned ?? await this.ensure().getConnection()
+      conn.callTimeout = opts?.timeoutMs || this.config.timeoutMs || 30000
       opts?.control?.check()
-      const selectedDb = opts?.database?.trim()
-      if (selectedDb && selectedDb.toUpperCase() !== (this.currentDatabase() || '')) {
+      const selectedDb = opts?.database?.trim() || this.currentDatabase()
+      if (selectedDb) {
         await conn.execute(`ALTER SESSION SET CURRENT_SCHEMA = ${quoteIdent('oracle', selectedDb)}`)
       }
       const maxRows = opts?.maxRows ?? 50000
@@ -123,7 +140,7 @@ export class OracleAdapter implements DbAdapter {
       const res = await conn.execute(sql, params as oracledb.BindParameters, {
         outFormat: oracledb.OUT_FORMAT_OBJECT,
         maxRows: maxRows + 1,
-        autoCommit: true
+        autoCommit: !this.pinned
       })
       if (res.metaData && res.metaData.length > 0) {
         const all = (res.rows ?? []) as unknown as Record<string, unknown>[]
@@ -150,7 +167,7 @@ export class OracleAdapter implements DbAdapter {
     } finally {
       await opts?.control?.detach()
       try {
-        await conn?.close()
+        if (!this.pinned) await conn?.close()
       } catch {
         /* ignore */
       }
@@ -158,7 +175,7 @@ export class OracleAdapter implements DbAdapter {
   }
 
   async query(sql: string, opts?: QueryOptions): Promise<RawQueryResult & { error?: ReturnType<typeof errorToFields> }> {
-    return this.exec(sql, [], opts)
+    return this.exec(sql, opts?.params ?? [], opts)
   }
 
   async queryStrict(sql: string, params: unknown[] = [], opts?: QueryOptions): Promise<RawQueryResult> {
@@ -196,8 +213,9 @@ export class OracleAdapter implements DbAdapter {
     const owner = (database || this.currentDatabase() || '').toUpperCase()
     const t = table.toUpperCase()
     const cols = await this.queryStrict(
-      `SELECT column_name, data_type, data_length, data_precision, data_scale, nullable, data_default, column_id
-       FROM all_tab_columns WHERE owner = :p1 AND table_name = :p2 ORDER BY column_id`,
+      `SELECT column_name, data_type, data_length, data_precision, data_scale, nullable, data_default, column_id,
+       (SELECT comments FROM all_col_comments k WHERE k.owner=c.owner AND k.table_name=c.table_name AND k.column_name=c.column_name) AS column_comment
+       FROM all_tab_columns c WHERE owner = :p1 AND table_name = :p2 ORDER BY column_id`,
       [owner, t]
     )
     const pk = await this.queryStrict(
@@ -246,6 +264,7 @@ export class OracleAdapter implements DbAdapter {
       return {
         name: String(r.COLUMN_NAME),
         dataType: dt,
+        comment:r.COLUMN_COMMENT?String(r.COLUMN_COMMENT):undefined,
         nullable: String(r.NULLABLE) === 'Y',
         defaultValue: r.DATA_DEFAULT !== null && r.DATA_DEFAULT !== undefined ? String(r.DATA_DEFAULT).trim() : null,
         primaryKey: pkSet.has(String(r.COLUMN_NAME)),
@@ -323,15 +342,19 @@ export class OracleAdapter implements DbAdapter {
     return runDelete(this, req)
   }
 
-  async explain(sql: string): Promise<ExplainResponse> {
+  async explain(sql: string, database?: string): Promise<ExplainResponse> {
     const start = performance.now()
+    let conn: oracledb.Connection | undefined
     try {
-      await this.queryStrict(`EXPLAIN PLAN SET STATEMENT_ID = 'WB_EXPLAIN' FOR ${sql}`)
-      const r = await this.queryStrict("SELECT PLAN_TABLE_OUTPUT AS line FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'WB_EXPLAIN', 'TYPICAL'))")
-      const planText = r.rows.map((x) => String(x.LINE ?? '')).join('\n')
+      conn=await this.ensure().getConnection()
+      const schema=database||this.currentDatabase()
+      if(schema)await conn.execute('ALTER SESSION SET CURRENT_SCHEMA = '+quoteIdent('oracle',schema))
+      await conn.execute(`EXPLAIN PLAN SET STATEMENT_ID = 'WB_EXPLAIN' FOR ${sql}`)
+      const rows=await conn.execute("SELECT PLAN_TABLE_OUTPUT AS line FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'WB_EXPLAIN', 'TYPICAL'))")
+      const planText=(rows.rows??[]).map(r=>String(r[0]??"")).join('\n')
       return { ok: true, dialect: 'oracle', planText, durationMs: performance.now() - start, source: 'native' }
     } catch (e) {
       return { ok: false, dialect: 'oracle', planText: '', durationMs: performance.now() - start, source: 'native', error: (e as Error).message }
-    }
+    } finally { await conn?.close() }
   }
 }

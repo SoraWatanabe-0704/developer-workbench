@@ -140,6 +140,7 @@ if (!gotLock) {
     ctx = createAppContext(userData)
     registerIpc(ctx)
     const mainWindow = createAppWindow(ctx, { primary: true })
+    mainWindow.webContents.once('did-finish-load', () => ctx?.portForward.startSaved())
     attachSmoke(mainWindow)
 
     app.on('activate', () => {

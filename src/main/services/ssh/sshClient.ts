@@ -1,4 +1,4 @@
-import { Client, type ConnectConfig } from 'ssh2'
+import { Client, type ClientChannel, type ConnectConfig } from 'ssh2'
 import { readFileSync } from 'fs'
 
 export interface SshEndpointOptions {
@@ -55,31 +55,54 @@ function buildAuth(opts: SshEndpointOptions): Partial<ConnectConfig> {
 export async function connectSshClient(
   opts: SshEndpointOptions,
   knownHosts: Record<string, string>,
-  jump?: SshEndpointOptions,
+  jump?: SshEndpointOptions | SshEndpointOptions[],
   onStatus?: (status: 'connecting' | 'connected' | 'disconnected' | 'error', message?: string) => void
 ): Promise<{ client: Client; jumpClient?: Client }> {
-  let jumpClient: Client | undefined
-  if (jump) {
-    const jumpRes = await openSingleClient(jump, knownHosts, undefined, onStatus)
-    jumpClient = jumpRes.client
+  const chain = [...(Array.isArray(jump) ? jump : jump ? [jump] : []), opts]
+  const clients: Client[] = []
+  const close = () => {
+    for (const client of clients.splice(0).reverse()) client.end()
   }
   try {
-    const { client } = await openSingleClient(opts, knownHosts, jumpClient, onStatus)
-    return { client, jumpClient }
-  } catch (e) {
-    try {
-      jumpClient?.end()
-    } catch {
-      /* ignore */
+    for (const endpoint of chain) {
+      const previous = clients.at(-1)
+      const stream = previous ? await openChannel(previous, endpoint.host, endpoint.port, 0) : undefined
+      const { client } = await openSingleClient(endpoint, knownHosts, stream, endpoint === opts ? onStatus : undefined)
+      clients.push(client)
+      client.once('close', close)
     }
+    return { client: clients.at(-1)!, jumpClient: clients.length > 1 ? clients[0] : undefined }
+  } catch (e) {
+    close()
     throw e
   }
+}
+
+export function openChannel(client: Client, host: string, port: number, source: number): Promise<ClientChannel> {
+  return new Promise((resolve, reject) => {
+    let expired = false
+    const timer = setTimeout(() => {
+      expired = true
+      reject(new Error('TCP timeout'))
+    }, 8000)
+    try {
+      client.forwardOut('127.0.0.1', source, host, port, (error, channel) => {
+        clearTimeout(timer)
+        if (error) return reject(error)
+        if (expired) return channel.destroy()
+        resolve(channel)
+      })
+    } catch (e) {
+      clearTimeout(timer)
+      reject(e)
+    }
+  })
 }
 
 function openSingleClient(
   opts: SshEndpointOptions,
   knownHosts: Record<string, string>,
-  sock: Client | undefined,
+  sock: ClientChannel | undefined,
   onStatus?: (status: 'connecting' | 'connected' | 'disconnected' | 'error', message?: string) => void
 ): Promise<{ client: Client }> {
   return new Promise((resolve, reject) => {
@@ -108,6 +131,7 @@ function openSingleClient(
       }
     })
     client.on('close', () => {
+      if (!settled) { settled = true; reject(new Error('SSH connection closed')) }
       onStatus?.('disconnected')
     })
     client.on('end', () => {
@@ -140,7 +164,7 @@ function openSingleClient(
       ...buildAuth(opts)
     }
     if (sock) {
-      config.sock = sock as unknown as never
+      config.sock = sock
     }
     try {
       client.connect(config)

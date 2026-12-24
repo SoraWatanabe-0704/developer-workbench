@@ -71,6 +71,9 @@ export class SqliteAdapter implements DbAdapter {
     return this.config.database || 'main'
   }
 
+  async begin() { this.ensure().exec('BEGIN') }
+  async finish(commit: boolean) { this.ensure().exec(commit ? 'COMMIT' : 'ROLLBACK') }
+
   private runQuery(sql: string, params: unknown[] = [], opts?: QueryOptions): RawQueryResult & { error?: ReturnType<typeof errorToFields> } {
     const db = this.ensure()
     const start = performance.now()
@@ -79,7 +82,11 @@ export class SqliteAdapter implements DbAdapter {
       const maxRows = opts?.maxRows ?? 50000
       if (stmt.reader) {
         const cols = stmt.columns().map((c) => c.name)
-        const raw = stmt.all(...params) as Record<string, unknown>[]
+        const raw: Record<string, unknown>[] = []
+        for (const row of stmt.iterate(...params)) {
+          raw.push(row as Record<string, unknown>)
+          if (raw.length > maxRows && stmt.readonly) break
+        }
         const truncated = raw.length > maxRows
         const sliced = truncated ? raw.slice(0, maxRows) : raw
         return {
@@ -112,7 +119,7 @@ export class SqliteAdapter implements DbAdapter {
   }
 
   async query(sql: string, opts?: QueryOptions): Promise<RawQueryResult & { error?: ReturnType<typeof errorToFields> }> {
-    return this.runQuery(sql, [], opts)
+    return this.runQuery(sql, opts?.params ?? [], opts)
   }
 
   async queryStrict(sql: string, params: unknown[] = [], opts?: QueryOptions): Promise<RawQueryResult> {
@@ -279,7 +286,7 @@ export class SqliteAdapter implements DbAdapter {
     return runDelete(this, req)
   }
 
-  async explain(sql: string): Promise<ExplainResponse> {
+  async explain(sql: string, database?: string): Promise<ExplainResponse> {
     const start = performance.now()
     const r = this.runQuery(`EXPLAIN QUERY PLAN ${sql}`)
     if (r.error) {

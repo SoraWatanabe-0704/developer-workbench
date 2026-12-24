@@ -12,6 +12,7 @@ import { ExpandableTextarea } from './ExpandableTextarea'
 interface Props {
   open: boolean
   initialKind?: ConnectionKind
+  forwardPreset?: { port: number; name: string; environmentId: string | null }
   /** 限定可选的连接类型（模块侧栏新建时只保留本类）；不传则展示全部类型 */
   kinds?: readonly ConnectionKind[]
   editId?: string | null
@@ -119,7 +120,7 @@ function SecretInput({
   )
 }
 
-export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, onClose, onSaved, onDeleted }: Props): React.JSX.Element {
+export function ConnectionModal({ open, initialKind = 'mysql', forwardPreset, kinds, editId, onClose, onSaved, onDeleted }: Props): React.JSX.Element {
   const kindOptions = useMemo<readonly ConnectionKind[]>(() => (kinds && kinds.length > 0 ? kinds : (Object.keys(CONNECTION_KIND_META) as ConnectionKind[])), [kinds])
   const environments = useApp((s) => s.environments)
   const refreshConnections = useApp((s) => s.refreshConnections)
@@ -166,17 +167,17 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
     } else {
       const k0 = kindOptions.includes(initialKind) ? initialKind : kindOptions[0]
       setKind(k0)
-      setName('')
+      setName(forwardPreset?.name ?? '')
       setGroup('')
-      setEnvironmentId(null)
+      setEnvironmentId(forwardPreset?.environmentId ?? null)
       setRemark('')
       setFavorite(false)
-      setCfg(defaultConfig(k0))
+      setCfg({ ...defaultConfig(k0), ...(forwardPreset && { host: '127.0.0.1', port: forwardPreset.port }) })
       setSecrets({})
       setRemoveSecrets([])
       setSecretKeys([])
     }
-  }, [open, editId, initialKind, kindOptions])
+  }, [open, editId, initialKind, kindOptions, forwardPreset])
 
   const isEdit = !!editId
   const isSavedSecret = (k: string): boolean => secretKeys.includes(k) && !removeSecrets.includes(k)
@@ -329,7 +330,7 @@ export function ConnectionModal({ open, initialKind = 'mysql', kinds, editId, on
                   disabled={isEdit}
                   onClick={() => {
                     setKind(k)
-                    setCfg(defaultConfig(k))
+                    setCfg({ ...defaultConfig(k), ...(forwardPreset && { host: '127.0.0.1', port: forwardPreset.port }) })
                     setSecrets({})
                     setRemoveSecrets([])
                     setResult(null)

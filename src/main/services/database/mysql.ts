@@ -89,15 +89,31 @@ export class MysqlAdapter implements DbAdapter {
     return this.config.database
   }
 
+  private pinned?: mysql.PoolConnection
+  async begin(database?: string) {
+    const c = await this.ensure().getConnection()
+    try { await c.beginTransaction() } catch (error) { c.destroy(); throw error }
+    this.pinned = c
+  }
+  async finish(commit: boolean) {
+    const c = this.pinned!
+    try {
+      await (commit ? c.commit() : c.rollback())
+    } finally {
+      this.pinned = undefined
+      c.destroy()
+    }
+  }
+
   private async exec(sql: string, params: unknown[] = [], opts?: QueryOptions): Promise<RawQueryResult & { error?: ReturnType<typeof errorToFields> }> {
     const start = performance.now()
     let conn: mysql.PoolConnection | null = null
     try {
       const pool = this.ensure()
       const timeout = opts?.timeoutMs ?? this.config.timeoutMs ?? 30000
-      const selectedDb = opts?.database?.trim()
+      const selectedDb = opts?.database?.trim() || this.currentDatabase()
       // 独占连接：便于记录 threadId 以支持取消正在执行的查询
-      conn = await pool.getConnection()
+      conn = this.pinned ?? await pool.getConnection()
       opts?.control?.check()
       if (selectedDb) {
         // 在同一个连接上先 USE 选中的库，保证后续语句默认落在这个库
@@ -113,7 +129,7 @@ export class MysqlAdapter implements DbAdapter {
           await admin.end()
         }
       })
-      const [rows, fields] = await conn.query({ sql, timeout, rowsAsArray: false }, params)
+      const [rows, fields] = await (params.length ? conn.execute({ sql, timeout, rowsAsArray: false }, params as mysql.ExecuteValues) : conn.query({ sql, timeout, rowsAsArray: false }))
       const maxRows = opts?.maxRows ?? 50000
       if (Array.isArray(rows)) {
         // 结果集（SELECT / SHOW / EXPLAIN）
@@ -148,12 +164,15 @@ export class MysqlAdapter implements DbAdapter {
       return { columns: [], rows: [], rowCount: 0, affectedRows: null, durationMs: performance.now() - start, error: errorToFields(e) }
     } finally {
       await opts?.control?.detach()
-      conn?.release()
+      if (!this.pinned) {
+        if (opts?.database && opts.database !== this.currentDatabase() || /^\s*use\b/i.test(sql)) conn?.destroy()
+        else conn?.release()
+      }
     }
   }
 
   async query(sql: string, opts?: QueryOptions): Promise<RawQueryResult & { error?: ReturnType<typeof errorToFields> }> {
-    return this.exec(sql, [], opts)
+    return this.exec(sql, opts?.params ?? [], opts)
   }
 
   async queryStrict(sql: string, params: unknown[] = [], opts?: QueryOptions): Promise<RawQueryResult> {
@@ -345,9 +364,9 @@ export class MysqlAdapter implements DbAdapter {
     return runDelete(this, req)
   }
 
-  async explain(sql: string): Promise<ExplainResponse> {
+  async explain(sql: string, database?: string): Promise<ExplainResponse> {
     const start = performance.now()
-    const r = await this.exec(`EXPLAIN ${sql}`)
+    const r = await this.exec(`EXPLAIN ${sql}`, [], { database })
     if (r.error) {
       return { ok: false, dialect: 'mysql', planText: '', durationMs: performance.now() - start, source: 'native', error: r.error.message }
     }

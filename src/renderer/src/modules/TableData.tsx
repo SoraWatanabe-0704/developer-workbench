@@ -1,3 +1,4 @@
+import { reference } from '@shared/sqlTools'
 import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
@@ -68,7 +69,7 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         database,
         schema,
         table,
-        page,
+        page: page-1,
         pageSize,
         filters,
         orderBy: orderBy ? [orderBy] : undefined
@@ -91,7 +92,7 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     let alive = true
     if (!connectionId || !table) return
     api.db
-      .tableStructure(connectionId, database, table)
+      .tableStructure(connectionId, database, table,schema)
       .then((s) => alive && setStructure(s))
       .catch(() => undefined)
     return () => {
@@ -276,7 +277,7 @@ export function TableData({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             size="sm"
             icon={<FileCode2 size={13} />}
             onClick={() => {
-              const q = conn?.kind === 'mysql' ? '`' + table + '`' : conn?.kind === 'sqlserver' ? `[${schema ?? 'dbo'}].[${table}]` : '"' + table + '"'
+              const q=reference({table,schema},(conn?.kind||'mysql') as DbDialect)
               openTab({ type: 'sql', title: `SQL · ${table}`, params: { connectionId, database, sql: `SELECT * FROM ${q};` } })
             }}
           >

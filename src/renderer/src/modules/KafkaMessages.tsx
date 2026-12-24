@@ -36,9 +36,9 @@ function Details({ row }: { row?: KafkaRow }) {
   </div>
 }
 
-export function KafkaMessages({ id, topic, count }: Props) {
-  const [form, setForm] = useState(initial)
-  const [advanced, setAdvanced] = useState(false)
+export function KafkaMessages({ id, topic, count,lookup }: Props & {lookup?:string}) {
+  const [form, setForm] = useState({...initial,contains:lookup||''})
+  const [advanced, setAdvanced] = useState(!!lookup)
   const [json, setJson] = useState('')
   const [error, setError] = useState('')
   const [running, setRunning] = useState<'live' | 'query' | null>(null)

@@ -16,7 +16,7 @@ export async function runInsert(adapter: DbAdapter, req: RowMutationRequest): Pr
   const vals = entries.map(([, v]) => pb.add(normalizeCellValue(v))).join(', ')
   const sql = `INSERT INTO ${tableSql} (${cols}) VALUES (${vals})`
   try {
-    const r = await adapter.queryStrict(sql, pb.params)
+    const r = await adapter.queryStrict(sql, pb.params, { database: req.database })
     return { ok: true, affectedRows: r.affectedRows ?? 0, sql }
   } catch (e) {
     return { ok: false, affectedRows: 0, sql, error: (e as Error).message }
@@ -37,7 +37,7 @@ export async function runUpdate(adapter: DbAdapter, req: RowMutationRequest): Pr
     .join(' AND ')
   const sql = `UPDATE ${tableSql} SET ${setSql} WHERE ${whereSql}`
   try {
-    const r = await adapter.queryStrict(sql, pb.params)
+    const r = await adapter.queryStrict(sql, pb.params, { database: req.database })
     return { ok: true, affectedRows: r.affectedRows ?? 0, sql }
   } catch (e) {
     return { ok: false, affectedRows: 0, sql, error: (e as Error).message }
@@ -55,7 +55,7 @@ export async function runDelete(adapter: DbAdapter, req: RowMutationRequest): Pr
     .join(' AND ')
   const sql = `DELETE FROM ${tableSql} WHERE ${whereSql}`
   try {
-    const r = await adapter.queryStrict(sql, pb.params)
+    const r = await adapter.queryStrict(sql, pb.params, { database: req.database })
     return { ok: true, affectedRows: r.affectedRows ?? 0, sql }
   } catch (e) {
     return { ok: false, affectedRows: 0, sql, error: (e as Error).message }
