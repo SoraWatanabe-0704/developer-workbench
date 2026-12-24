@@ -281,7 +281,9 @@ html.no-animations *::after {
 }
 .status-strip button { border-radius: 5px; padding: 3px 5px; }
 .status-strip button:hover { background: rgb(var(--muted)); }
-.tab-strip > div { scrollbar-width: thin; padding: 4px 6px; gap: 3px; }
+.tab-strip > div { padding: 4px 6px; gap: 3px; }
+.tab-scroll::-webkit-scrollbar { height: 5px; }
+.tab-scroll::-webkit-scrollbar-thumb { border-width: 1px; }
 .tab-item { border: 1px solid transparent; border-radius: 7px; }
 .tab-item:hover { background: rgb(var(--card) / .6); }
 .tab-item[data-active="true"] {

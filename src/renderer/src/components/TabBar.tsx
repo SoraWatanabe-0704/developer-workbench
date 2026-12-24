@@ -127,7 +127,7 @@ export function TabBar(): React.JSX.Element {
 
   return (
     <div className="tab-strip flex h-10 shrink-0 items-stretch border-b border-border bg-sidebar">
-      <div ref={strip} className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
+      <div ref={strip} className="tab-scroll flex min-w-0 flex-1 items-stretch overflow-x-auto overflow-y-hidden">
         {moduleTabs.map((t: WorkspaceTab) => {
           const active = t.id === activeTabId
           return (

@@ -768,7 +768,25 @@ async function verifyPersonal(win) {
       await visible(child,'.studio[data-page="'+key+'"]')
       assert.equal(await js(child,"!!document.querySelector('.studio h1')"),true)
     }
-    await js(child,`(()=>{const el=document.querySelector('select[aria-label=Split]');el.selectedIndex=1;el.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+    const tabMetrics = () => js(child, `(() => {
+      const strip = document.querySelector('.tab-item').parentElement
+      return {
+        count: strip.querySelectorAll('.tab-item').length,
+        horizontal: strip.scrollWidth > strip.clientWidth,
+        vertical: strip.scrollHeight - strip.clientHeight,
+        left: strip.scrollLeft
+      }
+    })()`)
+    const crowded = await tabMetrics()
+    assert.ok(crowded.horizontal)
+    assert.equal(crowded.vertical, 0, 'crowded tab strip must not scroll vertically')
+    assert.ok(crowded.left > 0, 'active tab scrolled into view')
+    await click(child, '.tab-item:first-child')
+    await until(async () => (await tabMetrics()).left < crowded.left, 'scroll back to the first tab')
+    await click(child, '.tab-item:last-of-type button')
+    await until(async () => (await tabMetrics()).count === crowded.count - 1, 'close a tab in an overflowing strip')
+    assert.equal((await tabMetrics()).vertical, 0, 'closing a tab preserves single-row layout')
+    await js(child,`(()=>{const el=document.querySelector('select[aria-label=Split]');el.selectedIndex=2;el.dispatchEvent(new Event('change',{bubbles:true}))})()`)
     await until(()=>js(child,"document.querySelectorAll('.studio').length===2"),'studio split')
     console.log('Electron passed: local toolbox, precise JSON, revision guard, encrypted snapshot, scheduler, all studio pages and split')
   } finally {child.destroy()}
