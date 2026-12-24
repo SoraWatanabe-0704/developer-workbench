@@ -3,7 +3,7 @@ import { join } from 'path'
 import { writeFileSync, mkdirSync } from 'fs'
 import { createAppContext, type AppContext } from './appContext'
 import { registerIpc } from './ipc'
-import { createAppWindow, focusExistingWindow, getPrimaryWindow } from './windowManager'
+import { createAppWindow, focusExistingWindow } from './windowManager'
 
 let ctx: AppContext | null = null
 
@@ -144,9 +144,13 @@ if (!gotLock) {
     attachSmoke(mainWindow)
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0 && ctx) {
-        const w = getPrimaryWindow() ?? createAppWindow(ctx, { primary: true })
-        w.show()
+      if (!ctx) return
+      if (BrowserWindow.getAllWindows().length === 0) {
+        // macOS 点击 Dock 重新打开：创建窗口后不要立刻 show()，
+        // 等渲染进程首屏就绪（window:rendererReady）后由 windowManager 显示，避免先闪空白/加载页
+        createAppWindow(ctx, { primary: true })
+      } else {
+        focusExistingWindow()
       }
     })
   })

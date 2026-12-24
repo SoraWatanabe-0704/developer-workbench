@@ -38,7 +38,7 @@ import { exportPostmanCollection } from './services/api/postman'
 import { SSH_HOST_KEY_PREFIX } from './appContext'
 import { parseEnvConnections } from './services/connectionImporter'
 import { ensureDemoDatabase } from './services/demoService'
-import { createAppWindow, getPrimaryWindow } from './windowManager'
+import { createAppWindow, getPrimaryWindow, markWindowRendererReady } from './windowManager'
 
 type Handler = (event: Electron.IpcMainInvokeEvent, ...args: never[]) => unknown
 
@@ -1196,6 +1196,11 @@ export function registerIpc(ctx: AppContext): void {
     return true
   })
   h('window:isMaximized', (event) => BrowserWindow.fromWebContents(event.sender)?.isMaximized() ?? false)
+  // 渲染进程首屏（数据初始化 + 当前标签页）已完成：通知窗口管理器安全显示窗口
+  h('window:rendererReady', (event) => {
+    markWindowRendererReady(event.sender)
+    return true
+  })
   // 新建窗口：可携带要恢复的标签页（“移到新窗口 / 在新窗口打开”）；返回新窗口的 webContents id
   h('window:new', (_e, init?: WindowInitPayload) => {
     const w = createAppWindow(ctx, { init })

@@ -29,6 +29,10 @@ const CASCADE_OFFSET = 32
 
 let primaryWindow: BrowserWindow | null = null
 let lastCreated: BrowserWindow | null = null
+/** 窗口创建后、渲染进程首屏就绪前的「待显示」回调（按 window.id） */
+const revealHooks = new Map<number, () => void>()
+/** 尚未完成首屏显示的窗口：禁止外部提前 show()，避免闪烁 */
+const pendingReveal = new Set<number>()
 
 function stateFilePath(): string {
   return join(app.getPath('userData'), 'window-state.json')
@@ -131,7 +135,8 @@ export function createAppWindow(ctx: AppContext, opts: CreateWindowOptions = {})
     minHeight: MIN_HEIGHT,
     show: false,
     frame: false,
-    backgroundColor: dark ? '#0f1115' : '#f6f7f9',
+    // 与 index.css 的 --background 保持一致，避免显示前/缩放时露出异色底
+    backgroundColor: dark ? '#0f131f' : '#f5f7fc',
     title: 'Developer Workbench',
     icon: join(__dirname, '../../resources/icon.png'),
     webPreferences: {
@@ -147,12 +152,57 @@ export function createAppWindow(ctx: AppContext, opts: CreateWindowOptions = {})
   lastCreated = win
   if (isPrimary) primaryWindow = win
 
-  win.once('ready-to-show', () => {
-    if (win.isDestroyed()) return
+  // 首帧阈值：ready-to-show 只代表首帧（可能是加载占位页）已绘制；
+  // 真正显示窗口需要等渲染进程完成初始化（含会话恢复、当前标签页渲染）后发来 signalReady，
+  // 否则 macOS 关闭窗口再重新打开时会先闪一下空白/加载页。
+  let revealed = false
+  let readyToShow = false
+  let rendererReady = false
+  let softFallbackTimer: ReturnType<typeof setTimeout> | null = null
+  let hardFallbackTimer: ReturnType<typeof setTimeout> | null = null
+
+  const reveal = (): void => {
+    if (win.isDestroyed() || revealed || !readyToShow || !rendererReady) return
+    revealed = true
+    pendingReveal.delete(win.id)
+    if (softFallbackTimer) {
+      clearTimeout(softFallbackTimer)
+      softFallbackTimer = null
+    }
+    if (hardFallbackTimer) {
+      clearTimeout(hardFallbackTimer)
+      hardFallbackTimer = null
+    }
     if (isPrimary && startMaximized) win.maximize()
     win.show()
-    if (!isPrimary) win.focus()
+    win.focus()
+  }
+
+  win.once('ready-to-show', () => {
+    readyToShow = true
+    reveal()
   })
+  pendingReveal.add(win.id)
+  revealHooks.set(win.id, () => {
+    rendererReady = true
+    reveal()
+  })
+  // 兜底：渲染进程异常或初始化过慢时，仍保证窗口最终可见
+  win.webContents.once('did-finish-load', () => {
+    if (revealed) return
+    softFallbackTimer = setTimeout(() => {
+      rendererReady = true
+      reveal()
+    }, 3500)
+  })
+  win.webContents.once('did-fail-load', () => {
+    rendererReady = true
+    reveal()
+  })
+  hardFallbackTimer = setTimeout(() => {
+    rendererReady = true
+    reveal()
+  }, 8000)
 
   // 窗口尺寸/最大化变化防抖保存（仅主窗口；退出前也会在 close 时再存一次）
   let saveTimer: ReturnType<typeof setTimeout> | null = null
@@ -175,6 +225,10 @@ export function createAppWindow(ctx: AppContext, opts: CreateWindowOptions = {})
 
   win.on('closed', () => {
     if (saveTimer) clearTimeout(saveTimer)
+    if (softFallbackTimer) clearTimeout(softFallbackTimer)
+    if (hardFallbackTimer) clearTimeout(hardFallbackTimer)
+    revealHooks.delete(win.id)
+    pendingReveal.delete(win.id)
     ctx.removeWindow(win)
     if (primaryWindow === win) primaryWindow = null
     if (lastCreated === win) lastCreated = null
@@ -204,11 +258,20 @@ export function getPrimaryWindow(): BrowserWindow | null {
   return primaryWindow && !primaryWindow.isDestroyed() ? primaryWindow : null
 }
 
+/** 渲染进程完成首屏（初始化 + 当前标签页渲染）后调用：安全地显示窗口，避免先闪空白/加载页 */
+export function markWindowRendererReady(sender: Electron.WebContents): void {
+  const win = BrowserWindow.fromWebContents(sender)
+  if (!win) return
+  revealHooks.get(win.id)?.()
+}
+
 /** 第二个实例启动时：聚焦已有的主窗口（若主窗口不存在则聚焦任一存活窗口） */
 export function focusExistingWindow(): void {
   const all = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed())
   const win = getPrimaryWindow() ?? all[0]
   if (!win) return
+  // 窗口尚未完成首屏显示（仍在后台初始化）：不要提前 show()，等 reveal() 时再显示并聚焦
+  if (pendingReveal.has(win.id)) return
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()

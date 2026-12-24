@@ -80,6 +80,8 @@ const api = {
     toggleMaximize: () => invoke<boolean>('window:toggleMaximize'),
     close: () => invoke<boolean>('window:close'),
     isMaximized: () => invoke<boolean>('window:isMaximized'),
+    /** 渲染进程首屏就绪后通知主进程显示窗口，避免关闭后重新打开时闪烁 */
+    signalReady: () => invoke<boolean>('window:rendererReady'),
     /** 打开新窗口；可携带要恢复的标签页（移到新窗口 / 在新窗口打开） */
     newWindow: (init?: WindowInitPayload) => invoke<number>('window:new', init),
     count: () => invoke<number>('window:count')

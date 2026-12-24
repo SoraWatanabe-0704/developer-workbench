@@ -128,6 +128,32 @@ function renderTab(tab: WorkspaceTab): React.JSX.Element {
 
 // ------------------------------ App ------------------------------
 
+let rendererReadySignaled = false
+
+/**
+ * 真实界面（初始化完成 + 会话恢复 + 当前标签页/懒加载模块渲染完成）首帧绘制后，
+ * 通知主进程显示窗口；避免 macOS 关闭窗口再打开时先闪一下加载页或空白页。
+ */
+function RevealWindowOnFirstPaint(): null {
+  useEffect(() => {
+    if (rendererReadySignaled) return
+    let raf1 = 0
+    let raf2 = 0
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        if (rendererReadySignaled) return
+        rendererReadySignaled = true
+        void api.win.signalReady().catch(() => undefined)
+      })
+    })
+    return () => {
+      cancelAnimationFrame(raf1)
+      cancelAnimationFrame(raf2)
+    }
+  }, [])
+  return null
+}
+
 export function App(): React.JSX.Element {
   const ready = useApp((s) => s.ready)
   const tabs = useApp((s) => s.tabs)
@@ -323,6 +349,7 @@ export function App(): React.JSX.Element {
               <div className="relative min-h-0 flex-1 overflow-hidden">
                 <div data-split-pane={secondary ? activeTab?.id : undefined} className={secondary?(vertical?'h-1/2 border-b':'h-full w-1/2 border-r'):'h-full'}>
                 <React.Suspense fallback={<div role="status" className="grid h-full place-items-center text-muted-foreground">{uiText('Common.Loading')}</div>}>
+                <RevealWindowOnFirstPaint />
                 {activeModule === 'dashboard' ? (
                   <ModuleErrorBoundary key="home" tabKey="home">
                     <Dashboard />
