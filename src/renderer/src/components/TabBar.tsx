@@ -1,3 +1,6 @@
+import {Split} from '../studio/Rail'
+import {studio,splitTab,reopen} from '../studio/state'
+import {tr} from '../lib/dbText'
 import { uiText } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -32,6 +35,7 @@ import { IconButton } from './ui'
 
 export function tabIcon(type: WorkspaceTabType): React.ReactNode {
   const icons: Record<WorkspaceTabType, React.ReactNode> = {
+    studio:<Braces size={13}/>,
     dashboard: <LayoutDashboard size={13} />,
     sql: <FileCode2 size={13} />,
     'table-data': <Table2 size={13} />,
@@ -111,7 +115,7 @@ export function TabBar(): React.JSX.Element {
   }, [menu])
 
   // Tab 只展示当前大分类（数据库 / 服务器 / Redis / ES / API）自己的标签页
-  const moduleTabs = tabs.filter((t) => moduleOfTab(t) === activeModule)
+  const moduleTabs = tabs.filter((t) => moduleOfTab(t) === activeModule).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned))
   const menuIdx = menu ? moduleTabs.findIndex((t) => t.id === menu.tab.id) : -1
   const rightCount = menuIdx >= 0 ? moduleTabs.length - menuIdx - 1 : 0
   const otherCount = moduleTabs.length - 1
@@ -129,6 +133,17 @@ export function TabBar(): React.JSX.Element {
           return (
             <div
               key={t.id}
+              draggable
+              onDragStart={e=>e.dataTransfer.setData('application/wb-tab',t.id)}
+              onDragOver={e=>e.preventDefault()}
+              onDrop={e=>{
+                const from=tabs.find(x=>x.id===e.dataTransfer.getData('application/wb-tab'))
+                if(!from||from.id===t.id)return
+                const next=tabs.filter(x=>x!==from)
+                next.splice(tabs.indexOf(t),0,from)
+                useApp.setState({tabs:next})
+              }}
+              style={{boxShadow:t.params.groupColor?'inset 0 -3px '+t.params.groupColor:undefined}}
               data-active={active}
               tabIndex={0}
               role="button"
@@ -152,7 +167,7 @@ export function TabBar(): React.JSX.Element {
                 e.preventDefault()
                 setActiveTab(t.id)
                 const w = 210
-                const h = 220
+                const h = 360
                 setMenu({ x: Math.min(e.clientX, Math.max(4, window.innerWidth - w - 4)), y: Math.min(e.clientY, Math.max(4, window.innerHeight - h)), tab: t })
               }}
               title={uiText('TabBar.RightClickToOpenOrMove', t.title)}
@@ -162,7 +177,7 @@ export function TabBar(): React.JSX.Element {
               )}
             >
               <span className={cn('shrink-0', active ? 'text-primary' : 'opacity-70')}>{tabIcon(t.type)}</span>
-              <span className="truncate tab-title">{t.title}</span>
+              <span className="truncate tab-title">{t.pinned?'● ':''}{t.title}</span>
               <button
                 className={cn('ml-1 flex h-4 w-4 shrink-0 items-center justify-center rounded focus-visible:opacity-100 hover:bg-muted', active || hoverId === t.id ? 'opacity-100' : 'opacity-0')}
                 onClick={(e) => {
@@ -178,8 +193,8 @@ export function TabBar(): React.JSX.Element {
         })}
         <button
           type="button"
-          title={activeModule === "kafka" ? "Kafka" : activeModule === "database" ? uiText('Common.NewSqlEditor') : uiText('TabBar.NewTerminalTab')}
-          onClick={() => activeModule === 'kafka'
+          title={activeModule==="studio"?"Toolbox":activeModule === "kafka" ? "Kafka" : activeModule === "database" ? uiText('Common.NewSqlEditor') : uiText('TabBar.NewTerminalTab')}
+          onClick={() => activeModule==='studio'?studio():activeModule === 'kafka'
             ? useApp.getState().openTab({ type: 'kafka', title: 'Kafka', params: { connectionId: moduleTabs.find(t => t.id === activeTabId)?.params.connectionId } })
             : activeModule === 'database'
             ? useApp.getState().openTab({ type: 'sql', title: uiText('Common.SqlEditor'), params: {} })
@@ -190,6 +205,7 @@ export function TabBar(): React.JSX.Element {
         </button>
       </div>
       <div className="flex items-center gap-0.5 border-l border-border px-1.5">
+        <Split />
         <IconButton size="sm" title={uiText('TabBar.CloseOtherTabsInThisModule')} disabled={!activeTabId || otherCount <= 0} onClick={() => useApp.getState().closeTabs((x) => moduleOfTab(x) === activeModule && x.id !== activeTabId)}>
           <X size={14} />
         </IconButton>
@@ -209,6 +225,10 @@ export function TabBar(): React.JSX.Element {
               <div className="truncate px-2 pb-1 pt-1 text-[10.5px] text-muted-foreground" title={menu.tab.title}>
                 {menu.tab.title}
               </div>
+              <div className="flex gap-2 p-2">{['','#06b6d4','#eab308','#8b5cf6','#e11d48'].map(c=><button key={c} title="Group" className="h-4 w-4 rounded-full border" style={{background:c}} onClick={()=>runAndClose(()=>useApp.getState().updateTabParams(menu.tab.id,{groupColor:c}))}/>)}</div>
+              <MenuItem icon={<Plus size={13}/>} label={tr('切换置顶','Toggle pin')} onClick={()=>runAndClose(()=>useApp.getState().updateTab(menu.tab.id,{pinned:!menu.tab.pinned}))}/>
+              <MenuItem icon={<ArrowRightLeft size={13}/>} label={tr('固定为副屏，再选择主标签','Keep as split pane')} onClick={()=>runAndClose(()=>splitTab(menu.tab,false))}/>
+              <MenuItem icon={<CopyPlus size={13}/>} label={tr('恢复关闭的标签','Reopen closed')} onClick={()=>runAndClose(reopen)}/>
               <MenuItem icon={<CopyPlus size={13} />} label={uiText('TabBar.OpenInNewWindow')} hint={uiText('TabBar.Copy')} onClick={() => runAndClose(() => void useApp.getState().openTabInNewWindow(menu.tab.id))} />
               <MenuItem icon={<AppWindow size={13} />} label={uiText('TabBar.MoveToNewWindow')} onClick={() => runAndClose(() => void useApp.getState().moveTabToWindow(menu.tab.id))} />
               <div className="my-1 h-px bg-border" />

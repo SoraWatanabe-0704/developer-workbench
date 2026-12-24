@@ -308,8 +308,29 @@ export class RedisService {
     return { key, type, ttl, value, size, truncated }
   }
 
-  async setString(connectionId: string, key: string, value: string, ttlSeconds?: number): Promise<void> {
+  async copyString(source:string,target:string,key:string) {
+    const [from,to]=await Promise.all([this.getClient(source),this.getClient(target)])
+    const start=Date.now()
+    const snapshot=await from.multi().getBuffer(key).pttl(key).exec()
+    const value=snapshot?.[0]?.[1],ttl=snapshot?.[1]?.[1]
+    if(!Buffer.isBuffer(value)||typeof ttl!=='number'||ttl===-2)throw Error('源 Key 不存在或不是 String')
+    const remaining=ttl-(Date.now()-start)
+    if(ttl!==-1&&remaining<=0)throw Error('源 Key 已过期')
+    const ok=ttl===-1?await to.set(key,value,'NX'):await to.set(key,value,'PX',remaining,'NX')
+    if(!ok)throw Error('目标 Key 已存在，未覆盖')
+  }
+
+  async setString(connectionId: string, key: string, value: string, ttlSeconds?: number, expected?:string): Promise<void> {
     const client = await this.getClient(connectionId)
+    if(expected!==undefined){
+      const result=await client.eval(`
+        if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end
+        if tonumber(ARGV[3])>0 then redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3])
+        else redis.call('SET',KEYS[1],ARGV[2]) end
+        return 1`,1,key,expected,value,Math.floor(ttlSeconds||0))
+      if(result!==1)throw Error('Key 已被其他客户端修改或已过期，请刷新后再保存')
+      return
+    }
     if (ttlSeconds && ttlSeconds > 0) await client.set(key, value, 'EX', Math.floor(ttlSeconds))
     else await client.set(key, value)
   }

@@ -1,3 +1,4 @@
+import {indexResources,studio,save,useStudio,inspect} from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Activity, Bot, Clock, Database, Eraser, Layers, Pencil, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react'
@@ -148,6 +149,7 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
 
   const selectKey = (k: string): void => {
     setSelKey(k)
+    setRecentKeys(prev=>[k,...prev.filter(x=>x!==k)].slice(0,20))
     void loadDetail(k)
   }
 
@@ -197,7 +199,11 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
   }, [selKey, detail])
 
   const value = detail?.value
-  const filteredKeys = useMemo(() => keys, [keys])
+  const [recentKeys,setRecentKeys]=useState<string[]>([])
+  const [branch,branchTo]=useState('')
+  const favorites=useStudio(s=>s.library.clips.filter(c=>c.kind==='Redis Key'&&c.tags===connectionId))
+  useEffect(()=>{for(const k of keys.slice(0,500))indexResources('$',{...tab,params:{connectionId,dbLookup:k.key}},[k.key])},[keys])
+  const filteredKeys = useMemo(() => keys.filter(k=>!branch||k.key.startsWith(branch)), [keys,branch])
 
   const doCreateKey = async (): Promise<void> => {
     if (!newKeyModal?.key.trim()) return toast('warning', uiText('RedisBrowser.EnterKeyName'))
@@ -271,6 +277,11 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-1">
+            <div className="flex gap-1 mb-1">
+              <select className="field-sm min-w-0 flex-1" value={branch} onChange={e=>branchTo(e.target.value)}>
+              <option value="">Key · 全部</option>{[...new Set(keys.flatMap(k=>k.key.split(':').slice(0,-1).map((_,i,a)=>a.slice(0,i+1).join(':')+':')))].sort().map(k=><option key={k}>{k}</option>)}</select>
+              <select className="field-sm max-w-20" value="" onChange={e=>selectKey(e.target.value)}><option value="">★</option><optgroup label="收藏">{favorites.map(c=><option key={c.id}>{c.name}</option>)}</optgroup><optgroup label="最近">{recentKeys.map(k=><option key={k}>{k}</option>)}</optgroup></select>
+            </div>
             {listErr && <div className="p-2 text-[12px] text-destructive break-all">{listErr}</div>}
             {!listErr && filteredKeys.length === 0 && !listLoading && <div className="p-4 text-center text-[12px] text-muted-foreground">{uiText('RedisBrowser.NoMatchingKeys')}</div>}
             {filteredKeys.map((k) => (
@@ -338,6 +349,8 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                     title={uiText('RedisBrowser.ShareKeyTypeTtlAndValue')}
                   >
                     {uiText('Common.Explain')}</Button>
+                  <button onClick={()=>void save(l=>({clips:favorites.some(c=>c.name===selKey)?l.clips.filter(c=>!(c.kind==='Redis Key'&&c.tags===connectionId&&c.name===selKey)):[{id:crypto.randomUUID(),kind:'Redis Key',name:selKey,tags:connectionId,body:selKey,project:'',versions:[]},...l.clips]}))}>{favorites.some(c=>c.name===selKey)?'★':'☆'}</button>
+                  <button onClick={()=>studio('redis',selKey,connectionId)}>Tools</button>
                   <IconButton size="sm" title={uiText('RedisBrowser.RefreshValue')} onClick={() => void loadDetail(selKey)}>
                     <RefreshCw size={13} />
                   </IconButton>
@@ -352,6 +365,8 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                   <div className="flex h-full flex-col gap-2">
                     <Textarea data-font-text="redis" data-font-scope="redis" className="field-mono min-h-[160px] flex-1 text-[12.5px]" value={strVal} onChange={(e) => setStrVal(e.target.value)} spellCheck={false} />
                     <div className="flex items-center justify-between">
+                      <button onClick={()=>inspect(strVal)}>JSON</button>
+                      <button onClick={()=>{useStudio.setState({compare:strVal});studio('compare',value.kind==='string'?value.value:'')}}>Diff</button>
                       <span className="text-[11.5px] text-muted-foreground">{strVal.length}  {uiText('RedisBrowser.Characters')} {new Blob([strVal]).size}  {uiText('RedisBrowser.Bytes')}</span>
                       <Button
                         variant="primary"
@@ -359,7 +374,9 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                         icon={<Save size={13} />}
                         onClick={async () => {
                           const t = Number(ttlInput)
-                          const ok = await act(() => api.redis.setString(connectionId, detail.key, strVal, t > 0 ? t : undefined), uiText('RedisBrowser.Saved'))
+                          if(value.kind!=='string'||detail.truncated)return
+                          if(!await confirm({title:'确认修改 '+detail.key+'？',message:'TTL '+t+' s',details:[value.value.slice(0,300),'→ '+strVal.slice(0,300)]}))return
+                          const ok = await act(() => api.redis.setString(connectionId, detail.key, strVal, t > 0 ? t : undefined,value.value), uiText('RedisBrowser.Saved'))
                           if (ok) void scanKeys(true)
                         }}
                       >

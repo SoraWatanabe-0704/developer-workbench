@@ -1,4 +1,5 @@
-import { Workflow, Database, LayoutDashboard, Layers, ScrollText, Send, Server, SlidersHorizontal, Boxes, Search, SquareTerminal } from 'lucide-react'
+import { studio } from '../studio/state'
+import { Wrench, Workflow, Database, LayoutDashboard, Layers, ScrollText, Send, Server, SlidersHorizontal, Boxes, Search, SquareTerminal } from 'lucide-react'
 import { useApp, type ModuleKey } from '../store/appStore'
 import { cn } from './ui'
 import { openLocalTerminal } from '../lib/terminal'
@@ -6,6 +7,7 @@ import { useT } from '../lib/i18n'
 
 const ITEMS: { key: ModuleKey; i18n: string; fallback: string; icon: React.ReactNode }[] = [
   { key: 'dashboard', i18n: 'nav.dashboard', fallback: '首页', icon: <LayoutDashboard size={18} /> },
+  { key: 'studio', i18n:'nav.studio', fallback:'开发工具箱',icon:<Wrench size={18}/> },
   { key: 'database', i18n: 'nav.database', fallback: '数据库', icon: <Database size={18} /> },
   { key: 'servers', i18n: 'nav.servers', fallback: '服务器', icon: <Server size={18} /> },
   { key: 'redis', i18n: 'nav.redis', fallback: 'Redis', icon: <Boxes size={18} /> },
@@ -32,6 +34,7 @@ export function ActivityBar(): React.JSX.Element {
           data-module={it.key}
           title={t(it.i18n) === it.i18n ? it.fallback : t(it.i18n)}
           onClick={() => {
+            if(it.key==='studio'&&!useApp.getState().tabs.some(t=>t.type==='studio')){studio();return}
             if (it.key === 'terminal') {
               const st = useApp.getState()
               const hasLocal = st.tabs.some((t) => t.type === 'terminal' && (t.params.termKind ?? 'local') !== 'ssh')

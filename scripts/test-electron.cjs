@@ -680,6 +680,100 @@ async function verifyDbStudio(win, connectionId) {
   }
 }
 
+async function verifySplitSql(win, connectionId) {
+  const tabs = ['left', 'right'].map(name=>({
+    type:'sql',title:name,params:{connectionId,sql:'SELECT 1 AS split_'+name}
+  }))
+  const child=await openWindow(win,{tabs})
+  try {
+    await visible(child,'.monaco-editor .view-line')
+    await js(child,`(()=>{const el=document.querySelector('select[aria-label=Split]');el.selectedIndex=2;el.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+    await until(()=>js(child, "document.querySelectorAll('[data-split-pane] .monaco-editor .view-line').length===2"), 'both SQL panes')
+    const press = n=>js(child,`document.querySelectorAll('[data-split-pane] .sql-toolbar')[${n}].dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true}))`)
+    const results = ()=>js(child,`[...document.querySelectorAll('[data-split-pane]')].map(el=>el.querySelector('.data-grid')?.innerText||'')`)
+    await press(1)
+    await until(async()=> (await results())[1].includes('split_right'),'right pane shortcut')
+    assert.equal((await results())[0],'')
+    await press(0)
+    await until(async()=> (await results())[0].includes('split_left'),'left pane shortcut')
+    const history = await js(child,'window.api.db.sqlHistory('+JSON.stringify(connectionId)+',10)')
+    assert.equal(history.filter(h=>/AS split_(left|right)/.test(h.sql)).length,2)
+    console.log('Electron passed: SQL keyboard isolation in split panes')
+  } finally {child.destroy()}
+}
+
+async function verifyPersonal(win) {
+  const child = await openWindow(win)
+  const run = a => js(child, 'window.api.studio.run('+JSON.stringify(a)+')')
+  try {
+    await click(child,'[data-module=studio]')
+    await visible(child,'.studio textarea')
+    await js(child, `(()=>{
+      const el=document.querySelector('.studio textarea')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,'{"id":90071992547409931234}')
+      el.dispatchEvent(new Event('input',{bubbles:true}))
+    })()`)
+    await click(child,'.studio .action')
+    await until(()=>js(child, "document.querySelector('.studio pre')?.innerText.includes('90071992547409931234')"), 'studio JSON precision')
+    await preview(child,'studio')
+    await click(child,'[data-studio-page=projects]')
+    await visible(child,'.studio[data-page="projects"] input[placeholder="Project"]')
+    await js(child, `(()=>{
+      const el=document.querySelector('.studio input[placeholder="Project"]')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'Demo Project')
+      el.dispatchEvent(new Event('input',{bubbles:true}))
+    })()`)
+    await click(child,'.studio .action')
+    await until(async()=> (await run({type:'load'})).library.projects.length===1,'saved project')
+    await click(child,'[data-studio-page=tools]')
+    await until(()=>js(child, "document.querySelector('.studio pre')?.innerText.includes('90071992547409931234')"), 'tool retained output')
+    const entry = await run({type:'load'})
+    assert.ok(entry.library.recent.includes('JSON'))
+    await assert.rejects(()=>run({type:'save',library:entry.library,revision:-1}))
+    const fixture = await js(child,`window.api.connections.create({kind:'redis',name:'Snapshot test',config:{host:'127.0.0.1',port:6379}})`)
+    const file=await run({type:'backup'})
+    assert.ok((await run({type:'status'})).backups.includes(file))
+    const bytes=fs.readFileSync(path.join(profile,'snapshots',file),'utf8')
+    assert.match(bytes,/^(ss|aes):/)
+    await js(child,'window.api.connections.remove('+JSON.stringify(fixture.id)+')')
+    const {dialog}=require('electron')
+    const real=dialog.showMessageBox
+    try {
+      dialog.showMessageBox=async opts=>({response:opts.message.includes('合并恢复')?1:0})
+      const result=await run({type:'restore',id:file})
+      assert.equal(result.connections,1)
+      assert.ok((await js(child,'window.api.connections.list()')).some(c=>c.id===fixture.id))
+      assert.equal((await run({type:'restore',id:file})).connections,0)
+    } finally {dialog.showMessageBox=real}
+    await js(child,'window.api.connections.remove('+JSON.stringify(fixture.id)+')')
+    const net=require('node:net')
+    const sock=net.createServer()
+    await new Promise(resolve=>sock.listen(0,'127.0.0.1',resolve))
+    const port=sock.address().port
+    await new Promise(resolve=>sock.close(resolve))
+    const job=await run({type:'mock',port,rules:[{method:'GET',path:'/debug',status:200,body:{ok:true}}]})
+    const target='http://127.0.0.1:'+port+'/debug'
+    assert.deepEqual(JSON.parse(await run({type:'request',method:'GET',headers:{},url:target})),{ok:true})
+    assert.match(await run({type:'read',id:job}),/GET \/debug 200/)
+    await run({type:'stop',id:job})
+    assert.equal((await run({type:'status'})).jobs.find(j=>j.id===job).state,'stopped')
+    await assert.rejects(()=>run({type:'git',target:profile,args:['reset']}))
+    await assert.rejects(()=>run({type:'docker',target:'x',args:['rm']}))
+    const s={id:'test',kind:'port',port:1234,cron:'0 9 * * *'}
+    await run({type:'schedule',schedule:s})
+    assert.ok((await run({type:'status'})).schedules[0].next>Date.now())
+    await run({type:'unschedule',id:'test'})
+    for(const key of ['projects','clips','notes','compare','mock','scenarios','proxy','openapi','es','redis','rabbit','rocket','logs','monitor','batch','docker','service','nacos','git','tasks','schedule','backup','ai']){
+      await click(child,'[data-studio-page="'+key+'"]')
+      await visible(child,'.studio[data-page="'+key+'"]')
+      assert.equal(await js(child,"!!document.querySelector('.studio h1')"),true)
+    }
+    await js(child,`(()=>{const el=document.querySelector('select[aria-label=Split]');el.selectedIndex=1;el.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+    await until(()=>js(child,"document.querySelectorAll('.studio').length===2"),'studio split')
+    console.log('Electron passed: local toolbox, precise JSON, revision guard, encrypted snapshot, scheduler, all studio pages and split')
+  } finally {child.destroy()}
+}
+
 async function verify(win) {
   await visible(win, '.home-start')
   await click(win, '.dialog-surface button[title="关闭"]')
@@ -709,6 +803,8 @@ async function verify(win) {
   await visible(large, '.data-grid tr[aria-rowindex="5001"]')
   assert.equal(await js(large, "document.querySelector('.data-grid tr[aria-rowindex=\"5001\"] td').textContent"), '5000')
   assert.deepEqual(await js(win, 'window.api.session.load()'), snapshot)
+  await verifyPersonal(win)
+  await verifySplitSql(win,connectionId)
   await verifyDbStudio(win, connectionId)
   await verifyFonts(win, large)
   await verifyDto(win, connectionId)

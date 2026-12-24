@@ -1188,6 +1188,9 @@ const SHORTCUT_META: { key: string; label: string; desc: string }[] = [
   { key: 'closeTab', get label() { return uiText('Settings.CloseTab') }, get desc() { return uiText('Settings.CloseActiveTab') } },
   { key: 'executeSql', get label() { return uiText('Settings.ExecuteSqlInTheEditor') }, get desc() { return uiText('Settings.RunCurrentOrSelectedStatement') } },
   { key: 'toggleAi', get label() { return uiText('Settings.ToggleAiAssistant') }, get desc() { return uiText('Settings.ToggleAiPanel') } },
+  {key:'studio',label:'开发工具箱 / Toolbox',desc:'打开开发工具'},
+  {key:'inspect',label:'JSON Inspector',desc:'将选中内容送到 JSON 工具'},
+  {key:'reopen',label:'恢复标签 / Reopen',desc:'重新打开上次关闭的标签'},
   { key: 'openSettings', get label() { return uiText('Settings.OpenSettings') }, get desc() { return uiText('Settings.GoToSettings') } }
 ]
 
@@ -1240,6 +1243,10 @@ function ShortcutsSection(): React.JSX.Element {
 
   return (
     <div>
+      <label className="mb-4 flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={!!settings.studioGlobal} onChange={e=>void updateSettings({studioGlobal:e.target.checked}).catch(e=>toast('error',String(e)))}/>
+        {settings.locale==='en-US'?'Open the toolbox even when the app is in the background':'允许在应用处于后台时使用开发工具箱快捷键'} · {shortcutLabel(settings.shortcuts.studio)}
+      </label>
       <SectionTitle title={uiText('Common.Shortcuts')} desc={uiText('Settings.ClickAShortcutAndPressThe')} />
       <Card className="!p-0">
         <table className="w-full text-[12.5px]">

@@ -18,6 +18,9 @@ import { OnboardingWizard } from './components/Onboarding'
 import { Dashboard } from './modules/Dashboard'
 import type { WorkspaceTab } from '@shared/types'
 
+import {useStudio,studio,error,load,reopen,inspect} from './studio/state'
+import {ScopeBar,StudioRail} from './studio/Rail'
+const Studio = React.lazy(() => import('./studio/Studio'))
 const Kafka = React.lazy(() => import('./modules/Kafka'))
 const SqlEditor = React.lazy(() => import('./modules/SqlEditor').then(m => ({ default: m.SqlEditor })))
 const TableData = React.lazy(() => import('./modules/TableData').then(m => ({ default: m.TableData })))
@@ -74,6 +77,7 @@ class ModuleErrorBoundary extends React.Component<{ tabKey: string; children: Re
 
 function renderTab(tab: WorkspaceTab): React.JSX.Element {
   switch (tab.type) {
+    case 'studio': return <Studio tab={tab} />
     case 'dashboard':
       return <Dashboard />
     case 'sql':
@@ -138,7 +142,11 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     void useApp.getState().init()
     void useAiStore.getState().refreshProviders()
+    void load().catch(error)
+    return api.studio.changed(rev=>{if(rev>useStudio.getState().revision)void load().catch(error)})
   }, [])
+
+  useEffect(()=>api.studio.onOpen(()=>studio()),[])
 
   // 主题
   useEffect(() => {
@@ -164,7 +172,8 @@ export function App(): React.JSX.Element {
   // 操作日志实时进入 store（最近操作列表）
   useEffect(() => {
     const off = api.events.onOperationLog((entry) => pushLog(entry))
-    return off
+    const transfers=api.events.onSftpProgress(p=>useStudio.setState(s=>({transfers:[p,...s.transfers.filter(x=>x.id!==p.id)].filter((x,i)=>i<40||x.status==='running')})))
+    return ()=>{off();transfers()}
   }, [pushLog])
 
   // 会话恢复：主窗口在标签页 / 模块变化后防抖保存到本地数据库
@@ -203,10 +212,17 @@ export function App(): React.JSX.Element {
 
   // 全局快捷键
   useEffect(() => {
+    let shift=0
     const handler = (e: KeyboardEvent): void => {
       const st = useApp.getState()
       if (!st.ready || e.isComposing || document.querySelector('.dialog-surface')) return
       const sc = st.settings.shortcuts
+      if(e.key==='Shift'&&!e.repeat){
+        if(Date.now()-shift<350){st.setPalette(true,'search');shift=0}else shift=Date.now()
+      }else shift=0
+      if(matchShortcut(e,sc.studio||'Mod+Shift+U')){e.preventDefault();studio();return}
+      if(matchShortcut(e,sc.inspect||'Mod+Shift+J')){e.preventDefault();inspect();return}
+      if(matchShortcut(e,sc.reopen||'Mod+Shift+T')){e.preventDefault();reopen();return}
       // Esc 关闭命令面板
       if (e.key === 'Escape' && st.paletteOpen) {
         st.setPalette(false)
@@ -265,11 +281,21 @@ export function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', handler)
   }, [])
 
+  const split=useStudio(s=>s.split)
+  const vertical=useStudio(s=>s.vertical)
+  const max=useStudio(s=>s.max)
+  useEffect(()=>{
+    const active=new Set(tabs.map(t=>t.id))
+    const s=useStudio.getState()
+    if(s.split&&!active.has(s.split))useStudio.setState({split:''})
+    if(Object.keys(s.drafts).some(k=>!active.has(k)))useStudio.setState({drafts:Object.fromEntries(Object.entries(s.drafts).filter(([id])=>active.has(id)))})
+  },[tabs])
   const isWorkspace = isWorkspaceModule(activeModule)
   // 首页 / 连接管理 / 环境管理不显示左侧栏；操作日志 / 设置 保留各自的分区导航侧栏
   const showSidebar = activeModule !== 'dashboard' && activeModule !== 'connections' && activeModule !== 'environments' && activeModule !== 'terminal'
   const activeTab = isWorkspace ? (tabs.find((t) => t.id === activeTabId) ?? null) : null
 
+  const secondary = isWorkspace && !max ? tabs.find(t=>t.id===split&&t.id!==activeTabId) : undefined
   if (!ready) {
     return (
       <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-background text-foreground">
@@ -285,7 +311,7 @@ export function App(): React.JSX.Element {
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <ActivityBar />
-        {showSidebar && (
+        {activeModule==='studio'? <StudioRail/>:showSidebar && (
           <ModuleErrorBoundary key="sidebar" tabKey="sidebar">
             <Sidebar />
           </ModuleErrorBoundary>
@@ -295,6 +321,7 @@ export function App(): React.JSX.Element {
           <div className="flex min-h-0 flex-1">
             <div className="flex min-w-0 flex-1 flex-col">
               <div className="relative min-h-0 flex-1 overflow-hidden">
+                <div data-split-pane={secondary ? activeTab?.id : undefined} className={secondary?(vertical?'h-1/2 border-b':'h-full w-1/2 border-r'):'h-full'}>
                 <React.Suspense fallback={<div role="status" className="grid h-full place-items-center text-muted-foreground">{uiText('Common.Loading')}</div>}>
                 {activeModule === 'dashboard' ? (
                   <ModuleErrorBoundary key="home" tabKey="home">
@@ -329,13 +356,18 @@ export function App(): React.JSX.Element {
                   </div>
                 )}
                 </React.Suspense>
+                </div>
+                {secondary&&<div data-split-pane={secondary.id} className={'absolute overflow-hidden '+(vertical?'inset-x-0 bottom-0 h-1/2':'inset-y-0 right-0 w-1/2')}>
+                  <ModuleErrorBoundary key={secondary.id} tabKey={secondary.id}><React.Suspense fallback={null}>{renderTab(secondary)}</React.Suspense></ModuleErrorBoundary>
+                </div>}
                 {/* 所有终端标签常驻挂载：切换标签或切换模块只隐藏，不清空会话；关闭标签卸载时才销毁 PTY */}
                 {tabs
                   .filter((t) => t.type === 'terminal')
                   .map((t) => {
-                    const visible = activeTab?.type === 'terminal' && activeTab.id === t.id
+                    const second=secondary?.id===t.id
+                    const visible = second||activeTab?.id===t.id
                     return (
-                      <div key={t.id} className={visible ? 'absolute inset-0 z-10' : 'hidden'}>
+                      <div key={t.id} className={visible ? 'absolute z-10 '+(!secondary?'inset-0':vertical?'inset-x-0 h-1/2 '+(second?'bottom-0':'top-0'):'inset-y-0 w-1/2 '+(second?'right-0':'left-0')) : 'hidden'}>
                         <ModuleErrorBoundary tabKey={t.id + ':' + t.type}>
                           <React.Suspense fallback={null}><TerminalView tab={t} active={visible} /></React.Suspense>
                         </ModuleErrorBoundary>

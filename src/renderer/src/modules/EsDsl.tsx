@@ -1,3 +1,4 @@
+import {inspect} from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { editor as MonacoEditor } from 'monaco-editor'
@@ -475,6 +476,7 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           </div>
 
           <div className="flex h-9 shrink-0 items-center gap-2 border-t border-border bg-panel px-3 text-[12px]">
+            <button className="text-primary" disabled={!result} onClick={()=>result&&inspect(JSON.stringify(result.raw))}>JSON ↗</button>
             <span className="text-muted-foreground">{uiText('EsDsl.PaginationAddsFromAndSizeUnless')}</span>
             <div className="ml-auto flex items-center gap-1">
               <Button variant="outline" size="xs" disabled={page <= 1 || running} onClick={() => void run(page - 1)}>{uiText('Common.Previous')}</Button>

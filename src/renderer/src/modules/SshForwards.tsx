@@ -1,3 +1,4 @@
+import {useScope} from '../studio/state'
 import { useEffect, useState } from 'react'
 import { Activity, ArrowRight, Download, Upload, Network, ArrowRightLeft, CheckCircle2, CircleAlert, CircleStop, Copy, CopyPlus, Pencil, Play, Plus, Radio, RefreshCw, RotateCw, Square, Trash2 } from 'lucide-react'
 import type { Connection, ForwardMode, PortForwardRule, PortForwardStatus, WorkspaceTab } from '@shared/types'
@@ -157,10 +158,11 @@ function RuleEditor({ initial, servers, close }: { initial: PortForwardRule; ser
 }
 
 export default function SshForwards({ tab }: { tab: WorkspaceTab }) {
-  const servers = useApp(s => s.connections).filter(c => c.kind === 'ssh')
+  const servers = useScope().connections.filter(c => c.kind === 'ssh')
   const toast = useApp(s => s.toast)
   const confirm = useApp(s => s.confirm)
-  const [rules, setRules] = useState<PortForwardStatus[]>([])
+  const [allRules, setRules] = useState<PortForwardStatus[]>([])
+  const rules = allRules.filter(r=>servers.some(c=>c.id===r.connectionId))
   const [draft, setDraft] = useState<PortForwardRule>()
   const [status, filter] = useState<typeof filters[number]>('all')
   const [server, select] = useState('')

@@ -18,6 +18,7 @@ export function uiText(key: keyof typeof zh, ...values: unknown[]): string {
 
 const messages: Record<Locale, Record<string, string>> = {
   'zh-CN': {
+    'nav.studio':'开发工具箱',
     'nav.dashboard': '首页',
     'nav.database': '数据库',
     'nav.servers': '服务器',
@@ -75,6 +76,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'common.loading': '加载中…'
   },
   'en-US': {
+    'nav.studio':'Toolbox',
     'nav.dashboard': 'Home',
     'nav.database': 'Databases',
     'nav.servers': 'Servers',

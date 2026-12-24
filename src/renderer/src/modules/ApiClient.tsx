@@ -1,3 +1,4 @@
+import {inspect} from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -173,7 +174,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const [reqId, setReqId] = useState(requestId)
   const [collectionId, setCollectionId] = useState(tab.params.collectionId ?? '')
   const [name, setName] = useState(tab.title)
-  const [cfg, setCfg] = useState<ApiRequestConfig | null>(null)
+  const [cfg, setCfg] = useState<ApiRequestConfig | null>(()=>tab.params.draftRequest?normalizeConfig(tab.params.draftRequest):null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -217,7 +218,10 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     try {
       const [es, act, hs] = await Promise.all([api.api.listEnvironments(), api.api.getActiveEnv(), api.api.history(60)])
       setEnvs(es)
-      setActiveEnv(act)
+      const existing=useApp.getState().tabs.find(t=>t.id===tab.id)?.params.apiEnvironment
+      const selected=existing===undefined?act:existing
+      setActiveEnv(selected)
+      if(existing===undefined)useApp.getState().updateTabParams(tab.id,{apiEnvironment:selected})
       setHistory(hs)
     } catch {
       /* ignore */
@@ -279,7 +283,19 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const save = useCallback(async (silent = false): Promise<boolean> => {
     const c = cfgRef.current
     const id = reqIdRef.current
-    if (!c || !id) return false
+    if(!c)return false
+    if(!id){
+      const collections=await api.api.listCollections()
+      const selected=collections.find(x=>x.id===collRef.current)
+      if(!selected){toast('warning','请先在片段库选择 API 集合');return false}
+      if(!await confirm({title:'保存到 '+selected.name+'？',message:nameRef.current}))return false
+      try{
+        const item=await api.api.createItem({name:nameRef.current,type:'request',collectionId:selected.id,data:c})
+        useApp.getState().updateTabParams(tab.id,{requestId:item.id,draftRequest:undefined})
+        bump()
+        return true
+      }catch(e){toast('error',errMsg(e));return false}
+    }
     setSaving(true)
     try {
       const updated = await api.api.updateItem(id, { name: nameRef.current.trim() || uiText('ApiClient.UntitledRequest'), data: c })
@@ -326,7 +342,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const send = useCallback(async (): Promise<void> => {
     const c = cfgRef.current
     const id = reqIdRef.current
-    if (!c || !id) return
+    if (!c || (!id&&!tab.params.draftRequest)) return
     if (!c.url.trim()) {
       toast('warning', uiText('ApiClient.EnterRequestUrl'))
       return
@@ -334,7 +350,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     setSending(true)
     setRespTab('body')
     try {
-      if (dirtyRef.current) await save(true)
+      if (id&&dirtyRef.current) await save(true)
       const { inheritedAuth, collectionVariables } = await resolveInherited(c)
       const res = await api.api.send({
         request: c,
@@ -342,7 +358,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         environmentId: envRef.current,
         collectionId: collRef.current || null,
         collectionVariables,
-        requestId: id,
+        requestId: id||null,
         recipeName: nameRef.current
       })
       setResponse(res)
@@ -367,6 +383,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     try {
       const next = await api.api.setActiveEnv(id || null)
       setActiveEnv(next)
+      useApp.getState().updateTabParams(tab.id,{apiEnvironment:next})
       toast('success', next ? uiText('ApiClient.Environment', envs.find((e) => e.id === next)?.name ?? next) : uiText('ApiClient.EnvironmentCleared'))
     } catch (e) {
       toast('error', errMsg(e))
@@ -973,6 +990,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                 <>
                   <button className={cn('h-5 rounded px-1.5 text-[11px]', bodyView === 'pretty' ? 'bg-muted font-medium' : 'text-muted-foreground')} onClick={() => setBodyView('pretty')}>Pretty</button>
                   <button className={cn('h-5 rounded px-1.5 text-[11px]', bodyView === 'raw' ? 'bg-muted font-medium' : 'text-muted-foreground')} onClick={() => setBodyView('raw')}>Raw</button>
+                  <button className="px-1 text-xs text-primary" onClick={()=>inspect(response.bodyText)}>JSON ↗</button>
                   <IconButton size="sm" title={uiText('ApiClient.CopyBody')} onClick={copyResponseBody}><Copy size={12} /></IconButton>
                 </>
               )}

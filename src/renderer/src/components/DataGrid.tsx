@@ -1,3 +1,4 @@
+import {inspect} from '../studio/state'
 import { resolveFont } from '@shared/fonts'
 import { useApp } from '../store/appStore'
 import { uiText } from '../lib/i18n'
@@ -116,7 +117,10 @@ export function DataGrid({ columns, rows, maxRows = 5000, dense, onContext,highl
                     )}
                     onClick={(e) => onCellClick?.(v, r, i, c, e)}
                     onContextMenu={e=>onContext?.(e,i,c)}
-                    onDoubleClick={() => onCellDoubleClick?.(v, r, c)}
+                    onDoubleClick={(event) => {
+                      if(event.altKey) inspect(cellText(v))
+                      else onCellDoubleClick?.(v, r, c)
+                    }}
                   >
                     {isNull ? 'NULL' : cellText(v)}
                   </td>

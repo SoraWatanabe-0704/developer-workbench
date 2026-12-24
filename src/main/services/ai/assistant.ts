@@ -47,6 +47,8 @@ export class AiAssistant {
 
   /** 月度 Token 预算检查（0 = 不限制） */
   assertBudget(): void {
+    const cost = this.deps.settings.getSettingRaw?.('studio.cost', 0)
+    if (cost > 0 && this.deps.usage.stats(0).monthCostUsd >= cost) throw Error('本月 AI 估算费用已达预算上限')
     const budget = Number(this.deps.settings.get().aiMonthlyTokenBudget) || 0
     if (budget > 0 && this.deps.usage.monthTokens() >= budget) {
       throw new Error(`已达到本月 AI Token 预算上限（${budget.toLocaleString()} tokens）。可在「设置 → AI 模型」中调整预算或清空用量统计。`)

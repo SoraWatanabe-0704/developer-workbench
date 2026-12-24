@@ -1049,6 +1049,7 @@ export interface AppSettings {
   uiScale: number
   animations: boolean
   sqlExecutionMode: SqlExecutionMode
+  studioGlobal?: boolean
   shortcuts: Record<string, string>
   layout: LayoutState
   knownHosts: Record<string, string>
@@ -1074,6 +1075,9 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SHORTCUTS: Record<string, string> = {
+  studio: 'Mod+Shift+U',
+  inspect: 'Mod+Shift+J',
+  reopen: 'Mod+Shift+T',
   globalSearch: 'Mod+P',
   commandPalette: 'Mod+Shift+P',
   newTab: 'Mod+T',
@@ -1141,6 +1145,7 @@ export interface BackupPayload {
 // ------------------------------ Workspace Tabs -----------------------------
 
 export type WorkspaceTabType =
+  | 'studio'
   | 'dashboard'
   | 'sql'
   | 'table-data'
@@ -1162,6 +1167,10 @@ export type WorkspaceTabType =
   | 'logs'
 
 export interface WorkspaceTabParams {
+  groupColor?: string
+  projectId?: string
+  apiEnvironment?:string|null
+  scopeEnv?:string
   focusColumn?: string
   dbLookup?: string
   lookupDb?:string

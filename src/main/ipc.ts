@@ -3,7 +3,7 @@ import { SqlJobs } from './services/sqlJobs'
 import * as kafka from './services/kafka'
 import type { KafkaQuery, KafkaSend } from '../shared/kafka'
 import { adjustFont, type FontScope } from '../shared/fonts'
-import { ipcMain, dialog, BrowserWindow, app, session } from 'electron'
+import { globalShortcut, ipcMain, dialog, BrowserWindow, app, session } from 'electron'
 import { QueryRegistry } from './services/database/queryControl'
 import { randomUUID } from 'crypto'
 import { readFileSync, writeFileSync } from 'fs'
@@ -27,6 +27,7 @@ import type {
   WorkspaceTab
 } from '../shared/types'
 import type { AppContext } from './appContext'
+import { StudioRuntime } from './services/studio/runtime'
 import { approvedSshExec, type ApproveCommand } from './services/ssh/approvedExec'
 import { connectSshClient, SshHostKeyError } from './services/ssh/sshClient'
 import { chatCompletionStream } from './services/ai/gateway'
@@ -101,6 +102,33 @@ export function registerIpc(ctx: AppContext): void {
 
   // ------------------------------- Settings --------------------------------
 
+  // Only the explicitly enabled toolbox shortcut is registered with the OS.
+  let globalTool = ''
+  const configureTool = (enabled:boolean, combo:string) => {
+    const next = enabled ? combo.replace(/^Mod\+/, 'CommandOrControl+') : ''
+    if (next === globalTool) return
+    if (next) {
+      if (!/^(CommandOrControl|Alt)\+/.test(next)) throw Error('系统快捷键需要 Ctrl / ⌘ 或 Alt 修饰键')
+      if (!globalShortcut.register(next, () => {
+        const win=ctx.getWindow()
+        if (!win) {
+          createAppWindow(ctx,{primary:true,init:{tabs:[{type:'studio',title:'Toolbox',params:{path:'tools'}}]}})
+          return
+        }
+        if (win.isMinimized()) win.restore()
+        win.show()
+        win.focus()
+        win.webContents.send('studio:open',null)
+      })) throw Error('系统快捷键冲突，请更换按键')
+    }
+    if (globalTool) globalShortcut.unregister(globalTool)
+    globalTool=next
+  }
+  const prefs=ctx.settings.get()
+  if(prefs.studioGlobal){
+    try{configureTool(true,prefs.shortcuts.studio)}catch{ctx.settings.update({studioGlobal:false})}
+  }
+  app.once('will-quit',()=>{if(globalTool)globalShortcut.unregister(globalTool)})
   h('settings:get', () => ctx.settings.get())
   h('settings:adjustFont', (_e, scope: FontScope, delta: -1 | 0 | 1) => {
     const saved = ctx.settings.update({ fontProfiles: adjustFont(ctx.settings.get(), scope, delta) })
@@ -108,6 +136,10 @@ export function registerIpc(ctx: AppContext): void {
     return saved.fontProfiles[scope]?.size ?? saved.editorFontSize
   })
   h('settings:update', (_e, patch: Partial<AppSettings>) => {
+    if(patch.shortcuts||patch.studioGlobal!==undefined){
+      const before=ctx.settings.get()
+      configureTool(patch.studioGlobal??!!before.studioGlobal,patch.shortcuts?.studio??before.shortcuts.studio)
+    }
     const saved = ctx.settings.update(patch)
     if ('apiProxyUrl' in patch) applyProxy(saved.apiProxyUrl)
     if ('mcpServerEnabled' in patch || 'mcpServerPort' in patch || 'mcpServerToken' in patch) {
@@ -448,6 +480,8 @@ export function registerIpc(ctx: AppContext): void {
     })
     return result.response === 1 && !win.isDestroyed() && !event.sender.isDestroyed()
   }
+  const studio = new StudioRuntime(ctx)
+  h('studio:run', (event, action: import('../shared/studio').Action) => studio.run(action, approvalFor(event)))
   h('ssh:exec', (event, connectionId: string, command: string, confirmed: boolean, aiGenerated: boolean) =>
     approvedSshExec(ctx, connectionId, command, confirmed, !!aiGenerated, approvalFor(event)))
 
@@ -657,8 +691,19 @@ export function registerIpc(ctx: AppContext): void {
   h('redis:keyspace', async (_e, connectionId: string) => ctx.redis.keyspace(connectionId))
   h('redis:dbsize', async (_e, connectionId: string) => ctx.redis.dbsize(connectionId))
   h('redis:getKey', async (_e, connectionId: string, key: string) => ctx.redis.getKey(connectionId, key))
-  h('redis:setString', async (_e, connectionId: string, key: string, value: string, ttl?: number) => {
-    await ctx.redis.setString(connectionId, key, value, ttl)
+  h('redis:copyString', async (event, source:string, target:string, key:string) => {
+    const src=ctx.conns.get(source),dest=ctx.conns.get(target)
+    const env=ctx.envs.get(dest?.environmentId)
+    if(!src||!dest||source===target||src.kind!=='redis'||dest.kind!=='redis'||env?.type==='production'||env?.isProduction)throw Error('请选择不同的非生产目标')
+    if(!await approvalFor(event)(dest.name, 'Redis · '+src.name+' → '+dest.name+' · SET NX '+JSON.stringify(key),['复制 String，保留剩余 TTL']))throw Error('取消复制')
+    const current=ctx.conns.get(target)
+    if(current?.updatedAt!==dest.updatedAt||ctx.conns.get(source)?.updatedAt!==src.updatedAt||ctx.envs.get(current.environmentId)?.isProduction||ctx.envs.get(current.environmentId)?.type==='production')throw Error('环境或连接已变化')
+    await ctx.redis.copyString(source,target,key)
+    ctx.opLog.log({module:'redis',connectionId:target,connectionName:dest.name,action:'复制 String',target:key,result:'success',userConfirmed:true})
+    return true
+  })
+  h('redis:setString', async (_e, connectionId: string, key: string, value: string, ttl?: number,expected?:string) => {
+    await ctx.redis.setString(connectionId, key, value, ttl,expected)
     return true
   })
   h('redis:setTtl', async (_e, connectionId: string, key: string, ttl: number) => {
@@ -1013,10 +1058,13 @@ export function registerIpc(ctx: AppContext): void {
 
   h('session:save', (event, state: import('../shared/types').SessionState) => {
     if (!isPrimary(event)) return false
-    ctx.settings.setSettingRaw('window.session', state)
+    ctx.settings.setSettingRaw('window.session', ctx.secure.encrypt(JSON.stringify(state)))
     return true
   })
-  h('session:load', (event) => isPrimary(event) ? ctx.settings.getSettingRaw<import('../shared/types').SessionState | null>('window.session', null) : null)
+  h('session:load', (event) => isPrimary(event) ? (() => {
+    const data = ctx.settings.getSettingRaw<string | import('../shared/types').SessionState | null>('window.session', null)
+    return typeof data === 'string' ? JSON.parse(ctx.secure.decrypt(data)) : data
+  })() : null)
 
   h('favorites:list', (_e, module: import('../shared/types').FavoriteModule, connectionId?: string | null) => ctx.favorites.list(module, connectionId))
   h('favorites:save', (_e, input: import('../shared/types').QueryFavoriteInput) => ctx.favorites.save(input))

@@ -1,3 +1,4 @@
+import {useScope} from '../../studio/state'
 import { uiText } from '../../lib/i18n'
 import { useState } from 'react'
 import {
@@ -30,7 +31,7 @@ import { SidebarHeader } from './DbSidebar'
 // ------------------------------ 连接管理（全部类型） ------------------------------
 
 export function ConnectionsSidebar(): React.JSX.Element {
-  const connections = useApp((s) => s.connections)
+  const connections = useScope().connections
   const refreshConnections = useApp((s) => s.refreshConnections)
   const toast = useApp((s) => s.toast)
   const confirm = useApp((s) => s.confirm)

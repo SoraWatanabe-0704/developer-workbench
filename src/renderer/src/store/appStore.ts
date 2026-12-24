@@ -14,7 +14,7 @@ import { DEFAULT_SETTINGS } from '@shared/types'
 import { decodeWindowInit } from '@shared/windowInit'
 import { api, errMsg, matchShortcut, uid } from '../lib/utils'
 
-export type ModuleKey = 'dashboard' | 'database' | 'servers' | 'redis' | 'elasticsearch' | 'kafka' | 'api' | 'terminal' | 'connections' | 'environments' | 'logs' | 'settings'
+export type ModuleKey = 'studio' | 'dashboard' | 'database' | 'servers' | 'redis' | 'elasticsearch' | 'kafka' | 'api' | 'terminal' | 'connections' | 'environments' | 'logs' | 'settings'
 
 export interface ToastItem {
   id: string
@@ -89,6 +89,8 @@ interface AppState {
   setLogsPath: (p: string) => void
   setSettingsPath: (p: string) => void
   openTab: (t: OpenTabInput) => string
+  scope:{current:string;env:string;api?:string}
+  closed: WorkspaceTab[]
   closeTab: (id: string) => void
   closeTabs: (predicate: (t: WorkspaceTab) => boolean) => void
   setActiveTab: (id: string) => void
@@ -151,6 +153,8 @@ export function moduleOfTab(tab: (Pick<WorkspaceTab, 'type'> & { params?: Worksp
     case 'sftp':
     case 'file-editor':
       return 'servers'
+    case 'studio':
+      return 'studio'
     case 'dashboard':
       return 'dashboard'
     default:
@@ -160,7 +164,7 @@ export function moduleOfTab(tab: (Pick<WorkspaceTab, 'type'> & { params?: Worksp
 
 /** 仅这些大分类使用多标签工作区；首页 / 连接管理 / 环境管理 / 操作日志 / 设置 为整页，不参与 Tab */
 export function isWorkspaceModule(m: ModuleKey): boolean {
-  return m === 'database' || m === 'servers' || m === 'redis' || m === 'elasticsearch' || m === 'kafka' || m === 'api' || m === 'terminal'
+  return m === 'studio' || m === 'database' || m === 'servers' || m === 'redis' || m === 'elasticsearch' || m === 'kafka' || m === 'api' || m === 'terminal'
 }
 
 export const useApp = create<AppState>((set, get) => ({
@@ -281,6 +285,9 @@ export const useApp = create<AppState>((set, get) => ({
         }
       })
     } catch (e) {
+      if (patch.shortcuts||patch.studioGlobal!==undefined) {
+        set({settings:{...get().settings,shortcuts:prev.shortcuts,studioGlobal:prev.studioGlobal}})
+      }
       get().toast('error', uiText('Feedback.SaveSettings') + errMsg(e))
     }
   },
@@ -320,6 +327,11 @@ export const useApp = create<AppState>((set, get) => ({
   openTab(t) {
     const s = get()
     const mod = moduleOfTab(t)
+    if (s.ready && t.type!=='studio') {
+      const {current,env,api}=s.scope
+      const params={projectId:current,scopeEnv:env,...(t.type==='api'&&api?{apiEnvironment:api}:{}),...t.params}
+      t={...t,params,dedupeKey:t.dedupeKey&&(current||env)?JSON.stringify([current,env,t.dedupeKey]):t.dedupeKey}
+    }
     if (t.dedupeKey) {
       const existing = s.tabs.find((x) => s.tabKeys[x.id] === t.dedupeKey)
       if (existing) {
@@ -346,10 +358,13 @@ export const useApp = create<AppState>((set, get) => ({
     return id
   },
 
+  scope:{current:'',env:''},
+  closed: [],
   closeTab(id) {
     const s = get()
     const target = s.tabs.find((t) => t.id === id)
     if (!target) return
+    set({ closed: [target, ...s.closed].slice(0, 10) })
     const mod = moduleOfTab(target)
     const before = s.tabs.filter((t) => moduleOfTab(t) === mod)
     const idx = before.findIndex((t) => t.id === id)
@@ -371,7 +386,7 @@ export const useApp = create<AppState>((set, get) => ({
     const tabKeys = { ...s.tabKeys }
     removed.forEach((t) => delete tabKeys[t.id])
     const activeByModule = { ...s.activeByModule }
-    for (const mod of ['database', 'servers', 'redis', 'elasticsearch', 'kafka', 'api', 'terminal'] as ModuleKey[]) {
+    for (const mod of ['studio', 'database', 'servers', 'redis', 'elasticsearch', 'kafka', 'api', 'terminal'] as ModuleKey[]) {
       const modTabs = tabs.filter((t) => moduleOfTab(t) === mod)
       const cur = activeByModule[mod]
       if (cur && !modTabs.some((t) => t.id === cur)) activeByModule[mod] = modTabs[modTabs.length - 1]?.id ?? null
@@ -379,7 +394,7 @@ export const useApp = create<AppState>((set, get) => ({
     const activeTabId = s.activeModule && isWorkspaceModule(s.activeModule)
       ? (activeByModule[s.activeModule] ?? null)
       : s.activeTabId
-    set({ tabs, tabKeys, activeTabId, activeByModule })
+    set({ tabs, tabKeys, activeTabId, activeByModule,closed:[...removed.reverse(),...s.closed].slice(0,10) })
   },
 
   setActiveTab(id) {

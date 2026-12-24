@@ -1,3 +1,4 @@
+import {useScope,useStudio,studio,title,pages,known} from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { indexedTables, loadObjects } from '../lib/tableIndex'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -41,7 +42,8 @@ export function CommandPalette(): React.JSX.Element | null {
   const open = useApp((s) => s.paletteOpen)
   const mode = useApp((s) => s.paletteMode)
   const setPalette = useApp((s) => s.setPalette)
-  const connections = useApp((s) => s.connections)
+  const {connections,p}=useScope()
+  const clips=useStudio(s=>s.library.clips)
   const setActiveModule = useApp((s) => s.setActiveModule)
   const openTab = useApp((s) => s.openTab)
   const updateSettings = useApp((s) => s.updateSettings)
@@ -178,6 +180,7 @@ export function CommandPalette(): React.JSX.Element | null {
       }
     }
     for (const it of apiItems) {
+      if(p&&!p.collections.includes(it.collectionId))continue
       items.push({
         id: 'api:' + it.id,
         group: uiText('CommandPalette.ApiRequests'),
@@ -194,18 +197,25 @@ export function CommandPalette(): React.JSX.Element | null {
   }, [connections, apiItems, setActiveModule, openTab, settings.locale])
 
   const q = query.trim().toLowerCase()
-  const isCommandMode = mode === 'commands' || query.startsWith('>')
-  const cleanQ = query.startsWith('>') ? query.slice(1).trim().toLowerCase() : q
+  const prefix=/^[@#:/$◉!~>]/.test(q)?q[0]:''
+  const isCommandMode = prefix==='>'||(!prefix&&mode==='commands')
+  const cleanQ = prefix ? query.slice(1).trim().toLowerCase() : q
 
   const results = useMemo((): PaletteItem[] => {
-    const pool = isCommandMode ? paletteItems : [...paletteItems.filter(p => p.group === uiText('Common.Actions')).slice(0, 3), ...searchItems]
+    const extras:PaletteItem[]=[
+      ...Object.keys(pages).map(key=>({id:'!'+key,title:title(key),subtitle:key,group:'Tools',run:()=>studio(key)})),
+      ...clips.filter(c=>!p||!c.project||c.project===p.id).map(c=>({id:'~'+c.id,title:c.name,subtitle:c.tags,group:c.kind,run:()=>studio(c.kind==='Markdown'?'notes':'clips',undefined,c.id)})),
+      ...[...known].filter(([,v])=>connections.some(c=>c.id===v.tab.params.connectionId)).map(([id,v])=>({id,title:v.title,subtitle:v.tab.title,group:id[0],run:()=>openTab(v.tab)}))
+    ]
+    const pool = isCommandMode ? paletteItems : [...paletteItems.filter(p => p.group === uiText('Common.Actions')).slice(0, 3), ...searchItems,...extras]
     const tokens = cleanQ.split(/\s+/)
     const matches = (text: string): boolean => {
       const lower = text.toLowerCase()
       return tokens.every(token => lower.includes(token))
     }
-    const found = pool.filter(it => matches([it.title, it.subtitle, it.group].join(' '))).slice(0, 60)
-    if (!isCommandMode) {
+    const recent=JSON.parse(sessionStorage.getItem('palette.recent')||'[]') as string[]
+    const found = pool.filter(it=>!prefix||isCommandMode||it.id.startsWith(prefix==='@'?'conn:':prefix==='/'?'api:':prefix)).filter(it => matches([it.title, it.subtitle, it.group].join(' '))).sort((a,b)=>(recent.includes(a.id)?recent.indexOf(a.id):100)-(recent.includes(b.id)?recent.indexOf(b.id):100)).slice(0, 60)
+    if (!isCommandMode&&(!prefix||prefix==='#')) {
       for (const group of tables) {
         const conn = connections.find(c => c.id === group.connectionId && c.updatedAt === group.version)
         if (!conn || Date.now() >= group.expires) continue
@@ -223,7 +233,7 @@ export function CommandPalette(): React.JSX.Element | null {
       }
     }
     return found
-  }, [isCommandMode, paletteItems, searchItems, cleanQ, tables, connections, openTab])
+  }, [prefix,clips,p,isCommandMode, paletteItems, searchItems, cleanQ, tables, connections, openTab])
 
   useEffect(() => {
     setIndex(0)
@@ -238,6 +248,10 @@ export function CommandPalette(): React.JSX.Element | null {
 
   const execute = (it: PaletteItem | undefined): void => {
     if (!it) return
+    if(!it.id.startsWith('$')&&!it.id.startsWith(':')&&!it.id.startsWith('◉')){
+      const recent=JSON.parse(sessionStorage.getItem('palette.recent')||'[]') as string[]
+      sessionStorage.setItem('palette.recent',JSON.stringify([it.id,...recent.filter(id=>id!==it.id)].slice(0,12)))
+    }
     setPalette(false)
     // 延迟到面板关闭后执行，避免焦点问题
     setTimeout(() => it.run(), 0)
@@ -273,7 +287,7 @@ export function CommandPalette(): React.JSX.Element | null {
           <input
             ref={inputRef}
             className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-muted-foreground"
-            placeholder={isCommandMode ? uiText('CommandPalette.SearchCommands') : uiText('CommandPalette.SearchConnectionsTablesOrRequestsType')}
+            placeholder={isCommandMode ? uiText('CommandPalette.SearchCommands') : '@连接  #表  :字段  /API  $Redis  ◉Kafka  !工具  ~片段  >命令'}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {

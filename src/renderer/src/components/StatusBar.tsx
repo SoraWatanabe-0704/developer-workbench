@@ -1,3 +1,4 @@
+import { ScopeBar } from '../studio/Rail'
 import { uiText } from '../lib/i18n'
 import { useAiStore } from '../store/aiStore'
 import { Bot, CircleDot, Database, Layers, PanelBottom, Presentation, ShieldAlert } from 'lucide-react'
@@ -29,6 +30,7 @@ export function StatusBar(): React.JSX.Element {
   return (
     <div className="status-strip flex h-[30px] shrink-0 items-center justify-between border-t border-border bg-card px-2.5 text-[11.5px] text-muted-foreground">
       <div className="flex min-w-0 items-center gap-3">
+        <ScopeBar />
         {conn ? (
           <span className="flex min-w-0 items-center gap-1.5 text-foreground/80">
             <Database size={12} />

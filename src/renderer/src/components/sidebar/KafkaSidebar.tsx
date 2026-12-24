@@ -1,3 +1,4 @@
+import {useScope} from '../../studio/state'
 import { useState } from 'react'
 import { Pencil, Plus, Workflow } from 'lucide-react'
 import type { Connection } from '@shared/types'
@@ -10,7 +11,7 @@ import { ConnectionModal } from '../ConnectionModal'
 const kinds = ['kafka'] as const
 
 export function KafkaSidebar() {
-  const connections = useApp(s => s.connections).filter(c => c.kind === 'kafka')
+  const connections = useScope().connections.filter(c => c.kind === 'kafka')
   const active = useApp(s => s.tabs.find(t => t.id === s.activeTabId)?.params.connectionId)
   const openTab = useApp(s => s.openTab)
   const envs = useApp(s => s.environments)

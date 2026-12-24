@@ -1,3 +1,4 @@
+import {useScope} from '../../studio/state'
 import { tr } from '../../lib/dbText'
 import { uiText } from '../../lib/i18n'
 import { loadObjects } from '../../lib/tableIndex'
@@ -447,7 +448,7 @@ function DbConnItem({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
 }
 
 export function DatabaseSidebar(): React.JSX.Element {
-  const connections = useApp((s) => s.connections)
+  const connections = useScope().connections
   const [modal, setModal] = useState<{ open: boolean; kind?: Connection['kind']; editId?: string | null }>({ open: false })
   const [compareOpen, setCompareOpen] = useState(false)
   const [dumpMode, setDumpMode] = useState<'dump' | 'restore' | null>(null)
@@ -534,7 +535,7 @@ function SshConnRow({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
 }
 
 export function ServersSidebar(): React.JSX.Element {
-  const connections = useApp((s) => s.connections)
+  const connections = useScope().connections
   const [modal, setModal] = useState<{ open: boolean; editId?: string | null }>({ open: false })
   const [menu, setMenu] = useState<{ x: number; y: number; id: string }>()
   const openForwards = (connectionId?: string) => {
@@ -589,7 +590,7 @@ export function ServersSidebar(): React.JSX.Element {
 // ------------------------------ Redis 浏览器 ------------------------------
 
 export function RedisSidebar(): React.JSX.Element {
-  const connections = useApp((s) => s.connections)
+  const connections = useScope().connections
   const openTab = useApp((s) => s.openTab)
   const [modal, setModal] = useState<{ open: boolean; editId?: string | null }>({ open: false })
   const list = connections.filter((c) => c.kind === 'redis').sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
@@ -710,7 +711,7 @@ function EsConnItem({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
 }
 
 export function EsSidebar(): React.JSX.Element {
-  const connections = useApp((s) => s.connections)
+  const connections = useScope().connections
   const [modal, setModal] = useState<{ open: boolean; editId?: string | null }>({ open: false })
   const [adminOpen, setAdminOpen] = useState(false)
   const list = connections.filter((c) => c.kind === 'elasticsearch').sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))

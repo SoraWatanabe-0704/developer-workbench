@@ -55,7 +55,7 @@ interface AiState {
   deleteConversation: (id: string) => Promise<void>
   persistConversation: () => Promise<void>
   setProvider: (id: string | null) => void
-  send: (text: string, opts?: { context?: AiContextSection[]; systemPrompt?: string }) => Promise<boolean>
+  send: (text: string, opts?: { context?: AiContextSection[]; systemPrompt?: string; providerId?:string }) => Promise<boolean>
   clear: () => void
   addContext: (sec: AiContextSection) => void
   upsertContexts: (secs: AiContextSection[]) => void
@@ -308,7 +308,7 @@ export const useAiStore = create<AiState>((set, get) => {
         requestId: reqId
       })
       try {
-        await api.ai.chat({ requestId: reqId, providerId: get().providerId ?? undefined, messages: history, context, systemPrompt: opts?.systemPrompt })
+        await api.ai.chat({ requestId: reqId, providerId: opts?.providerId ?? get().providerId ?? undefined, messages: history, context, systemPrompt: opts?.systemPrompt })
         return true
       } catch (e) {
         reqToMsg.delete(reqId)

@@ -1,3 +1,4 @@
+import {inspect,useStudio} from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Bot, Check, Clock, Eraser, Eye, FileText, Paperclip, Plus, RefreshCw, Send, ShieldCheck, Sparkles, SquareTerminal, Trash2, Upload, Wrench, X } from 'lucide-react'
@@ -177,6 +178,11 @@ export function AiPanel(): React.JSX.Element {
   const [skillEdit, setSkillEdit] = useState<{ id?: string; name: string; description: string; inputHint: string; systemPrompt: string } | null>(null)
   const [activeSkill, setActiveSkill] = useState<CustomSkill | null>(null)
   const [input, setInput] = useState('')
+  useEffect(()=>{
+    const fill=(e:Event)=>setInput(s=>[s,(e as CustomEvent<string>).detail].filter(Boolean).join('\n'))
+    window.addEventListener('studio-ai',fill)
+    return ()=>window.removeEventListener('studio-ai',fill)
+  },[])
   const [dragging, setDragging] = useState(false)
   const [refreshingKey, setRefreshingKey] = useState<string | null>(null)
   const [usage, setUsage] = useState<AiUsageStats | null>(null)
@@ -200,6 +206,11 @@ export function AiPanel(): React.JSX.Element {
       ? String(activeTab.params.path || activeTab.params.title || activeTab.id)
       : null
   const agentMode = !!(generalAgent || sshConn || localTermId)
+  const route = useStudio(s=>s.library.routes[activeModule])
+  const [override,setOverride] = useState(false)
+  useEffect(()=>setOverride(false),[activeModule,route])
+  const routed = !agentMode && !override && providers.some(p=>p.id===route)
+  const chatProvider = routed ? route : providerId
   const localShell = localTermId ? String(activeTab?.params.shell || 'bash') : ''
   const localTermLabel = localTermId ? uiText('AiPanel.LocalTerminal', localShell) : ''
 
@@ -286,7 +297,7 @@ export function AiPanel(): React.JSX.Element {
       return
     }
     setInput('')
-    const ok = await send(t, activeSkill ? { systemPrompt: activeSkill.systemPrompt } : undefined)
+    const ok = await send(t, {systemPrompt:activeSkill?.systemPrompt,providerId:chatProvider??undefined})
     if (ok && activeSkill) setActiveSkill(null)
     if (!ok && useAiStore.getState().providers.length > 0) toast('info', uiText('AiPanel.Tip'))
   }
@@ -394,7 +405,7 @@ export function AiPanel(): React.JSX.Element {
       </div>
 
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-        <Select disabled={!providers.length} className="h-7 min-w-0 flex-1 text-[12px]" value={providerId ?? ''} onChange={(e) => setProvider(e.target.value || null)}>
+        <Select disabled={!providers.length} className="h-7 min-w-0 flex-1 text-[12px]" value={chatProvider ?? ''} onChange={(e) => {setOverride(true);setProvider(e.target.value || null)}}>
           {providers.length === 0 && <option value="">{uiText('AiPanel.NoModelConfigured')}</option>}
           {providers.map((p) => (
             <option key={p.id} value={p.id}>
@@ -572,6 +583,7 @@ export function AiPanel(): React.JSX.Element {
               <button onClick={() => setActiveSkill(null)} title={uiText('AiPanel.ClearSkill')}><X size={11} /></button>
             </div>
           )}
+          <button className="text-[11px] text-muted-foreground hover:text-primary" disabled={!input} onClick={()=>inspect(input)}>JSON ↗</button>
           <textarea
             className="block max-h-[160px] min-h-[64px] w-full resize-none bg-transparent px-3 py-2 text-[13px] leading-relaxed outline-none placeholder:text-muted-foreground/60"
             placeholder={generalAgent ? uiText('AiPanel.DescribeATaskEachToolCall') : sshConn ? uiText('AiPanel.AskTheSshAgentEnterTo') : localTermId ? uiText('AiPanel.AskTheLocalAgentEnterTo') : activeSkill ? (activeSkill.inputHint || uiText('AiPanel.EnterInputFor', activeSkill.name)) : uiText('AiPanel.AskAiEnterToSendShift')}

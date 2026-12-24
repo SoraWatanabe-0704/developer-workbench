@@ -101,6 +101,17 @@ Use the environment menu at the top of the API client to define variables such a
 
 Authentication options include Bearer, Basic, API key, and OAuth 2.0 client credentials. Request bodies can contain JSON, form data, files, binary data, or raw text. The script sandbox provides `pm.test` and `pm.expect`. The collection runner executes requests in sequence and summarizes assertions, status codes, and timings.
 
+## Personal developer center
+
+Open the wrench icon or press `Mod+Shift+U`. Background activation is optional under Settings → Shortcuts. Press Shift twice to search. Prefix queries with `@` for connections, `#` for tables, `:` for columns, `/` for API requests, `$` for Redis, `◉` for Kafka, `!` for tools, `~` for snippets or `>` for commands. Suggestions use local and previously browsed resources.
+
+- **Projects** group connections, collections, variables, AI draft context, layout and API environment mappings. Switch scope in the status bar. Open tabs retain their targets. Resource filters do not grant or restrict access. Drag tabs to reorder, mark them with colors, pin, split across modules or reopen with `Mod+Shift+T`.
+- **Toolbox** accepts selected text with `Mod+Shift+J` or a grid cell with Alt + double-click. It supports precision-preserving JSON formatting, tree and table views, path copying, JSONPath selection, nested strings, Java and TypeScript drafts, encodings, time, Cron, regex, QR codes and text diffs. JWT decoding does not verify signatures. DNS uses the network. Review sensitive content before exporting or sending an AI draft.
+- **Snippets and notes** support tags, favorites, revisions and plain-text JSON exports. Use `{{name}}`, `{{uuid}}` and `{{now}}` in templates. Insert drafts or copy shell commands to the clipboard. Ordinary AI chat supports per-module model routing and estimated monthly costs based on configured prices.
+- **HTTP** can generate mock rules from a collection. Try the default rule at `http://127.0.0.1:9081/ping` after starting the server. The local proxy forwards unmatched HTTP requests, including Authorization, to one configured target. Both servers bind to loopback. Scenarios run sequentially, extract values with `"extract":{"id":"$.data.id"}` for later `{{id}}` references and stop on a failed status check or assertion. Search the OpenAPI view, open a request or export documentation.
+- **Operations** include SFTP tailing of up to eight paths, manual Linux sampling, individually approved batch SSH commands, Elasticsearch logs by `@timestamp`, Redis prefix browsing, optimistic string updates, batch TTL, Stream group inspection and creation. String copies reject production targets and existing keys. Docker requires a local or remote CLI. Git is read-only. Nacos uses v1 HTTP endpoints with a confirmed configuration diff.
+- **Tasks and recovery** show local services, transfer progress, port forwarding and SQL schedules. Five-field Cron schedules run while the app is open. Schedule backups, local port checks or update checks. The last ten encrypted snapshots in the user data `snapshots` directory require the original local keys and include credentials. Recovery inserts missing IDs and replaces settings and the personal library while retaining trusted host records. Packaged builds support a trusted HTTPS generic update feed via `WORKBENCH_UPDATE_URL`. Publish platform metadata and installers separately. Installing requires confirmation.
+
 ## Kafka
 
 ### Connect and inspect a cluster
@@ -137,7 +148,7 @@ The visual form supports partition, time range, starting offset, key, header, su
 
 > Check the environment, connection, and topic in the confirmation dialog before publishing. The main process blocks sends to production environments and topics whose names begin with `__`. **Connections without an assigned environment still allow publishing after confirmation.** Query and publish logs include the target and outcome and omit message bodies, keys, and headers.
 
-The [messaging roadmap](docs/messaging-roadmap.md) (in Chinese) tracks planned work such as RabbitMQ, RocketMQ, Schema Registry, and consumer offset resets.
+The developer center includes read-only RabbitMQ Management and RocketMQ Dashboard HTTP views. Available endpoints depend on deployment and permissions. Kafka can open an untruncated body as a new draft. Review the key, headers, partition and destination before sending. Saving sent bodies to encrypted history is opt-in. Lag charts use samples collected during the current session. See the [messaging roadmap](docs/messaging-roadmap.md) in Chinese.
 
 ## Java DTO
 

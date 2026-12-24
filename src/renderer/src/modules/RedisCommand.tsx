@@ -18,7 +18,7 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
   const toast = useApp((s) => s.toast)
   const confirm = useApp((s) => s.confirm)
   const conn = connections.find((c) => c.id === connectionId)
-  const [input, setInput] = useState('')
+  const [input, setInput] = useState(tab.params.sql||'')
   const [results, setResults] = useState<RedisCommandResult[]>([])
   const [running, setRunning] = useState(false)
   const [history, setHistory] = useState<string[]>([])
@@ -295,7 +295,8 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
         </div>
         <div className="flex items-center gap-2">
           <span data-font-text="redis" className="shrink-0 text-red-500">redis&gt;</span>
-          <input
+          <datalist id={'redis-hints-'+tab.id}>{[...new Set([...QUICK,'HGETALL ','GET ','XINFO GROUPS ','MEMORY USAGE ','ZRANGE ','LRANGE ',...history.slice(0,30)])].map(k=><option key={k} value={k}/>)}</datalist>
+          <input list={'redis-hints-'+tab.id}
             data-font-text="redis" data-font-scope="redis"
             ref={inputRef}
             className="field field-mono flex-1"

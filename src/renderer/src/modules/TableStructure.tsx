@@ -1,3 +1,4 @@
+import {indexResources} from '../studio/state'
 import { goBack, tr, invalidateStructures } from '../lib/sqlInsight'
 import { uiText } from '../lib/i18n'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
@@ -31,7 +32,9 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
     if(tab.params.focusColumn)requestAnimationFrame(()=>document.querySelector('[data-schema-hit="true"]')?.scrollIntoView({block:'center'}))
   },[st,tab.params.nonce])
   useEffect(()=>{
-    const handler=(ev:KeyboardEvent)=>{if(ev.altKey&&ev.key==='ArrowLeft'){ev.preventDefault();goBack()}}
+    const handler=(ev:KeyboardEvent)=>{
+      if(document.querySelector('[data-split-pane]')&&(!(ev.target instanceof Element)||ev.target.closest('[data-split-pane]')?.getAttribute('data-split-pane')!==tab.id))return
+      if(ev.altKey&&ev.key==='ArrowLeft'){ev.preventDefault();goBack()}}
     window.addEventListener('keydown',handler)
     return ()=>window.removeEventListener('keydown',handler)
   },[])
@@ -42,6 +45,7 @@ export function TableStructure({ tab }: { tab: WorkspaceTab }): React.JSX.Elemen
     const start = performance.now()
     try {
       const res = await api.db.tableStructure(connectionId, database, table,tab.params.schema)
+      indexResources(':',tab,res.columns.map(c=>c.name))
       setSt(res)
     } catch (e) {
       setError(errMsg(e))

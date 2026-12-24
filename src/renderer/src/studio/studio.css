@@ -1,0 +1,187 @@
+.studio-rail {
+  width: clamp(154px, 14vw, 228px);
+  overflow: auto;
+  padding: 20px 12px;
+  border-right: 1px solid rgb(var(--border));
+  background: rgb(var(--sidebar));
+  flex: none;
+}
+.studio-rail h2,
+.studio h1 {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  margin-bottom: 14px;
+}
+.studio-rail section {
+  margin-top: 17px;
+}
+.studio-rail small,
+.studio small,
+.studio p {
+  color: rgb(var(--muted-foreground));
+  line-height: 1.75;
+}
+.studio-rail small {
+  display: block;
+  font-size: 11px;
+  padding: 2px 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+.studio-rail button {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  text-align: left;
+  border-radius: 7px;
+  margin-bottom: 2px;
+}
+.studio-rail button:hover,
+.studio button:hover {
+  background: rgb(var(--muted));
+}
+.studio-rail button[aria-current='true'],
+.studio button[aria-pressed='true'] {
+  background: rgb(var(--primary) / 0.11);
+  color: rgb(var(--primary));
+  font-weight: 600;
+}
+.studio {
+  height: 100%;
+  overflow: auto;
+  padding: clamp(14px, 2vw, 30px);
+  font-size: 12.5px;
+  container-type: inline-size;
+  background: rgb(var(--background));
+}
+.studio > *,
+.studio section > * {
+  margin-bottom: 12px;
+}
+.studio header,
+.studio .row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.studio header {
+  padding-bottom: 14px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid rgb(var(--border));
+}
+.studio header > div {
+  margin-right: auto;
+}
+.studio h1 {
+  font-size: 21px;
+  margin: 2px 0 0;
+}
+.studio :is(input, select, button, textarea),
+.studio section,
+.studio pre,
+.studio .tree {
+  border: 1px solid rgb(var(--border));
+  border-radius: 8px;
+  background: rgb(var(--card));
+  padding: 6px 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+.studio button {
+  transition:
+    background 0.15s,
+    color 0.15s;
+  cursor: pointer;
+}
+.studio button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.studio button.action {
+  background: rgb(var(--primary));
+  color: rgb(var(--primary-foreground));
+  border-color: transparent;
+}
+.studio button.action:hover {
+  filter: brightness(1.08);
+}
+.studio :is(input, textarea, select):focus {
+  outline: 2px solid rgb(var(--primary) / 0.28);
+  border-color: rgb(var(--primary));
+}
+.studio input {
+  flex: 1;
+  min-width: 96px;
+}
+.studio input[type='number'] {
+  max-width: 100px;
+}
+.studio section {
+  padding: 15px;
+  border-radius: 12px;
+  box-shadow: 0 3px 12px #00000004;
+  overflow: auto;
+}
+.studio section > :last-child {
+  margin-bottom: 0;
+}
+.studio .pair,
+.studio .library-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.studio .library-grid {
+  grid-template-columns: minmax(140px, 26%) minmax(0, 1fr);
+}
+.studio textarea,
+.studio pre,
+.studio .tree {
+  display: block;
+  width: 100%;
+  font: var(--editor-font-size, 13px)/1.65 var(--editor-font-family, monospace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  tab-size: 2;
+  overflow: auto;
+  min-height: 144px;
+  max-height: 60vh;
+  user-select: text;
+}
+.studio textarea {
+  height: 32vh;
+  resize: vertical;
+}
+.studio[data-page='tools'] .pair > textarea {
+  height: 54vh;
+}
+.studio pre,
+.studio .tree {
+  background: rgb(var(--muted) / 0.38);
+}
+.studio :is(th, td) {
+  border: 1px solid rgb(var(--border));
+  padding: 5px 10px;
+  text-align: left;
+}
+.studio summary {
+  cursor: pointer;
+  color: rgb(var(--primary));
+}
+.studio .tree button {
+  background: none;
+  border: 0;
+  padding: 1px;
+}
+@container (max-width:620px) {
+  .studio .pair,
+  .studio .library-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .studio[data-page='tools'] .pair > textarea {
+    height: 26vh;
+  }
+}

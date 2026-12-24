@@ -1,3 +1,4 @@
+import {useScope} from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { current, parameters, statements } from '@shared/sqlTools'
 import { type Insight, openSource, tr, markError, installInsight, invalidateStructures } from '../lib/sqlInsight'
@@ -182,7 +183,8 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const updateTabParams = useApp((s) => s.updateTabParams)
   const updateTab = useApp((s) => s.updateTab)
 
-  const dbConns = useMemo(() => connections.filter((c) => (DB_KINDS as readonly string[]).includes(c.kind)), [connections])
+  const scoped=useScope().connections
+  const dbConns = useMemo(() => connections.filter((c) => (DB_KINDS as readonly string[]).includes(c.kind)&&(scoped.includes(c)||tab.params.connectionId===c.id)), [connections,scoped,tab.params.connectionId])
   const session = getSession(tab)
   useSyncExternalStore(session.subscribe, session.snapshot)
   const { state, patch } = session
@@ -650,7 +652,12 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   }
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
-      if (e.isComposing || document.querySelector('.dialog-backdrop')) return
+      if (e.isComposing || e.defaultPrevented || useApp.getState().paletteOpen || document.querySelector('.dialog-backdrop, .dialog-surface')) return
+      // Only the focused pane may receive SQL execution and save shortcuts.
+      if (document.querySelector('[data-split-pane]')) {
+        const target=e.target instanceof Element ? e.target : document.activeElement
+        if(target?.closest('[data-split-pane]')?.getAttribute('data-split-pane')!==tab.id)return
+      }
       if (e.target instanceof Element && e.target.closest('.assistant-pane')) return
       if (keyRef.current(e)) e.stopPropagation()
     }

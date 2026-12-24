@@ -1,3 +1,4 @@
+import {indexResources,aiDraft} from '../studio/state'
 import { useEffect, useState } from 'react'
 import { Activity, Database, Inbox, Layers, RefreshCw, Search, Send, Users, Workflow } from 'lucide-react'
 import type { Connection, WorkspaceTab } from '@shared/types'
@@ -84,10 +85,18 @@ function Partitions({ rows }: { rows: KafkaPartition[] }) {
   </table></div>
 }
 
-function GroupInfo({ group }: { group: KafkaGroupDetail }) {
+const lagSamples=new Map<string,number[]>()
+function GroupInfo({ group,sample }: { group: KafkaGroupDetail;sample:string }) {
   const lag = group.offsets.length && group.offsets.every(p => p.lag !== null)
     ? group.offsets.reduce((n, p) => n + BigInt(p.lag!), 0n).toLocaleString() : '—'
+  const [trend,setTrend]=useState<number[]>([])
+  useEffect(()=>{
+    if(lag==='—')return
+    const samples=[...(lagSamples.get(sample)||[]),Number(group.offsets.reduce((n,p)=>n+BigInt(p.lag!),0n))].slice(-36)
+    lagSamples.set(sample,samples);setTrend(samples)
+  },[group,sample])
   return <div className="min-w-0 flex-1 space-y-3 overflow-auto p-3">
+    <div className="flex h-10 items-end gap-1">{trend.map((n,i)=><span key={i} title={String(n)} className="w-2 rounded-t bg-primary" style={{height:2+n/Math.max(1,...trend)*34}}/>)}<button onClick={()=>aiDraft('分析 Kafka 积压 '+JSON.stringify({trend,group}))}>AI · Lag</button></div>
     <div className="flex flex-wrap items-center gap-3"><Badge color="teal">{group.state}</Badge>
       {t('K.member')} · {group.members.length}<strong className="ml-auto">{t('K.lag')} · {lag}</strong>
     </div>
@@ -119,17 +128,18 @@ function Groups({ id, refresh }: { id: string; refresh: number }) {
         key={g.id} onClick={() => setSelected(g.id)}><span className="block truncate" title={g.id}>{g.id}</span><small>{g.state}</small></button>)}
     </div>
     {!active ? <p className="p-4 text-muted-foreground">{t('K.noGroup')}</p>
-      : detail.data ? <GroupInfo group={detail.data} /> : <Feedback error={detail.error} />}
+      : detail.data ? <GroupInfo sample={id+':'+active} group={detail.data} /> : <Feedback error={detail.error} />}
   </div>
 }
 
 function Workspace({ conn,tab }: { conn: Connection;tab:WorkspaceTab }) {
-  const [page, setPage] = useState<Page>(tab.params.dbLookup?'browse':'overview')
+  const [page, setPage] = useState<Page>(tab.params.sql?'send':tab.params.dbLookup?'browse':'overview')
   const [selected, setSelected] = useState(tab.params.index||'')
   const [version, refresh] = useState(0)
   const env = useApp(s => s.environments.find(item => item.id === conn.environmentId))
   const cluster = useRequest(() => api.kafka.cluster(conn.id), conn.id + version)
   const topics = cluster.data?.topics ?? []
+  useEffect(()=>{for(const t of cluster.data?.topics||[])indexResources('◉',{...tab,params:{connectionId:conn.id,index:t.name,dbLookup:t.name}},[t.name])},[cluster.data])
   const topic = topics.find(item => item.name === selected) ?? topics[0]
   const name = topic?.name ?? ''
   const parts = useRequest(() => api.kafka.partitions(conn.id, name), JSON.stringify([conn.id, name, version]), !!name && page === 'partitions')
@@ -162,7 +172,7 @@ function Workspace({ conn,tab }: { conn: Connection;tab:WorkspaceTab }) {
       : page === 'overview' ? <Overview cluster={cluster.data} select={choose} />
       : !topic ? <p className="p-4">{t('K.emptyTopics')}</p>
       : page === 'partitions' ? parts.data ? <Partitions rows={parts.data} /> : <Feedback error={parts.error} />
-      : page === 'send' ? <KafkaProducer key={name} id={conn.id} topic={name} count={topic.count} production={!!env?.isProduction || env?.type === 'production'} />
+      : page === 'send' ? <KafkaProducer initial={tab.params.sql} key={name} id={conn.id} topic={name} count={topic.count} production={!!env?.isProduction || env?.type === 'production'} />
       : <KafkaMessages lookup={tab.params.dbLookup} key={name} id={conn.id} topic={name} count={topic.count} />}
   </div>
 }

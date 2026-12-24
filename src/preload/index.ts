@@ -62,6 +62,11 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 }
 
 const api = {
+  studio: {
+    run: <T = string>(action: import('../shared/studio').Action) => invoke<T>('studio:run', action),
+    onOpen: (cb:()=>void)=>subscribe('studio:open',cb),
+    changed: (cb: (revision: number) => void) => subscribe('studio:changed', cb)
+  },
   app: {
     info: () =>
       invoke<{ isPrimary: boolean; version: string; platform: string; userData: string; logFile: string; usingSystemKeychain: boolean }>(
@@ -281,8 +286,9 @@ const api = {
     keyspace: (connectionId: string) => invoke<{ db: string; keys: number; expires: number }[]>('redis:keyspace', connectionId),
     dbsize: (connectionId: string) => invoke<number>('redis:dbsize', connectionId),
     getKey: (connectionId: string, key: string) => invoke<import('@shared/types').RedisKeyDetail>('redis:getKey', connectionId, key),
-    setString: (connectionId: string, key: string, value: string, ttl?: number) =>
-      invoke<boolean>('redis:setString', connectionId, key, value, ttl),
+    copyString: (source:string,target:string,key:string)=>invoke<boolean>('redis:copyString',source,target,key),
+    setString: (connectionId: string, key: string, value: string, ttl?: number, expected?: string) =>
+      invoke<boolean>('redis:setString', connectionId, key, value, ttl,expected),
     setTtl: (connectionId: string, key: string, ttl: number) => invoke<boolean>('redis:setTtl', connectionId, key, ttl),
     deleteKey: (connectionId: string, key: string) => invoke<number>('redis:deleteKey', connectionId, key),
     renameKey: (connectionId: string, key: string, newKey: string) => invoke<boolean>('redis:renameKey', connectionId, key, newKey),

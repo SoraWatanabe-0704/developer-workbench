@@ -1,3 +1,5 @@
+import {studio,inspect,aiDraft,download,useStudio,project,save} from '../studio/state'
+import {expand} from '@shared/studio'
 import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, Copy, Pause, Play, Radio, Send, Square } from 'lucide-react'
 import { checkHeaders, checkQuery, prettyJson as pretty, type KafkaProgress, type KafkaQuery, type KafkaReceipt, type KafkaRow, type KafkaStop } from '@shared/kafka'
@@ -13,7 +15,7 @@ const initial = { mode: 'recent', offset: '0', partition: '', from: '', to: '', 
 const empty = { scanned: 0, bytes: 0, matched: 0 }
 const options = (count: number) => Array.from({ length: count }, (_, i) => <option value={i} key={i}>{i}</option>)
 
-function Details({ row }: { row?: KafkaRow }) {
+function Details({ row,id,topic }: { row?: KafkaRow;id:string;topic:string }) {
   const [mode, setMode] = useState<'pretty' | 'raw' | 'headers'>('pretty')
   const toast = useApp(s => s.toast)
   const font = resolveFont(useApp(s => s.settings), 'kafka')
@@ -22,6 +24,12 @@ function Details({ row }: { row?: KafkaRow }) {
   const text = mode === 'headers' ? JSON.stringify(row.headers, null, 2) : mode === 'raw' ? raw : pretty(raw)
   return <div className="flex min-h-0 flex-col overflow-hidden">
     <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-2 py-1.5">
+      <button onClick={()=>inspect(raw)}>JSON</button>
+      <button onClick={()=>studio('compare',raw)}>Diff</button>
+      <button onClick={()=>studio('clips',raw,'Kafka')}>★</button>
+      <button onClick={()=>download('message.txt',raw)}>↓</button>
+      <button onClick={()=>aiDraft('分析 Kafka 消息并生成 Java DTO 和测试消息\n'+raw)}>AI</button>
+      <button disabled={row.truncated||row.value===null} title="仅复制完整消息正文" onClick={()=>useApp.getState().openTab({type:'kafka',title:topic,params:{connectionId:id,index:topic,sql:raw}})}>重发草稿</button>
       {(['pretty', 'raw', 'headers'] as const).map(key => <Button key={key} size="xs" variant={mode === key ? 'subtle' : 'ghost'}
         onClick={() => setMode(key)}>{key === 'headers' ? 'Headers · ' + row.headers.length : t(`K.${key}`)}</Button>)}
       <Button className="ml-auto" size="xs" variant="ghost" title={t('K.copy')} icon={<Copy size={13} />}
@@ -201,17 +209,19 @@ export function KafkaMessages({ id, topic, count,lookup }: Props & {lookup?:stri
           </table>
           {!rows.length && <p className="p-4 text-muted-foreground">{running === 'live' ? t('K.wait') : t('K.noRows')}</p>}
         </div>
-        <Details row={selected ?? rows[0]} />
+        <Details id={id} topic={topic} row={selected ?? rows[0]} />
       </div>
     </div>
   </div>
 }
 
-export function KafkaProducer({ id, topic, count, production }: Props & { production: boolean }) {
+export function KafkaProducer({ id, topic, count, production,initial }: Props & { production: boolean;initial?:string }) {
   const [format, setFormat] = useState<'json' | 'text'>('json')
   const [key, setKey] = useState('')
   const [part, setPart] = useState('')
-  const [value, setValue] = useState('{}')
+  const [value, setValue] = useState(initial??'{}')
+  const [keepHistory,retain]=useState(false)
+  const history=useStudio(s=>s.library.clips.filter(c=>c.kind==='Kafka'&&(!c.project||c.project===s.current)))
   const [headers, setHeaders] = useState('{}')
   const [busy, setBusy] = useState(false)
   const [receipt, setReceipt] = useState<KafkaReceipt>()
@@ -226,7 +236,10 @@ export function KafkaProducer({ id, topic, count, production }: Props & { produc
       checkHeaders(parsed)
       if (format === 'json') JSON.parse(value)
       const result = await api.kafka.send(id, { topic, format, value, headers: parsed, partition: part ? Number(part) : undefined, key: key || undefined })
-      if (result) setReceipt(result)
+      if (result) {
+        setReceipt(result)
+        if(keepHistory)void save(l=>({clips:[{id:crypto.randomUUID(),name:topic+' · '+new Date().toLocaleString(),kind:'Kafka',project:project()?.id||'',tags:'history',body:value,versions:[]},...l.clips.filter(c=>c.kind!=='Kafka'||c.tags!=='history'||c.star),...l.clips.filter(c=>c.kind==='Kafka'&&c.tags==='history'&&!c.star).slice(0,49)]}))
+      }
     } catch (e) {
       setError(e instanceof SyntaxError ? t('K.invalid') : errMsg(e))
     } finally { setBusy(false) }
@@ -246,6 +259,9 @@ export function KafkaProducer({ id, topic, count, production }: Props & { produc
     </div>
     <div className="mq-card min-h-[165px] flex-1">
       <div className="mq-heading">Value <span className="text-xs font-normal text-muted-foreground">{fmtBytes(new Blob([value]).size)}</span>
+        <select className="field-sm max-w-36" value="" onChange={e=>setValue(e.target.value)}><option value="">模板 / 历史</option>{history.map(c=><option key={c.id} value={c.body}>{c.name}</option>)}</select>
+        <button onClick={()=>setValue(expand(value,project()?.variables))}>展开变量</button>
+        <button onClick={()=>aiDraft('生成 Kafka 测试消息\n'+value)}>AI</button>
         {format === 'json' && <Button variant="ghost" size="xs" disabled={busy} className="ml-auto" onClick={() => setValue(pretty(value))}>{t('K.pretty')}</Button>}
       </div>
       <div className="min-h-0 flex-1"><CodeEditor fontScope="kafka" language={format === 'json' ? 'json' : 'plaintext'} value={value} onChange={setValue} readOnly={busy} /></div>
@@ -253,6 +269,7 @@ export function KafkaProducer({ id, topic, count, production }: Props & { produc
     {error && <p role="alert" className="break-all text-destructive">{error}</p>}
     <div className="flex shrink-0 items-center justify-between gap-3">
       {receipt && <span data-kafka-receipt className="flex items-center gap-2"><CheckCircle2 size={15} className="text-emerald-600" />{t('K.success')} · P{receipt.partition} · Offset {receipt.offset} · {receipt.durationMs} ms</span>}
+      <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={keepHistory} onChange={e=>retain(e.target.checked)} />保存正文到加密历史</label>
       <Button data-kafka-send className="ml-auto" variant="primary" icon={<Send size={14} />} loading={busy} disabled={production || topic.startsWith('__')} onClick={() => void send()}>{t('K.send')}</Button>
     </div>
   </div>

@@ -1,3 +1,4 @@
+import {studio} from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
@@ -315,6 +316,7 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         <div className="mx-1 h-5 w-px bg-border" />
         <Button variant="outline" size="sm" icon={<FolderPlus size={13} />} onClick={() => setInputModal({ type: 'mkdir', value: '' })}>
           {uiText('Common.NewFolder')}</Button>
+        <Button variant="outline" size="sm" disabled={!rSel.size} onClick={()=>studio("logs",[...rSel].join("\n"),connectionId)}>Tail</Button>
         <Button variant="outline" size="sm" icon={<Pencil size={13} />} disabled={rSel.size !== 1} onClick={() => setInputModal({ type: 'rename', value: baseName([...rSel][0] ?? '') })}>
           {uiText('Common.Rename')}</Button>
         <Button variant="ghost" size="sm" icon={<Trash2 size={13} />} disabled={rSel.size === 0} onClick={() => void deleteSelectedRemote()}>

@@ -1,3 +1,4 @@
+import {useScope} from '../../studio/state'
 import { uiText } from '../../lib/i18n'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
@@ -65,6 +66,7 @@ export function ApiSidebar(): React.JSX.Element {
   const version = useApiTree((s) => s.version)
   const bump = useApiTree((s) => s.bump)
 
+  const {p:scope}=useScope()
   const [collections, setCollections] = useState<ApiCollection[]>([])
   const [items, setItems] = useState<ApiItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -327,7 +329,7 @@ export function ApiSidebar(): React.JSX.Element {
             }
           />
         ) : (
-          collections.map((col) => {
+          collections.filter(c=>!scope||scope.collections.includes(c.id)).map((col) => {
             const open = expanded[col.id] !== false
             const roots = childrenOf.get(col.id + '::') ?? []
             return (
