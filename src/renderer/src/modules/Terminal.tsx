@@ -55,6 +55,7 @@ function TerminalPane({ tab, termId, kind, connectionId, shell, active, onActiva
   const themeResolved = useApp((s) => s.themeResolved)
   const containerRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<XTerm | null>(null)
+  const activeRef = useRef(active)
   const fitRef = useRef<FitAddon | null>(null)
   const searchAddonRef = useRef<SearchAddon | null>(null)
   const settings = useApp((s) => s.settings)
@@ -90,10 +91,15 @@ function TerminalPane({ tab, termId, kind, connectionId, shell, active, onActiva
   }, [font.size, font.family, font.weight, font.lineHeight])
 
   useEffect(() => {
+    activeRef.current = active
     if (!active) return
     const raf = requestAnimationFrame(() => {
       try {
         fitRef.current?.fit()
+      } catch {
+        /* ignore */
+      }
+      try {
         termRef.current?.focus()
       } catch {
         /* ignore */
@@ -192,7 +198,7 @@ function TerminalPane({ tab, termId, kind, connectionId, shell, active, onActiva
         if (!disposed && session.get().phase === 'connecting') {
           void api.terminal.resize(termId, term.cols, term.rows).catch(() => undefined)
           session.ready()
-          term.focus()
+          if (activeRef.current) term.focus()
         }
       } catch (e) {
         if (!disposed) {
@@ -240,6 +246,7 @@ function TerminalPane({ tab, termId, kind, connectionId, shell, active, onActiva
       className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
       style={{ background: palette(prefs, dark).theme.background }}
       onMouseDown={onActivate}
+      onFocusCapture={onActivate}
     >
       <SessionBar s={session} tab={tab} />
       {showSearch && (
@@ -405,8 +412,9 @@ export function TerminalView({ tab, active = true }: { tab: WorkspaceTab; active
             title={split ? uiText('Terminal.CloseSplit') : uiText('Terminal.SplitHorizontallyWithANewTerminal')}
             active={split}
             onClick={() => {
-              setSplit((v) => !v)
-              setActivePane('main')
+              const next = !split
+              setSplit(next)
+              setActivePane(next ? 'split' : 'main')
             }}
           >
             <Columns2 size={13} />

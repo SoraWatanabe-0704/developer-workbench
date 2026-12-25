@@ -494,6 +494,15 @@ async function verifyFonts(win, large) {
     await preview(term,'terminal-settings')
     await js(win,'window.api.settings.update({terminalOptions:{}})')
     assert.equal(await js(term, 'document.querySelector(".xterm") === window.firstTerminal'), true)
+    // 点击分屏后界面激活标识应指向右侧新终端，点击左右窗格时同步切换
+    await click(term, 'button[title="左右分屏（新开一个同连接终端）"]')
+    await until(() => js(term, `document.querySelectorAll('.xterm').length === 2 && document.body.textContent.includes('分屏 · 右侧激活')`), 'split marks right pane active')
+    await js(term, `document.querySelectorAll('.xterm')[0].dispatchEvent(new MouseEvent('mousedown', {bubbles: true, cancelable: true, button: 0}))`)
+    await until(() => js(term, `document.body.textContent.includes('分屏 · 左侧激活')`), 'clicking left pane marks left active')
+    await js(term, `document.querySelectorAll('.xterm')[1].dispatchEvent(new MouseEvent('mousedown', {bubbles: true, cancelable: true, button: 0}))`)
+    await until(() => js(term, `document.body.textContent.includes('分屏 · 右侧激活')`), 'clicking right pane marks right active')
+    await click(term, 'button[title="关闭分屏"]')
+    await until(() => js(term, 'document.querySelectorAll(".xterm").length === 1'), 'close terminal split')
   } finally {
     await js(term, "window.api.terminal.close('test-local')")
     term.destroy()
