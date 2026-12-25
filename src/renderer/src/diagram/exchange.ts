@@ -23,14 +23,18 @@ export function drawio(d: Drawing) {
         ({ decision: 'rhombus', circle: 'ellipse', database: 'cylinder', cloud: 'cloud', start: 'ellipse' } as Record<string, string>)[
           n.kind
         ] || 'rounded=1'
-      return `<mxCell id="${map.get(n.id)}" value="${xml(label(n)).replaceAll('\n', '&#10;')}" vertex="1" parent="1" style="${tag};html=0;whiteSpace=wrap;fillColor=${n.fill};fontColor=${n.ink};strokeColor=${n.stroke};rotation=${n.angle};"><mxGeometry x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" as="geometry"/></mxCell>`
+      return `<mxCell id="${map.get(n.id)}" value="${xml(label(n)).replaceAll('\n', '&#10;')}" vertex="1" parent="1" style="${tag};html=0;whiteSpace=wrap;fillColor=${n.fillEnabled === false ? 'none' : n.fill};fontColor=${n.ink};strokeColor=${n.stroke};strokeWidth=${n.border};dashed=${n.borderStyle && n.borderStyle !== 'solid' ? 1 : 0};dashPattern=${n.borderStyle === 'dotted' ? '1 4' : n.borderStyle === 'dashed' ? '6 4' : '1 1'};rotation=${n.angle};"><mxGeometry x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" as="geometry"/></mxCell>`
     })
     .join('')
   const edges = d.edges
-    .map(
-      (e, i) =>
-        `<mxCell id="e${i}" edge="1" parent="1" source="${map.get(e.from)}" target="${map.get(e.to)}" value="${xml(e.title)}" style="edgeStyle=orthogonalEdgeStyle;endArrow=${e.arrow ? 'classic' : 'none'};dashed=${Number(e.dash)};strokeColor=${e.color};"><mxGeometry relative="1" as="geometry"/></mxCell>`
-    )
+    .map((e, i) => {
+      const source = e.from ? ` source="${map.get(e.from)}"` : ''
+      const target = e.to ? ` target="${map.get(e.to)}"` : ''
+      const points =
+        (e.from === '' ? `<mxPoint x="${e.fromPoint?.x ?? 0}" y="${e.fromPoint?.y ?? 0}" as="sourcePoint"/>` : '') +
+        (e.to === '' ? `<mxPoint x="${e.toPoint?.x ?? 0}" y="${e.toPoint?.y ?? 0}" as="targetPoint"/>` : '')
+      return `<mxCell id="e${i}" edge="1" parent="1"${source}${target} value="${xml(e.title)}" style="edgeStyle=orthogonalEdgeStyle;endArrow=${e.arrow ? 'classic' : 'none'};startArrow=${e.arrowStart ? 'classic' : 'none'};dashed=${Number(e.dash)};dashPattern=${e.lineStyle === 'dotted' ? '1 4' : e.lineStyle === 'dashed' ? '6 4' : '1 1'};strokeWidth=${e.width};strokeColor=${e.color};"><mxGeometry relative="1" as="geometry">${points}</mxGeometry></mxCell>`
+    })
     .join('')
   return (
     '<mxfile><diagram name="Page 1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +
@@ -79,6 +83,9 @@ export function readDrawio(text: string) {
             ? 'cloud'
             : 'box'
     const [name, ...detail] = title(v).split('\n')
+    const borderDashed = style.includes('dashed=1')
+    const borderDotted = borderDashed && /dashPattern=(?:1|0?\.\d+)\s+\d/.test(style)
+    const borderWidth = /strokeWidth=([\d.]+)/.exec(style)?.[1]
     nodes.push(
       item(id, name, kind, {
         detail: detail.join('\n'),
@@ -88,19 +95,41 @@ export function readDrawio(text: string) {
         h: Number(geo?.getAttribute('height')) || 70,
         angle: +props.rotation,
         fill: props.fillColor,
+        fillEnabled: props.fillColor !== 'none',
         stroke: props.strokeColor,
-        ink: props.fontColor
+        ink: props.fontColor,
+        border: borderWidth ? Number(borderWidth) : undefined,
+        borderStyle: borderDotted ? 'dotted' : borderDashed ? 'dashed' : 'solid'
       })
     )
   }
   for (const v of graph.querySelectorAll('mxCell[edge="1"]')) {
-    const from = map.get(v.getAttribute('source') || ''),
-      to = map.get(v.getAttribute('target') || ''),
-      style = v.getAttribute('style') || ''
-    if (from && to)
+    const style = v.getAttribute('style') || ''
+    const geo = v.querySelector('mxGeometry')
+    const from = map.get(v.getAttribute('source') || '') || ''
+    const to = map.get(v.getAttribute('target') || '') || ''
+    const srcPoint = geo?.querySelector('mxPoint[as="sourcePoint"]')
+    const tgtPoint = geo?.querySelector('mxPoint[as="targetPoint"]')
+    const fromPoint = !from && srcPoint ? { x: Number(srcPoint.getAttribute('x')) || 0, y: Number(srcPoint.getAttribute('y')) || 0 } : undefined
+    const toPoint = !to && tgtPoint ? { x: Number(tgtPoint.getAttribute('x')) || 0, y: Number(tgtPoint.getAttribute('y')) || 0 } : undefined
+    if ((from || fromPoint) && (to || toPoint)) {
+      const dashed = style.includes('dashed=1')
+      const dotted = dashed && /dashPattern=(?:1|0?\.\d+)\s+\d/.test(style)
+      const width = /strokeWidth=([\d.]+)/.exec(style)?.[1]
+      const startArrow = /startArrow=(?!none)/.test(style)
       edges.push(
-        wire('e' + edges.length, from, to, title(v), { dash: style.includes('dashed=1'), arrow: !style.includes('endArrow=none') })
+        wire('e' + edges.length, from, to, title(v), {
+          lineStyle: dotted ? 'dotted' : dashed ? 'dashed' : 'solid',
+          dash: dashed,
+          width: width ? Number(width) : undefined,
+          arrowStart: startArrow,
+          arrow: !style.includes('endArrow=none'),
+          fromPoint,
+          toPoint,
+          route: from && to ? 'elbow' : 'straight'
+        })
       )
+    }
   }
   return checked(nodes, edges)
 }
@@ -166,6 +195,7 @@ export function vsdx(d: Drawing) {
     .join('')
   let links = ''
   const edges = d.edges
+    .filter((e) => pins.has(e.from) && pins.has(e.to))
     .map((e, i) => {
       const from = pins.get(e.from)!,
         to = pins.get(e.to)!,
@@ -174,7 +204,7 @@ export function vsdx(d: Drawing) {
         id = d.nodes.length + i + 1
       const w = Math.hypot(b.y - a.y, b.x - a.x)
       links += `<Connect FromSheet="${id}" FromCell="BeginX" FromPart="9" ToSheet="${a.id}" ToCell="PinX" ToPart="3"/><Connect FromSheet="${id}" FromCell="EndX" FromPart="12" ToSheet="${b.id}" ToCell="PinX" ToPart="3"/>`
-      return `<Shape ID="${id}" Type="Shape">${cells({ PinX: (a.x + b.x) / 2, PinY: (a.y + b.y) / 2, Width: w, Height: 0, LocPinX: w / 2, LocPinY: 0, Angle: Math.atan2(b.y - a.y, b.x - a.x), BeginX: a.x, BeginY: a.y, EndX: b.x, EndY: b.y, LineColor: e.color, LineWeight: 0.015, LinePattern: e.dash ? 2 : 1, EndArrow: e.arrow ? 4 : 0 })}${geo(
+      return `<Shape ID="${id}" Type="Shape">${cells({ PinX: (a.x + b.x) / 2, PinY: (a.y + b.y) / 2, Width: w, Height: 0, LocPinX: w / 2, LocPinY: 0, Angle: Math.atan2(b.y - a.y, b.x - a.x), BeginX: a.x, BeginY: a.y, EndX: b.x, EndY: b.y, LineColor: e.color, LineWeight: (e.width ?? 1.7) / 100, LinePattern: e.lineStyle === 'dotted' ? 3 : e.lineStyle === 'dashed' ? 2 : 1, EndArrow: e.arrow ? 4 : 0 })}${geo(
         [
           [0, 0],
           [w, 0]
@@ -256,10 +286,13 @@ export function readVsdx(data: Uint8Array) {
     if (a && b) {
       const connector = all.find((e) => e.getAttribute('ID') === id)
       const value = (name: string) => connector?.querySelector('Cell[N="' + name + '"]')?.getAttribute('V')
+      const pattern = value('LinePattern')
       edges.push(
         wire('vline' + edges.length, a, b, connector?.querySelector('Text')?.textContent || '', {
           color: value('LineColor') || undefined,
-          dash: value('LinePattern') === '2',
+          lineStyle: pattern === '3' ? 'dotted' : pattern === '2' ? 'dashed' : 'solid',
+          dash: pattern === '2' || pattern === '3',
+          width: value('LineWeight') ? Number(value('LineWeight')) * 100 : undefined,
           arrow: value('EndArrow') !== '0'
         })
       )

@@ -36,6 +36,7 @@ import {
   type Entry,
   type Item,
   type Kind,
+  type LineStyle,
   type Page,
   type Wire,
   type Version,
@@ -147,6 +148,22 @@ export function Shapes({ b, entries }: Props) {
           const name = t(names[i], kind)
           return match(name + ' ' + kind) ? <Tile key={kind} b={b} n={shape(kind, 'new', name)} /> : null
         })}
+        {match(t('连接线', 'Connector') + ' connector line') && (
+          <button
+            data-shape="connector"
+            title={t(
+              '点击后，在画布空白处按住拖动即可画一条不连接图形的线（Esc 取消）',
+              'Click, then drag on blank canvas to draw a free connector (Esc to cancel)'
+            )}
+            onClick={() => b.startFreeLine()}
+          >
+            <svg width="20" height="14" viewBox="0 0 20 14" aria-hidden="true">
+              <line x1="2" y1="12" x2="16" y2="2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              <path d="M11.5 1.5H16.5V6.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>{t('连接线', 'Connector')}</span>
+          </button>
+        )}
       </div>
       <h4>{t('技术组件', 'Technology')}</h4>
       <div className="dg-tiles tech">
@@ -462,6 +479,44 @@ export function Resources({
     </>
   )
 }
+function StyleButtons({
+  attribute,
+  value,
+  onPick
+}: {
+  attribute: 'data-line-style' | 'data-border-style'
+  value: LineStyle
+  onPick: (style: LineStyle) => void
+}): React.JSX.Element {
+  return (
+    <div className="dg-row">
+      {(
+        [
+          ['solid', t('实线', 'Solid')],
+          ['dashed', t('虚线', 'Dashed')],
+          ['dotted', t('点线', 'Dotted')]
+        ] as const
+      ).map(([style, label]) => (
+        <button key={style} {...{ [attribute]: style }} data-on={value === style} onClick={() => onPick(style)} className="grow">
+          <svg width="22" height="8" viewBox="0 0 22 8" aria-hidden="true">
+            <line
+              x1="1"
+              y1="4"
+              x2="21"
+              y2="4"
+              stroke="currentColor"
+              strokeWidth={style === 'solid' ? 2 : 1.6}
+              strokeDasharray={style === 'dashed' ? '5 3' : style === 'dotted' ? '0.5 3' : undefined}
+              strokeLinecap={style === 'dotted' ? 'round' : 'butt'}
+            />
+          </svg>
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function Properties({
   b,
   selection,
@@ -513,11 +568,19 @@ export function Properties({
           />
           <div className="dg-row">
             {(['fill', 'stroke', 'ink'] as const).map((k, i) => (
-              <label key={k}>
+              <label key={k} className={k === 'fill' && n.fillEnabled === false ? 'dg-muted' : undefined}>
                 {t(['填充', '边框', '文字'][i], k)}
-                <input type="color" value={n[k]} onChange={(e) => patch({ [k]: e.target.value })} />
+                <input type="color" value={n[k]} disabled={k === 'fill' && n.fillEnabled === false} onChange={(e) => patch({ [k]: e.target.value })} />
               </label>
             ))}
+          </div>
+          <label className="dg-check">
+            <input type="checkbox" checked={n.fillEnabled === false} onChange={(e) => patch({ fillEnabled: !e.target.checked })} />
+            {t('无填充', 'No fill')}
+          </label>
+          <div>
+            <div className="dg-line-label">{t('边框样式', 'Border style')}</div>
+            <StyleButtons attribute="data-border-style" value={n.borderStyle ?? 'solid'} onPick={(style) => patch({ borderStyle: style })} />
           </div>
           <div className="dg-fields">
             {(['x', 'y', 'w', 'h', 'angle', 'radius', 'font', 'border', 'z'] as const).map((k, i) => (
@@ -626,20 +689,34 @@ export function Properties({
         </>
       ) : (
         <>
-          <label>
-            {t('线条颜色', 'Line color')} <input type="color" value={n.color} onChange={(e) => patch({ color: e.target.value })} />
-          </label>
+          <div>
+            <div className="dg-line-label">{t('线条样式', 'Line style')}</div>
+            <StyleButtons
+              attribute="data-line-style"
+              value={n.lineStyle ?? (n.dash ? 'dashed' : 'solid')}
+              onPick={(style) => patch({ lineStyle: style, dash: style !== 'solid' })}
+            />
+          </div>
+          <div className="dg-row">
+            <label>
+              {t('线条颜色', 'Line color')} <input type="color" value={n.color} onChange={(e) => patch({ color: e.target.value })} />
+            </label>
+            <label>
+              {t('线宽', 'Width')} · {n.width.toFixed(1)}px
+              <input type="range" min={0.5} max={6} step={0.5} value={n.width} onChange={(e) => patch({ width: Number(e.target.value) })} />
+            </label>
+          </div>
           <select className="wide" value={n.route} onChange={(e) => patch({ route: e.target.value as Wire['route'] })}>
             <option value="elbow">{t('折线', 'Elbow')}</option>
             <option value="curve">{t('曲线', 'Curve')}</option>
             <option value="straight">{t('直线', 'Straight')}</option>
           </select>
           <div className="dg-row">
-            <button data-on={n.dash} onClick={() => patch({ dash: !n.dash })}>
-              {t('虚线', 'Dashed')}
+            <button data-on={n.arrowStart} onClick={() => patch({ arrowStart: !n.arrowStart })}>
+              {t('起点箭头', 'Start arrow')}
             </button>
             <button data-on={n.arrow} onClick={() => patch({ arrow: !n.arrow })}>
-              {t('箭头', 'Arrow')}
+              {t('终点箭头', 'End arrow')}
             </button>
           </div>
         </>

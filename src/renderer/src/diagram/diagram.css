@@ -270,19 +270,150 @@
 .dg-host .x6-node-selected .x6-port-body {
   opacity: 1;
 }
-/* Keep X6's resize handles clear of the four connection ports. */
+/* 连线标题只作展示，不拦截点击：否则点在标题上无法选中连线、也就改不了线型 */
+.dg-host .x6-edge-labels,
+.dg-host .x6-edge-label,
+.dg-host .x6-edge-label * {
+  pointer-events: none;
+}
+.dg-host .x6-edge-label rect {
+  fill: var(--paper);
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.dg-host .x6-edge-label text {
+  fill: var(--tint);
+  font-size: 11px;
+  font-weight: 500;
+}
+/* 单节点选中只保留一层边框：隐藏 Selection 插件为节点画的虚线框，由 Transform 控件绘制边框与缩放手柄 */
+.dg-host .x6-widget-selection-box-node {
+  display: none !important;
+}
+.dg-host .x6-widget-selection-box-edge {
+  /* 保持 X6 默认的 content-box 几何：border + padding 向外扩展，左右/上下留白对称 */
+  box-sizing: content-box !important;
+  margin-top: -4px;
+  margin-left: -4px;
+  padding-right: 4px;
+  padding-bottom: 4px;
+  border: 1.5px solid var(--brand);
+  border-radius: 6px;
+  box-shadow: none;
+}
+/* 多选时整个分组只有外层一层边框（content-box + padding 使四边均匀包住所有选中元素） */
+.dg-host .x6-widget-selection-inner {
+  box-sizing: content-box !important;
+  margin-top: -12px;
+  margin-left: -12px;
+  padding-right: 22px;
+  padding-bottom: 22px;
+  border: 1.5px dashed var(--brand);
+  border-radius: 8px;
+  box-shadow: none;
+}
 .dg-host .x6-widget-transform {
-  padding: 12px;
-  margin: -13px 0 0 -13px;
+  padding: 0;
+  margin: 0;
+  border: 1.5px solid var(--brand);
+  border-radius: 4px;
+  box-shadow: 0 0 0 3px rgb(var(--primary) / 0.08);
+}
+.dg-host .x6-widget-transform-active {
   border-color: var(--brand);
 }
 .dg-host .x6-widget-transform > .x6-widget-transform-resize {
-  border-radius: 2px;
-  border-color: var(--brand);
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1.5px solid var(--brand);
+  background: var(--paper);
+  box-shadow: 0 1px 3px #0c183126;
+}
+.dg-host .x6-widget-transform > .x6-widget-transform-resize:hover {
+  background: var(--brand);
+}
+/* 中点手柄会与上下左右连接端口重叠，只保留四角缩放手柄 */
+.dg-host .x6-widget-transform > .x6-widget-transform-resize[data-position='top'],
+.dg-host .x6-widget-transform > .x6-widget-transform-resize[data-position='bottom'],
+.dg-host .x6-widget-transform > .x6-widget-transform-resize[data-position='left'],
+.dg-host .x6-widget-transform > .x6-widget-transform-resize[data-position='right'] {
+  display: none;
+}
+.dg-host .x6-widget-transform > .x6-widget-transform-rotate {
+  top: -28px;
+  left: 50%;
+  margin-left: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid var(--brand);
+  background: var(--paper);
+  box-shadow: 0 1px 3px #0c183126;
+  cursor: grab;
+}
+.dg-host .x6-widget-transform > .x6-widget-transform-rotate:hover {
+  background: var(--brand);
 }
 .dg-host .x6-node text {
   user-select: none;
   pointer-events: none;
+}
+/* 画布交互状态：自由连线 / 空格·中键平移 */
+.dg-host.dg-line-mode {
+  cursor: crosshair;
+}
+.dg-host.dg-pan-ready {
+  cursor: grab;
+}
+.dg-host.dg-panning {
+  cursor: grabbing;
+}
+.dg-line-preview {
+  position: absolute;
+  height: 0;
+  border-top: 2px solid var(--brand);
+  transform-origin: 0 0;
+  pointer-events: none;
+  z-index: 6;
+}
+/* 双击图形/连线标题时的画布内文本编辑框（提高选择器优先级，避免被通用 .dg input 样式覆盖） */
+.dg input.dg-inline-editor {
+  position: absolute;
+  z-index: 9;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: none;
+  height: auto;
+  padding: 4px 8px;
+  border: 1.5px solid var(--brand);
+  border-radius: 5px;
+  background: var(--paper);
+  color: rgb(var(--foreground));
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+  outline: none;
+  box-shadow: 0 4px 14px #0c183133;
+}
+/* 自由连线被选中时的两个端点拖动手柄 */
+.dg-endpoint-handle {
+  position: absolute;
+  z-index: 7;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px solid var(--brand);
+  background: var(--paper);
+  box-shadow: 0 1px 4px #0c183133;
+  cursor: crosshair;
+}
+.dg-endpoint-handle:hover {
+  background: var(--brand);
 }
 .dg .dg-map,
 .dg .dg-float {
@@ -355,6 +486,49 @@
 .dg label input[type='color'] {
   height: 29px;
   padding: 3px;
+}
+.dg label.dg-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: 12px;
+  color: var(--tint);
+}
+.dg label.dg-check input {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+  flex: none;
+}
+.dg label.dg-muted {
+  opacity: 0.45;
+}
+.dg label.dg-muted input[type='color'] {
+  pointer-events: none;
+}
+.dg .dg-line-label {
+  font-size: 11px;
+  color: var(--tint);
+  margin-bottom: 5px;
+}
+.dg-inspector input[type='range'] {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.dg-inspector .dg-row button.grow {
+  min-width: 0;
+  padding-inline: 3px;
+  gap: 3px;
+  font-size: 11px;
+}
+.dg-inspector .dg-row button.grow svg {
+  flex: none;
+  opacity: 0.85;
 }
 .dg .dg-code {
   display: grid;

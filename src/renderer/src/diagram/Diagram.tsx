@@ -133,7 +133,7 @@ function Editor({ file, tab }: { file: DocumentState; tab: WorkspaceTab }) {
     return () => {
       alive = false
       cancelAnimationFrame(frame)
-      board.g.dispose()
+      board.dispose()
       setBoard(undefined)
       update([])
     }
@@ -605,7 +605,7 @@ function Editor({ file, tab }: { file: DocumentState; tab: WorkspaceTab }) {
         <span className="grow">
           {mermaid
             ? t('源码独立保存，返回画布不覆盖原图', 'Source saved separately. Canvas preserved.')
-            : t('拖动空白平移 · Shift 框选 · Ctrl/⌘ + 滚轮缩放', 'Drag to pan · Shift select · Ctrl/⌘ scroll to zoom')}
+            : t('拖动空白框选 · 空格/中键拖动平移 · 滚轮平移 · Ctrl/⌘ + 滚轮缩放', 'Drag blank to select · Space/middle-drag to pan · Scroll to pan · Ctrl/⌘ scroll to zoom')}
         </span>
         {watch && <button onClick={() => monitor(false)}>● {t('监控中', 'Monitoring')}</button>}
         {!mermaid && (

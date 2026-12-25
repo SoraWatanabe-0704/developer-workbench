@@ -22,6 +22,8 @@ export const symbols = [
 ] as const
 export type Kind = (typeof symbols)[number]
 export type Binding = { connectionId: string; database?: string; schema?: string; table?: string }
+export type LineStyle = 'solid' | 'dashed' | 'dotted'
+export type Point = { x: number; y: number }
 export type Item = {
   id: string
   kind: Kind
@@ -33,11 +35,15 @@ export type Item = {
   title: string
   detail: string
   fill: string
+  /** 是否启用填充；false 表示无填充（保留 fill 颜色便于恢复） */
+  fillEnabled: boolean
   stroke: string
   ink: string
   font: number
   weight: number
   border: number
+  /** 边框线型：实线 / 虚线 / 点线 */
+  borderStyle: LineStyle
   radius: number
   z: number
   group?: string
@@ -45,16 +51,27 @@ export type Item = {
   link?: Binding
   bindings?: Record<string, Binding>
 }
+export type WireLineStyle = LineStyle
 export type Wire = {
   id: string
+  /** 端点节点 id；空字符串表示自由端点（使用 fromPoint / toPoint） */
   from: string
   to: string
+  /** 自由端点坐标（不连接任何图形时使用） */
+  fromPoint?: Point
+  toPoint?: Point
   sourcePort?: string
   targetPort?: string
   title: string
   color: string
   dash: boolean
+  /** 线型：实线 / 虚线 / 点线（dash 保持与旧文档 / 导入导出兼容，lineStyle !== 'solid' 时为 true） */
+  lineStyle: WireLineStyle
+  /** 线宽（px） */
+  width: number
   arrow: boolean
+  /** 起点箭头（双向箭头） */
+  arrowStart: boolean
   route: 'straight' | 'elbow' | 'curve'
   points: { x: number; y: number }[]
 }
@@ -102,11 +119,13 @@ export function item(id: string, title: string, kind: Kind = 'box', opts: Partia
     h: num(opts.h, card ? 150 : kind === 'decision' ? 106 : kind === 'circle' ? 80 : 72, 20, 5000),
     angle: num(opts.angle, 0, -360, 360),
     fill: color(opts.fill, '#eef2ff'),
+    fillEnabled: opts.fillEnabled !== false,
     ink: color(opts.ink, '#263568'),
     stroke: color(opts.stroke, '#7084df'),
     font: num(opts.font, 14, 8, 60),
     weight: opts.weight === 400 ? 400 : 600,
     border: num(opts.border, 1.5, 0, 10),
+    borderStyle: opts.borderStyle === 'dashed' || opts.borderStyle === 'dotted' ? opts.borderStyle : 'solid',
     radius: num(opts.radius, 10, 0, 100),
     z: num(opts.z, 2),
     group: opts.group ? key(opts.group) : undefined,
@@ -126,16 +145,34 @@ export function item(id: string, title: string, kind: Kind = 'box', opts: Partia
 }
 export function wire(id: string, from: string, to: string, title = '', opts: Partial<Wire> = {}): Wire {
   const port = (v?: string) => (v && ['left', 'right', 'top', 'bottom'].includes(v) ? v : undefined)
+  const endpoint = (v: string) => (v === '' ? '' : key(v))
+  const point = (p?: Point) =>
+    p && typeof p.x === 'number' && typeof p.y === 'number' && Number.isFinite(p.x) && Number.isFinite(p.y)
+      ? { x: num(p.x, 0), y: num(p.y, 0) }
+      : undefined
+  const lineStyle: WireLineStyle =
+    opts.lineStyle === 'solid' || opts.lineStyle === 'dashed' || opts.lineStyle === 'dotted'
+      ? opts.lineStyle
+      : opts.dash
+        ? 'dashed'
+        : 'solid'
+  const fromId = endpoint(from)
+  const toId = endpoint(to)
   return {
     id: key(id),
-    from: key(from),
-    to: key(to),
-    sourcePort: port(opts.sourcePort),
-    targetPort: port(opts.targetPort),
+    from: fromId,
+    to: toId,
+    ...(fromId === '' ? { fromPoint: point(opts.fromPoint) ?? { x: 0, y: 0 } } : {}),
+    ...(toId === '' ? { toPoint: point(opts.toPoint) ?? { x: 0, y: 0 } } : {}),
+    sourcePort: fromId ? port(opts.sourcePort) : undefined,
+    targetPort: toId ? port(opts.targetPort) : undefined,
     title: small(title),
     color: color(opts.color, '#8492ad'),
     arrow: opts.arrow !== false,
-    dash: !!opts.dash,
+    arrowStart: !!opts.arrowStart,
+    dash: lineStyle !== 'solid',
+    lineStyle,
+    width: Math.round(num(opts.width, 1.7, 0.5, 8) * 10) / 10,
     route: opts.route === 'curve' || opts.route === 'straight' ? opts.route : 'elbow',
     points: Array.isArray(opts.points) ? opts.points.slice(0, 100).map((p) => ({ x: num(p.x, 0), y: num(p.y, 0) })) : []
   }
@@ -146,8 +183,9 @@ export function drawing(raw: Drawing): Drawing {
   const nodes = raw.nodes.map((n) => item(n.id, n.title, n.kind, n)),
     edges = raw.edges.map((e) => wire(e.id, e.from, e.to, e.title, e))
   const ids = new Set(nodes.map((n) => n.id))
+  const validEnd = (id: string, point?: Point) => (id === '' ? !!point : ids.has(id))
   if (
-    edges.some((e) => !ids.has(e.to) || !ids.has(e.from)) ||
+    edges.some((e) => !validEnd(e.to, e.toPoint) || !validEnd(e.from, e.fromPoint)) ||
     new Set([...ids, ...edges.map((e) => e.id)]).size !== nodes.length + edges.length
   )
     throw Error('Duplicate ID or missing edge endpoint')

@@ -1,5 +1,5 @@
 import { Graph, Selection, Transform, MiniMap, Export, History, Snapline, routerPresets, type Cell, type Node, type Edge } from '@antv/x6'
-import { drawing, item, wire, type Drawing, type Item, type Wire } from '@shared/diagram'
+import { drawing, item, wire, type Drawing, type Item, type Point, type Wire } from '@shared/diagram'
 import { uid } from '../lib/utils'
 import type { Signal } from './resources'
 const paths: Record<string, string> = {
@@ -24,7 +24,19 @@ export function face(n: Item) {
   const card = ['class', 'table'].includes(n.kind),
     lane = n.kind === 'lane',
     path = paths[n.kind]
-  const body = { stroke: n.stroke, fill: n.fill, strokeWidth: n.border, strokeLinejoin: 'round', refWidth: '100%', refHeight: '100%' }
+  const borderStyle = n.borderStyle ?? 'solid'
+  const strokeDasharray = borderStyle === 'dotted' ? '1.5 4' : borderStyle === 'dashed' ? '7 4' : 'none'
+  const fillOpacity = n.fillEnabled === false ? 0 : n.kind === 'text' ? 0 : lane ? 0.6 : 1
+  const base = {
+    stroke: n.stroke,
+    fill: n.fill,
+    fillOpacity,
+    strokeWidth: n.border,
+    strokeDasharray,
+    strokeLinecap: borderStyle === 'dotted' ? 'round' : 'butt',
+    strokeLinejoin: 'round'
+  }
+  const body = { ...base, refWidth: '100%', refHeight: '100%' }
   const mark = marks[n.kind]
   const title = {
     text: n.title,
@@ -41,12 +53,11 @@ export function face(n: Item) {
     body: path
       ? { ...body, refD: path }
       : n.kind === 'circle'
-        ? { stroke: n.stroke, fill: n.fill, strokeWidth: n.border, refCx: '50%', refCy: '50%', refRx: '50%', refRy: '50%' }
+        ? { ...base, refCx: '50%', refCy: '50%', refRx: '50%', refRy: '50%' }
         : {
             ...body,
             rx: n.kind === 'start' ? 32 : n.radius,
             ry: n.kind === 'start' ? 32 : n.radius,
-            fillOpacity: n.kind === 'text' ? 0 : lane ? 0.6 : 1,
             strokeOpacity: n.kind === 'text' ? 0 : 1
           },
     mark: {
@@ -109,12 +120,22 @@ function config(n: Item) {
     }
   }
 }
-const line = (e: Wire) => ({
-  stroke: e.color,
-  strokeWidth: 1.7,
-  strokeDasharray: e.dash ? '6 4' : 'none',
-  targetMarker: e.arrow ? { name: 'block', width: 8, height: 6 } : null
-})
+// X6 的 marker attr 不接受 null（会被忽略而保留旧箭头），关闭箭头时使用一个不可见的空 marker 覆盖
+const emptyMarker = { name: 'path', d: 'M 0 0', fill: 'none', stroke: 'none' }
+const arrowMarker = (color: string) => ({ name: 'block', width: 8, height: 6, fill: color, stroke: color })
+const line = (e: Wire) => {
+  const style = e.lineStyle ?? (e.dash ? 'dashed' : 'solid')
+  const dash = style === 'dotted' ? '1.5 4' : style === 'dashed' ? '7 4' : 'none'
+  return {
+    stroke: e.color,
+    strokeWidth: e.width ?? 1.7,
+    strokeDasharray: dash,
+    strokeLinecap: style === 'dotted' ? 'round' : 'butt',
+    sourceMarker: e.arrowStart ? arrowMarker(e.color) : emptyMarker,
+    targetMarker: e.arrow ? arrowMarker(e.color) : emptyMarker
+  }
+}
+const edgeLabels = (e: Wire) => (e.title ? [e.title] : [])
 const elbowRouter = 'workbench-elbow'
 Graph.registerRouter(elbowRouter, function (vertices, _, view) {
   if (!vertices.length) {
@@ -133,17 +154,20 @@ Graph.registerRouter(elbowRouter, function (vertices, _, view) {
   return routerPresets.orth.call(this, vertices, {}, view)
 }, true)
 function connection(e: Wire) {
+  const terminal = (id: string, port: string | undefined, point: Point | undefined) =>
+    id ? { cell: id, port } : { x: point?.x ?? 0, y: point?.y ?? 0 }
+  const free = e.from === '' || e.to === ''
   return {
     shape: 'edge',
     id: e.id,
     data: e,
-    source: { cell: e.from, port: e.sourcePort },
-    target: { cell: e.to, port: e.targetPort },
+    source: terminal(e.from, e.sourcePort, e.fromPoint),
+    target: terminal(e.to, e.targetPort, e.toPoint),
     vertices: e.points,
     zIndex: 1,
     attrs: { line: line(e) },
-    labels: e.title ? [e.title] : [],
-    router: e.route === 'elbow' ? elbowRouter : 'normal',
+    labels: edgeLabels(e),
+    router: e.route === 'elbow' && !free ? elbowRouter : 'normal',
     connector: e.route === 'curve' ? 'smooth' : 'rounded'
   }
 }
@@ -152,22 +176,46 @@ function readNode(n: Node) {
     size = n.size()
   return item(n.id, data.title, data.kind, { ...data, ...n.position(), w: size.width, h: size.height, angle: n.angle(), z: n.getZIndex() })
 }
+function isFreeEdge(e: Edge): boolean {
+  const d = e.getData<Wire>()
+  return !!d && d.from === '' && d.to === ''
+}
 // X6 can emit mouseup for a discarded drag edge after removing it from the model.
 function editable(cell: Cell): cell is Node | Edge {
-  return cell.isNode() || (cell.isEdge() && !!cell.getSourceCell()?.isNode() && !!cell.getTargetCell()?.isNode())
+  if (cell.isNode()) return true
+  if (!cell.isEdge()) return false
+  if (isFreeEdge(cell)) return true
+  return !!cell.getSourceCell()?.isNode() && !!cell.getTargetCell()?.isNode()
 }
 function readWire(e: Edge) {
   const data = e.getData<Wire>()
-  return wire(e.id, e.getSourceCellId(), e.getTargetCellId(), data?.title, {
+  const src = e.getSourceCell(),
+    tgt = e.getTargetCell()
+  const from = src?.isNode() ? src.id : '',
+    to = tgt?.isNode() ? tgt.id : ''
+  const sp = e.getSourcePoint(),
+    tp = e.getTargetPoint()
+  return wire(e.id, from, to, data?.title, {
     ...data,
-    sourcePort: e.getSourcePortId(),
-    targetPort: e.getTargetPortId(),
+    sourcePort: from ? e.getSourcePortId() : undefined,
+    targetPort: to ? e.getTargetPortId() : undefined,
+    fromPoint: from ? undefined : { x: sp.x, y: sp.y },
+    toPoint: to ? undefined : { x: tp.x, y: tp.y },
     points: e.getVertices()
   })
 }
 let copy: Drawing | undefined
 export class Board {
   g: Graph
+  private notifyChange: () => void
+  private notifySelect: () => void
+  private container: HTMLDivElement
+  private disposers: (() => void)[] = []
+  private spaceDown = false
+  private lineMode = false
+  private inlineEditor: { input: HTMLInputElement; cell: Cell; cleanup: () => void } | null = null
+  private endpointEdge: Edge | null = null
+  private handles: { source: HTMLDivElement; target: HTMLDivElement } | null = null
   constructor(
     host: HTMLDivElement,
     map: HTMLDivElement,
@@ -177,13 +225,17 @@ export class Board {
     scale: (x: number) => void,
     edit: (id: string) => void
   ) {
+    this.container = host
+    this.notifyChange = change
+    this.notifySelect = select
     const g: Graph = (this.g = new Graph({
       container: host,
       autoResize: true,
       async: false,
       magnetThreshold: 'onleave',
       grid: { visible: true, size: 10, type: 'dot', args: { color: '#99a9c488', thickness: 1.3 } },
-      panning: { enabled: true, eventTypes: ['leftMouseDown', 'mouseWheel'] },
+      // 画布平移/框选由 Board 自己协调：空白左键拖动框选，空格/中键拖动平移，滚轮平移、Ctrl/⌘+滚轮缩放
+      panning: { enabled: false },
       mousewheel: { enabled: true, modifiers: ['ctrl', 'meta'], minScale: 0.1, maxScale: 3 },
       connecting: {
         allowBlank: false,
@@ -203,7 +255,6 @@ export class Board {
         filter: editable,
         multiple: true,
         rubberband: true,
-        modifiers: 'shift',
         showNodeSelectionBox: true,
         showEdgeSelectionBox: true,
         pointerEvents: 'none'
@@ -220,11 +271,49 @@ export class Board {
       })
     )
     g.on('history:change', change)
-    g.on('selection:changed', select)
-    g.on('scale', ({ sx }) => scale(sx))
-    g.on('cell:dblclick', ({ cell }) => {
+    // 连线控制点工具（vertices / segments）只在连线被选中后显示：
+    // 否则悬停时叠加的透明路径会拦截点击，导致点击连线无法选中、也就无法修改线型。
+    const toolEdges = new Set<string>()
+    const syncEdgeTools = (cells: Cell[]): void => {
+      const selectedEdges = new Set(cells.filter((c) => c.isEdge()).map((c) => c.id))
+      for (const id of [...toolEdges]) {
+        if (selectedEdges.has(id)) continue
+        const cell = g.getCellById(id)
+        if (cell?.isEdge()) cell.removeTools()
+        toolEdges.delete(id)
+      }
+      for (const id of selectedEdges) {
+        if (toolEdges.has(id)) continue
+        const cell = g.getCellById(id)
+        if (cell?.isEdge()) {
+          cell.addTools(['vertices', 'segments'])
+          toolEdges.add(id)
+        }
+      }
+    }
+    // X6 的 Transform 插件只在 node:click 时创建缩放手柄；这里统一按选中状态同步，
+    // 让拖入/粘贴/图层点击等方式选中的单个节点也能立刻显示缩放控件，同时避免多选或选中连线时残留手柄。
+    g.on('selection:changed', () => {
+      const cells = g.getSelectedCells().filter(editable)
+      if (cells.length === 1 && cells[0].isNode()) g.createTransformWidget(cells[0] as Node)
+      else g.clearTransformWidgets()
+      syncEdgeTools(cells)
+      this.syncEndpointHandles(cells)
+      this.notifySelect()
+    })
+    g.on('scale', ({ sx }) => {
+      scale(sx)
+      this.positionEndpointHandles()
+      this.placeInlineEditor()
+    })
+    g.on('translate', () => {
+      this.positionEndpointHandles()
+      this.placeInlineEditor()
+    })
+    g.on('cell:dblclick', ({ cell, e }) => {
+      e.preventDefault()
       g.resetSelection(cell)
-      edit(cell.id)
+      this.beginInlineEdit(cell)
     })
     g.on('cell:contextmenu', ({ cell, e }) => {
       e.preventDefault()
@@ -235,11 +324,338 @@ export class Board {
       const group = node.getData<Item>().group
       if (group) g.resetSelection(g.getNodes().filter((n) => n.getData<Item>().group === group))
     })
-    g.on('edge:mouseenter', ({ edge }) => edge.addTools(['vertices', 'segments']))
-    g.on('edge:mouseleave', ({ edge }) => edge.removeTools())
     g.on('edge:connected', change)
+    this.setupInteractions(host)
     this.fit()
   }
+
+  private setupInteractions(host: HTMLDivElement): void {
+    const onWheel = (e: WheelEvent): void => {
+      if (e.ctrlKey || e.metaKey) return
+      e.preventDefault()
+      const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
+      this.g.translateBy(-e.deltaX * k, -e.deltaY * k)
+    }
+    host.addEventListener('wheel', onWheel, { passive: false })
+    this.disposers.push(() => host.removeEventListener('wheel', onWheel))
+
+    const interactive = (e: KeyboardEvent): boolean => {
+      const el = e.target
+      return el instanceof Element && !!el.closest('input,textarea,select,[contenteditable=true]')
+    }
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (interactive(e)) return
+      if (e.code === 'Space') {
+        if (this.lineMode) {
+          e.preventDefault()
+          e.stopPropagation()
+          this.cancelFreeLine()
+          return
+        }
+        this.spaceDown = true
+        host.classList.add('dg-pan-ready')
+        if (!e.repeat) e.preventDefault()
+      } else if (e.key === 'Escape' && this.lineMode) {
+        e.preventDefault()
+        e.stopPropagation()
+        this.cancelFreeLine()
+      }
+    }
+    const onKeyUp = (e: KeyboardEvent): void => {
+      if (e.code === 'Space') {
+        this.spaceDown = false
+        host.classList.remove('dg-pan-ready')
+      }
+    }
+    const onBlur = (): void => {
+      this.spaceDown = false
+      host.classList.remove('dg-pan-ready')
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    this.disposers.push(() => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+    })
+
+    const onMouseDown = (e: MouseEvent): void => {
+      const target = e.target as Element | null
+      // 点击画布（非内联编辑框）时让侧栏输入框失焦，避免之后按空格平移被输入框接管
+      if (!target?.closest('.dg-inline-editor')) {
+        const active = document.activeElement as HTMLElement | null
+        if (active && active !== document.body && typeof active.blur === 'function') active.blur()
+      }
+      if (e.button === 0 && this.lineMode) {
+        const target = e.target as Element | null
+        if (target?.closest('.x6-node,.x6-edge,.x6-cell-tool,.dg-endpoint-handle,.dg-inline-editor')) {
+          this.cancelFreeLine()
+          return
+        }
+        e.preventDefault()
+        e.stopPropagation()
+        this.beginFreeLineDraw(e)
+        return
+      }
+      if (e.button === 1 || (e.button === 0 && this.spaceDown)) {
+        e.preventDefault()
+        e.stopPropagation()
+        this.startPanning(e)
+      }
+    }
+    host.addEventListener('mousedown', onMouseDown, true)
+    this.disposers.push(() => host.removeEventListener('mousedown', onMouseDown, true))
+
+    const makeHandle = (end: 'source' | 'target'): HTMLDivElement => {
+      const el = document.createElement('div')
+      el.className = 'dg-endpoint-handle'
+      el.dataset.end = end
+      el.title = end === 'source' ? '拖动起点' : '拖动终点'
+      el.style.display = 'none'
+      el.addEventListener('mousedown', (e) => this.startEndpointDrag(e, end))
+      host.appendChild(el)
+      return el
+    }
+    this.handles = { source: makeHandle('source'), target: makeHandle('target') }
+  }
+
+  private startPanning(e: MouseEvent): void {
+    let lastX = e.clientX,
+      lastY = e.clientY
+    this.container.classList.add('dg-panning')
+    const move = (ev: MouseEvent): void => {
+      this.g.translateBy(ev.clientX - lastX, ev.clientY - lastY)
+      lastX = ev.clientX
+      lastY = ev.clientY
+    }
+    const up = (): void => {
+      window.removeEventListener('mousemove', move, true)
+      window.removeEventListener('mouseup', up, true)
+      this.container.classList.remove('dg-panning')
+    }
+    window.addEventListener('mousemove', move, true)
+    window.addEventListener('mouseup', up, true)
+  }
+
+  private snapPoint(p: Point): Point {
+    const grid = Math.max(1, this.g.getGridSize() || 1)
+    return { x: Math.round(p.x / grid) * grid, y: Math.round(p.y / grid) * grid }
+  }
+
+  /** 进入/退出自由连线绘制模式：激活后在画布空白处按住拖动即可画一条不连接图形的线 */
+  startFreeLine(): void {
+    if (this.lineMode) {
+      this.cancelFreeLine()
+      return
+    }
+    this.finishInlineEdit(false)
+    this.lineMode = true
+    this.container.classList.add('dg-line-mode')
+  }
+
+  cancelFreeLine(): void {
+    this.lineMode = false
+    this.container.classList.remove('dg-line-mode')
+  }
+
+  private beginFreeLineDraw(e: MouseEvent): void {
+    const rect = this.container.getBoundingClientRect()
+    const startLocal = this.snapPoint(this.g.clientToLocal(e.clientX, e.clientY))
+    const sx = e.clientX,
+      sy = e.clientY
+    const preview = document.createElement('div')
+    preview.className = 'dg-line-preview'
+    this.container.appendChild(preview)
+    const update = (ev: MouseEvent): void => {
+      const x1 = sx - rect.left,
+        y1 = sy - rect.top,
+        x2 = ev.clientX - rect.left,
+        y2 = ev.clientY - rect.top
+      const len = Math.hypot(x2 - x1, y2 - y1),
+        angle = Math.atan2(y2 - y1, x2 - x1) * (180 / Math.PI)
+      preview.style.left = `${x1}px`
+      preview.style.top = `${y1}px`
+      preview.style.width = `${len}px`
+      preview.style.transform = `rotate(${angle}deg)`
+    }
+    const up = (ev: MouseEvent): void => {
+      window.removeEventListener('mousemove', update, true)
+      window.removeEventListener('mouseup', up, true)
+      preview.remove()
+      this.cancelFreeLine()
+      const endLocal = this.snapPoint(this.g.clientToLocal(ev.clientX, ev.clientY))
+      if (Math.hypot(endLocal.x - startLocal.x, endLocal.y - startLocal.y) >= 6) this.addFreeLine(startLocal, endLocal)
+    }
+    window.addEventListener('mousemove', update, true)
+    window.addEventListener('mouseup', up, true)
+  }
+
+  addFreeLine(a: Point, b: Point): Edge {
+    const e = wire(uid('e_'), '', '', '', { fromPoint: a, toPoint: b, route: 'straight' })
+    const edge = this.g.addEdge(connection(e))
+    this.g.resetSelection(edge)
+    this.notifyChange()
+    return edge
+  }
+
+  private syncEndpointHandles(cells: Cell[]): void {
+    const edge = cells.length === 1 && cells[0].isEdge() && isFreeEdge(cells[0]) ? cells[0] : null
+    this.endpointEdge = edge
+    if (!this.handles) return
+    this.handles.source.style.display = edge ? '' : 'none'
+    this.handles.target.style.display = edge ? '' : 'none'
+    if (edge) this.positionEndpointHandles()
+  }
+
+  private positionEndpointHandles(): void {
+    if (!this.handles || !this.endpointEdge) return
+    if (!this.g.getCellById(this.endpointEdge.id)) {
+      this.endpointEdge = null
+      this.handles.source.style.display = 'none'
+      this.handles.target.style.display = 'none'
+      return
+    }
+    const rect = this.container.getBoundingClientRect()
+    const place = (el: HTMLDivElement, p: Point): void => {
+      const c = this.g.localToClient(p.x, p.y)
+      el.style.left = `${c.x - rect.left}px`
+      el.style.top = `${c.y - rect.top}px`
+    }
+    place(this.handles.source, this.endpointEdge.getSourcePoint())
+    place(this.handles.target, this.endpointEdge.getTargetPoint())
+  }
+
+  private startEndpointDrag(ev: MouseEvent, end: 'source' | 'target'): void {
+    ev.preventDefault()
+    ev.stopPropagation()
+    const edge = this.endpointEdge
+    if (!edge || !this.g.getCellById(edge.id)) return
+    this.finishInlineEdit(false)
+    this.g.model.startBatch('move-anchor')
+    const move = (e: MouseEvent): void => {
+      const p = this.snapPoint(this.g.clientToLocal(e.clientX, e.clientY))
+      if (end === 'source') edge.setSource(p)
+      else edge.setTarget(p)
+      this.positionEndpointHandles()
+    }
+    const up = (): void => {
+      window.removeEventListener('mousemove', move, true)
+      window.removeEventListener('mouseup', up, true)
+      this.g.model.stopBatch('move-anchor')
+      this.positionEndpointHandles()
+      this.notifyChange()
+    }
+    window.addEventListener('mousemove', move, true)
+    window.addEventListener('mouseup', up, true)
+  }
+
+  private finishInlineEdit(commit: boolean): void {
+    const ed = this.inlineEditor
+    if (!ed) return
+    this.inlineEditor = null
+    const value = ed.input.value.trim()
+    ed.cleanup()
+    ed.input.remove()
+    if (commit) this.setCellTitle(ed.cell, value)
+  }
+
+  private placeInlineEditor(): void {
+    const ed = this.inlineEditor
+    if (!ed) return
+    const view = this.g.findViewByCell(ed.cell)
+    // view.getBBox() 已经是应用了画布平移/缩放后的视口坐标（相对 graph 容器），不要再乘 matrix
+    const bbox = view ? view.getBBox({ useCellGeometry: true }) : this.g.coord.localToGraphRect(ed.cell.getBBox())
+    ed.input.style.left = `${bbox.x + bbox.width / 2}px`
+    ed.input.style.top = `${bbox.y + bbox.height / 2}px`
+    ed.input.style.width = `${Math.max(90, Math.min(280, bbox.width - 12))}px`
+    ed.input.style.fontSize = `${Math.max(11, Math.min(18, 13 * this.g.zoom()))}px`
+  }
+
+  private beginInlineEdit(cell: Cell): void {
+    if (!editable(cell)) return
+    this.finishInlineEdit(false)
+    const current = cell.isNode() ? readNode(cell).title : readWire(cell).title
+    const input = document.createElement('input')
+    input.className = 'dg-inline-editor'
+    input.setAttribute('data-dg-inline-edit', '')
+    input.setAttribute('aria-label', 'Edit text')
+    input.spellcheck = false
+    input.value = current
+    const stop = (e: Event): void => e.stopPropagation()
+    input.addEventListener('mousedown', stop)
+    input.addEventListener('dblclick', stop)
+    const finish = (commit: boolean): void => {
+      if (this.inlineEditor?.input === input) this.finishInlineEdit(commit)
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      e.stopPropagation()
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault()
+        finish(true)
+      } else if (e.key === 'Escape') {
+        e.preventDefault()
+        finish(false)
+      }
+    }
+    const onBlur = (): void => finish(true)
+    input.addEventListener('keydown', onKey)
+    input.addEventListener('blur', onBlur)
+    this.inlineEditor = {
+      input,
+      cell,
+      cleanup: () => {
+        input.removeEventListener('mousedown', stop)
+        input.removeEventListener('dblclick', stop)
+        input.removeEventListener('keydown', onKey)
+        input.removeEventListener('blur', onBlur)
+      }
+    }
+    this.container.appendChild(input)
+    this.placeInlineEditor()
+    requestAnimationFrame(() => {
+      if (this.inlineEditor?.input !== input) return
+      input.focus()
+      input.select()
+    })
+  }
+
+  private setCellTitle(cell: Cell, title: string): void {
+    this.g.batchUpdate(() => {
+      if (cell.isNode()) {
+        const old = readNode(cell)
+        const n = item(cell.id, title, old.kind, { ...old })
+        cell.setData(n, { overwrite: true })
+        cell.setAttrs(face(n))
+      } else if (cell.isEdge()) {
+        const old = readWire(cell)
+        const e = wire(cell.id, old.from, old.to, title, { ...old, fromPoint: old.fromPoint, toPoint: old.toPoint })
+        cell.setData(e, { overwrite: true })
+        cell.setLabels(edgeLabels(e))
+      }
+    })
+    this.notifyChange()
+  }
+
+  dispose(): void {
+    this.finishInlineEdit(false)
+    this.cancelFreeLine()
+    for (const fn of this.disposers) {
+      try {
+        fn()
+      } catch {
+        /* ignore */
+      }
+    }
+    this.disposers = []
+    this.handles?.source.remove()
+    this.handles?.target.remove()
+    this.handles = null
+    this.endpointEdge = null
+    this.container.classList.remove('dg-pan-ready', 'dg-panning', 'dg-line-mode')
+    this.g.dispose()
+  }
+
   fit() {
     if (this.g.getNodes().length) {
       this.g.zoomToFit({ padding: 55, maxScale: 1.05, minScale: 0.1 })
@@ -265,6 +681,7 @@ export class Board {
       )
   }
   replace(d: Drawing) {
+    this.finishInlineEdit(false)
     const doc = drawing(d)
     this.g.batchUpdate(() => {
       this.g.cleanSelection()
@@ -272,9 +689,12 @@ export class Board {
       this.g.addNodes(doc.nodes.map(config))
       this.g.addEdges(doc.edges.map(connection))
     })
+    this.syncEndpointHandles([])
     this.fit()
   }
   add(n: Item, point?: { x: number; y: number }) {
+    this.cancelFreeLine()
+    this.finishInlineEdit(false)
     const el = this.g.container.getBoundingClientRect()
     const p = point || this.g.clientToLocal(el.x + el.width * 0.5, el.y + el.height * 0.45)
     let x = p.x - n.w / 2,
@@ -311,23 +731,32 @@ export class Board {
             e = wire(cell.id, old.from, old.to, part.title ?? old.title, { ...old, ...part })
           cell.setData(e, { overwrite: true })
           cell.attr('line', line(e))
-          cell.setLabels(e.title ? [e.title] : [])
-          cell.setRouter(e.route === 'elbow' ? elbowRouter : 'normal')
+          cell.setLabels(edgeLabels(e))
+          cell.setRouter(e.route === 'elbow' && e.from !== '' && e.to !== '' ? elbowRouter : 'normal')
           cell.setConnector(e.route === 'curve' ? 'smooth' : 'rounded')
         }
       }
     })
+    // 立即同步属性面板与文档状态（颜色/线型/线宽切换后 UI 无需等待其它事件即可更新）
+    this.notifyChange()
+    this.positionEndpointHandles()
   }
   remove() {
+    this.finishInlineEdit(false)
     this.g.removeCells(this.g.getSelectedCells())
+    this.syncEndpointHandles([])
   }
   copy() {
-    const ids = new Set(this.g.getSelectedCells().map((c) => c.id)),
+    const selected = this.g.getSelectedCells(),
+      ids = new Set(selected.map((c) => c.id)),
       d = this.snapshot()
-    copy = { nodes: d.nodes.filter((n) => ids.has(n.id)), edges: d.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) }
+    copy = {
+      nodes: d.nodes.filter((n) => ids.has(n.id)),
+      edges: d.edges.filter((e) => ids.has(e.id) || (ids.has(e.from) && ids.has(e.to)))
+    }
   }
   paste() {
-    if (!copy?.nodes.length) return
+    if (!copy || (!copy.nodes.length && !copy.edges.length)) return
     const ids = new Map(copy.nodes.map((n) => [n.id, uid('n_')]))
     const groups = new Map(copy.nodes.map((n) => [n.group, uid('g_')]))
     const nodes = copy.nodes.map((n) => ({
@@ -340,14 +769,16 @@ export class Board {
     const edges = copy.edges.map((e) => ({
       ...e,
       id: uid('e_'),
-      from: ids.get(e.from)!,
-      to: ids.get(e.to)!,
+      from: e.from ? (ids.get(e.from) ?? '') : '',
+      to: e.to ? (ids.get(e.to) ?? '') : '',
+      ...(e.from === '' && e.fromPoint ? { fromPoint: { x: e.fromPoint.x + 28, y: e.fromPoint.y + 28 } } : {}),
+      ...(e.to === '' && e.toPoint ? { toPoint: { x: e.toPoint.x + 28, y: e.toPoint.y + 28 } } : {}),
       points: e.points.map((p) => ({ x: p.x + 28, y: p.y + 28 }))
     }))
     this.g.batchUpdate(() => {
       this.g.addNodes(nodes.map(config))
       this.g.addEdges(edges.map(connection))
-      this.g.resetSelection(nodes.map((n) => n.id))
+      this.g.resetSelection([...nodes.map((n) => n.id), ...edges.map((e) => e.id)])
     })
     copy = { nodes, edges }
   }

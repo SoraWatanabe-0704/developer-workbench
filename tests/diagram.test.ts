@@ -18,6 +18,47 @@ describe('editable diagrams', () => {
     expect(p.nodes[0].angle).toBe(35)
     expect(JSON.stringify(portable(p))).not.toMatch(/production|secret-ref|bindings|connectionId/)
   })
+  it('normalizes line styles, width and arrows while staying compatible with legacy dash flags', () => {
+    expect(wire('a', 'x', 'y', '', { dash: true })).toMatchObject({ dash: true, lineStyle: 'dashed', width: 1.7, arrowStart: false })
+    expect(wire('b', 'x', 'y', '', { lineStyle: 'dotted' })).toMatchObject({ dash: true, lineStyle: 'dotted' })
+    expect(wire('c', 'x', 'y', '', { lineStyle: 'solid', dash: true })).toMatchObject({ dash: false, lineStyle: 'solid' })
+    expect(wire('d', 'x', 'y', '', { lineStyle: 'dashed', width: 99, arrowStart: true })).toMatchObject({
+      lineStyle: 'dashed',
+      width: 8,
+      arrowStart: true
+    })
+    expect(wire('e', 'x', 'y', '', { width: 0 }).width).toBe(0.5)
+    const styled = page({
+      id: 'styled',
+      nodes: [item('x', 'X'), item('y', 'Y')],
+      edges: [wire('e1', 'x', 'y', 'flow', { lineStyle: 'dotted', width: 2.5, arrowStart: true })]
+    })
+    expect(page(JSON.parse(JSON.stringify(styled)))).toEqual(styled)
+    expect(portable(styled).edges[0]).toMatchObject({ lineStyle: 'dotted', width: 2.5, arrowStart: true })
+  })
+  it('supports shape border styles, no-fill and standalone free lines', () => {
+    const n = item('n', 'N', 'box', { fillEnabled: false, borderStyle: 'dashed', border: 2 })
+    expect(n).toMatchObject({ fillEnabled: false, borderStyle: 'dashed', border: 2 })
+    expect(item('m', 'M', 'box', { borderStyle: 'bogus' as never }).borderStyle).toBe('solid')
+    expect(item('x', 'X').fillEnabled).toBe(true)
+    const free = wire('l1', '', '', '自由连线', {
+      fromPoint: { x: 10, y: 20 },
+      toPoint: { x: 110, y: 80 },
+      lineStyle: 'dashed',
+      arrowStart: true
+    })
+    expect(free).toMatchObject({
+      from: '',
+      to: '',
+      fromPoint: { x: 10, y: 20 },
+      toPoint: { x: 110, y: 80 },
+      lineStyle: 'dashed',
+      arrowStart: true
+    })
+    const d = drawing({ nodes: [n], edges: [free] })
+    expect(d.edges[0].fromPoint).toEqual({ x: 10, y: 20 })
+    expect(page(JSON.parse(JSON.stringify(page({ id: 'free', ...d })))).edges[0]).toEqual(free)
+  })
   it('rejects invalid graphs and refuses executable markup and unbounded styles', () => {
     const n = item('n', 'ok', 'box', { fill: 'url(https://a)', w: Infinity, font: 1500 })
     expect(n.fill).toBe('#eef2ff')

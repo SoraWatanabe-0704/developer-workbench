@@ -978,6 +978,15 @@ async function verifyCancelledEdge(win) {
           dataTransfer: transfer, bubbles: true, cancelable: true}))
       }`)
     await until(async () => (await read())?.nodes.length === 2, 'drop two boxes')
+    assert.ok(
+      await js(child, `(() => {
+        const t = document.querySelector('.x6-widget-transform')
+        const visible = [...document.querySelectorAll('.x6-widget-transform-resize')].filter(h => getComputedStyle(h).display !== 'none')
+        const sel = document.querySelector('.x6-widget-selection-box-node')
+        return !!t && visible.length === 4 && (!sel || getComputedStyle(sel).display === 'none')
+      })()`),
+      'newly dropped node should immediately expose single-layer corner resize handles'
+    )
     const before = (await read()).nodes[1]
     const start = await center('.dg-host .x6-node .x6-port-body', 2)
     const below = { x: start.x, y: start.y + 80 }
@@ -1003,6 +1012,22 @@ async function verifyCancelledEdge(win) {
     }, 'resize and move after a cancelled connection')
     await dragDiagramPorts(child, 1, 3)
     await until(async () => (await read()).edges.length === 1, 'valid connection after cancellation')
+    const edgeMid = await js(child, `(() => {
+      const p = document.querySelector('.dg-host .x6-edge').querySelectorAll('path')[1]
+      const pt = p.getPointAtLength(p.getTotalLength() / 2), m = p.getScreenCTM()
+      return { x: Math.round(pt.x * m.a + pt.y * m.c + m.e), y: Math.round(pt.x * m.b + pt.y * m.d + m.f) }
+    })()`)
+    await dragDiagramPointer(child, edgeMid)
+    await visible(child, '.dg-inspector [data-line-style=dashed]')
+    await click(child, '[data-line-style=dashed]')
+    await until(async () => {
+      const page = await read()
+      return page.edges[0]?.lineStyle === 'dashed' && page.edges[0]?.dash === true
+    }, 'edge line style applied')
+    assert.ok(
+      await js(child, `[...document.querySelectorAll('.dg-host .x6-edge path')].some(p => p.getAttribute('stroke-dasharray') === '7 4')`),
+      'dashed edge should render a dash pattern'
+    )
     assert.deepEqual(await js(child, 'window.diagramErrors'), [])
     console.log('Electron passed: cancelled connections leave selection, resizing, moving and connecting available')
   } finally {
