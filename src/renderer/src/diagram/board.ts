@@ -176,16 +176,22 @@ function readNode(n: Node) {
     size = n.size()
   return item(n.id, data.title, data.kind, { ...data, ...n.position(), w: size.width, h: size.height, angle: n.angle(), z: n.getZIndex() })
 }
+function freeEnds(e: Edge): { source: boolean; target: boolean } {
+  return { source: !e.getSourceCell()?.isNode(), target: !e.getTargetCell()?.isNode() }
+}
 function isFreeEdge(e: Edge): boolean {
-  const d = e.getData<Wire>()
-  return !!d && d.from === '' && d.to === ''
+  const ends = freeEnds(e)
+  return ends.source || ends.target
 }
 // X6 can emit mouseup for a discarded drag edge after removing it from the model.
+// A wire is valid when at least one endpoint is attached to a node, or when both
+// endpoints are deliberately free (the standalone connector tool).
 function editable(cell: Cell): cell is Node | Edge {
   if (cell.isNode()) return true
   if (!cell.isEdge()) return false
-  if (isFreeEdge(cell)) return true
-  return !!cell.getSourceCell()?.isNode() && !!cell.getTargetCell()?.isNode()
+  if (cell.getSourceCell()?.isNode() || cell.getTargetCell()?.isNode()) return true
+  const d = cell.getData<Wire>()
+  return !!d && d.from === '' && d.to === ''
 }
 function readWire(e: Edge) {
   const data = e.getData<Wire>()
@@ -195,7 +201,7 @@ function readWire(e: Edge) {
     to = tgt?.isNode() ? tgt.id : ''
   const sp = e.getSourcePoint(),
     tp = e.getTargetPoint()
-  return wire(e.id, from, to, data?.title, {
+  const w = wire(e.id, from, to, data?.title, {
     ...data,
     sourcePort: from ? e.getSourcePortId() : undefined,
     targetPort: to ? e.getTargetPortId() : undefined,
@@ -203,6 +209,9 @@ function readWire(e: Edge) {
     toPoint: to ? undefined : { x: tp.x, y: tp.y },
     points: e.getVertices()
   })
+  // 只要有一端悬空就使用直线/曲线路由，折线路由只用于两端都连接的连线
+  if ((w.from === '' || w.to === '') && w.route === 'elbow') w.route = 'straight'
+  return w
 }
 let copy: Drawing | undefined
 export class Board {
@@ -238,12 +247,27 @@ export class Board {
       panning: { enabled: false },
       mousewheel: { enabled: true, modifiers: ['ctrl', 'meta'], minScale: 0.1, maxScale: 3 },
       connecting: {
-        allowBlank: false,
+        // 允许从图形端口拖出后停在空白处，末端保持悬空仍保留连线
+        allowBlank: true,
         allowLoop: false,
         allowNode: true,
         allowEdge: false,
         snap: { radius: 18 },
         highlight: true,
+        // 拖回起点图形/端口附近时取消本次连线，避免产生零长度悬空线
+        validateEdge: ({ edge }) => {
+          const src = edge.getSourceCell(),
+            tgt = edge.getTargetCell()
+          const inside = (cell: Cell | null | undefined, p: Point) => {
+            if (!cell || !cell.isNode()) return false
+            const b = cell.getBBox()
+            const pad = 10
+            return p.x >= b.x - pad && p.x <= b.x + b.width + pad && p.y >= b.y - pad && p.y <= b.y + b.height + pad
+          }
+          if (!tgt && inside(src, edge.getTargetPoint())) return false
+          if (!src && inside(tgt, edge.getSourcePoint())) return false
+          return true
+        },
         createEdge: () =>
           g.createEdge({ shape: 'edge', attrs: { line: line(wire('new', 'a', 'b')) }, router: elbowRouter, connector: 'rounded', zIndex: 1 })
       }
@@ -324,7 +348,15 @@ export class Board {
       const group = node.getData<Item>().group
       if (group) g.resetSelection(g.getNodes().filter((n) => n.getData<Item>().group === group))
     })
-    g.on('edge:connected', change)
+    g.on('edge:connected', ({ edge }) => {
+      // 悬空端点的连线使用普通路由；否则会保留创建时的折线路由，重载前后表现不一致
+      if (edge && isFreeEdge(edge)) {
+        const w = readWire(edge)
+        edge.setRouter('normal')
+        edge.setConnector(w.route === 'curve' ? 'smooth' : 'rounded')
+      }
+      change()
+    })
     this.setupInteractions(host)
     this.fit()
   }
@@ -503,8 +535,9 @@ export class Board {
     const edge = cells.length === 1 && cells[0].isEdge() && isFreeEdge(cells[0]) ? cells[0] : null
     this.endpointEdge = edge
     if (!this.handles) return
-    this.handles.source.style.display = edge ? '' : 'none'
-    this.handles.target.style.display = edge ? '' : 'none'
+    const ends = edge ? freeEnds(edge) : { source: false, target: false }
+    this.handles.source.style.display = ends.source ? '' : 'none'
+    this.handles.target.style.display = ends.target ? '' : 'none'
     if (edge) this.positionEndpointHandles()
   }
 

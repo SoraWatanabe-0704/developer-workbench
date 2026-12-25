@@ -58,6 +58,19 @@ describe('editable diagrams', () => {
     const d = drawing({ nodes: [n], edges: [free] })
     expect(d.edges[0].fromPoint).toEqual({ x: 10, y: 20 })
     expect(page(JSON.parse(JSON.stringify(page({ id: 'free', ...d })))).edges[0]).toEqual(free)
+    // 从图形端口拖出、末端悬空的半连接连线
+    const half = wire('l2', 'n', '', '悬空连线', { sourcePort: 'right', toPoint: { x: 220, y: 60 }, lineStyle: 'dashed' })
+    expect(half).toMatchObject({
+      from: 'n',
+      to: '',
+      sourcePort: 'right',
+      toPoint: { x: 220, y: 60 },
+      lineStyle: 'dashed'
+    })
+    expect(half.fromPoint).toBeUndefined()
+    const d2 = drawing({ nodes: [n], edges: [half] })
+    expect(d2.edges[0]).toMatchObject({ from: 'n', to: '', toPoint: { x: 220, y: 60 } })
+    expect(page(JSON.parse(JSON.stringify(page({ id: 'half', ...d2 })))).edges[0]).toEqual(half)
   })
   it('rejects invalid graphs and refuses executable markup and unbounded styles', () => {
     const n = item('n', 'ok', 'box', { fill: 'url(https://a)', w: Infinity, font: 1500 })

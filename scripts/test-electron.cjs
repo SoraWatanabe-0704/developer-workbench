@@ -993,10 +993,20 @@ async function verifyCancelledEdge(win) {
     await dragDiagramPointer(child, start)
     assert.equal(await js(child, 'window.edgeDrags'), 0, 'clicking a port should not start a connection')
     await dragDiagramPointer(child, start, below, start)
-    await dragDiagramPointer(child, start, below)
+    await until(() => js(child, 'document.querySelectorAll(".dg-host .x6-edge").length===0'), 'self connection cancelled')
     assert.deepEqual(await js(child, 'window.diagramErrors'), [])
-    assert.equal(await js(child, 'window.edgeDrags'), 2, 'both cancelled drags must exercise the edge tool')
-    assert.equal(await js(child, 'document.querySelectorAll(".dg-host .x6-edge").length'), 0)
+    // 从图形端口拉出后停在空白处，末端悬空也应保留连线
+    await dragDiagramPointer(child, start, below)
+    await visible(child, '.dg-host .x6-edge')
+    await click(child, '[data-dg-save]')
+    await until(async () => (await read()).edges.length === 1, 'half-free edge persisted')
+    const half = (await read()).edges[0]
+    assert.equal(half.from, (await read()).nodes[0].id)
+    assert.equal(half.to, '')
+    assert.equal(half.sourcePort, 'bottom')
+    assert.ok(Number.isFinite(half.toPoint?.x) && Number.isFinite(half.toPoint?.y), 'free endpoint point saved')
+    await click(child, '.dg header button[title="撤销"]')
+    await until(() => js(child, 'document.querySelectorAll(".dg-host .x6-edge").length===0'), 'undo half-free edge')
 
     const box = await center('.dg-host .x6-node', 1)
     await dragDiagramPointer(child, box)
