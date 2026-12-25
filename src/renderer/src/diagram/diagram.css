@@ -270,6 +270,16 @@
 .dg-host .x6-node-selected .x6-port-body {
   opacity: 1;
 }
+/* Keep X6's resize handles clear of the four connection ports. */
+.dg-host .x6-widget-transform {
+  padding: 12px;
+  margin: -13px 0 0 -13px;
+  border-color: var(--brand);
+}
+.dg-host .x6-widget-transform > .x6-widget-transform-resize {
+  border-radius: 2px;
+  border-color: var(--brand);
+}
 .dg-host .x6-node text {
   user-select: none;
   pointer-events: none;

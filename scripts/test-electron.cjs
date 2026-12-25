@@ -928,6 +928,137 @@ async function verifyPersonal(win) {
   } finally {child.destroy()}
 }
 
+async function dragDiagramPorts(child, sourcePort, targetPort) {
+  const ports = await js(
+    child,
+    `[...document.querySelectorAll('.dg-host .x6-node')].map(n=>[...n.querySelectorAll('.x6-port-body')].map(el=>{
+    const r=el.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}
+  }))`
+  )
+  await dragDiagramPointer(child, ports[0][sourcePort], ports[1][targetPort])
+}
+
+async function dragDiagramPointer(child, a, ...points) {
+  child.focus()
+  const mouse = (type, xy) => child.webContents.sendInputEvent({ type, ...xy, button: 'left', clickCount: 1 })
+  mouse('mouseMove', a)
+  await sleep(120)
+  mouse('mouseDown', a)
+  for (const b of points) {
+    for (let i = 1; i <= 15; i++) {
+      mouse('mouseMove', { x: Math.round(a.x + (i * (b.x - a.x)) / 15), y: Math.round(a.y + (i * (b.y - a.y)) / 15) })
+      await sleep(12)
+    }
+    a = b
+  }
+  mouse('mouseUp', a)
+  await sleep(50)
+}
+
+async function verifyCancelledEdge(win) {
+  const child = await openWindow(win, { tabs: [{ type: 'diagram', title: 'Canvas', params: { path: 'cancel-edge' } }] })
+  const read = () => js(child, 'window.api.diagram.read("cancel-edge")')
+  const center = (selector, index = 0) => js(child, `(() => {
+    const r = document.querySelectorAll('${selector}')[${index}].getBoundingClientRect()
+    return {x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2)}
+  })()`)
+  try {
+    await visible(child, '.dg-host .x6-graph-svg')
+    await js(child, `window.diagramErrors = []
+      window.addEventListener('error', e => window.diagramErrors.push(e.message))
+      const host = document.querySelector('.dg-host'), r = host.getBoundingClientRect()
+      window.edgeDrags = 0
+      window.addEventListener('mouseup', () => {
+        if (host.querySelector('.x6-edge')) window.edgeDrags++
+      }, true)
+      for (const x of [0.3, 0.65]) {
+        const transfer = new DataTransfer()
+        document.querySelector('[data-shape=box]').dispatchEvent(new DragEvent('dragstart', {dataTransfer: transfer, bubbles: true}))
+        host.dispatchEvent(new DragEvent('drop', {clientX: r.x + r.width*x, clientY: r.y + r.height/2,
+          dataTransfer: transfer, bubbles: true, cancelable: true}))
+      }`)
+    await until(async () => (await read())?.nodes.length === 2, 'drop two boxes')
+    const before = (await read()).nodes[1]
+    const start = await center('.dg-host .x6-node .x6-port-body', 2)
+    const below = { x: start.x, y: start.y + 80 }
+    await dragDiagramPointer(child, start)
+    assert.equal(await js(child, 'window.edgeDrags'), 0, 'clicking a port should not start a connection')
+    await dragDiagramPointer(child, start, below, start)
+    await dragDiagramPointer(child, start, below)
+    assert.deepEqual(await js(child, 'window.diagramErrors'), [])
+    assert.equal(await js(child, 'window.edgeDrags'), 2, 'both cancelled drags must exercise the edge tool')
+    assert.equal(await js(child, 'document.querySelectorAll(".dg-host .x6-edge").length'), 0)
+
+    const box = await center('.dg-host .x6-node', 1)
+    await dragDiagramPointer(child, box)
+    await visible(child, '.dg-inspector [data-dg-title]')
+    const handle = await center('.dg-host [data-position=bottom-right]')
+    await dragDiagramPointer(child, handle, { x: handle.x + 40, y: handle.y + 30 })
+    await dragDiagramPointer(child, box, { x: box.x - 40, y: box.y + 40 })
+    await click(child, '[data-dg-save]')
+    await until(async () => {
+      const { nodes, edges } = await read()
+      const node = nodes.find(n => n.id === before.id)
+      return !edges.length && node.w > before.w && node.h > before.h && node.x < before.x && node.y > before.y
+    }, 'resize and move after a cancelled connection')
+    await dragDiagramPorts(child, 1, 3)
+    await until(async () => (await read()).edges.length === 1, 'valid connection after cancellation')
+    assert.deepEqual(await js(child, 'window.diagramErrors'), [])
+    console.log('Electron passed: cancelled connections leave selection, resizing, moving and connecting available')
+  } finally {
+    child.destroy()
+  }
+}
+
+async function verifyShortEdges(win) {
+  // Four grid cells separate the two nodes. The different widths keep their centers aligned.
+  const doc = {
+    id: 'short-edges',
+    nodes: [
+      { id: 'a', x: 100, y: 100, w: 100, h: 50 },
+      { id: 'b', x: 90, y: 190, w: 120, h: 60 },
+      { id: 'c', x: 250, y: 190, w: 120, h: 60 },
+      { id: 'd', x: 250, y: 100, w: 120, h: 50 },
+      { id: 'e', x: 410, y: 100, w: 120, h: 50 }
+    ],
+    edges: [
+      { id: 'left', from: 'c', to: 'b', sourcePort: 'left', targetPort: 'right' },
+      { id: 'up', from: 'c', to: 'd', sourcePort: 'top', targetPort: 'bottom' },
+      { id: 'auto', from: 'd', to: 'e' },
+      { id: 'manual', from: 'a', to: 'd', points: [{ x: 220, y: 30 }] }
+    ]
+  }
+  await js(win, 'window.api.diagram.save(' + JSON.stringify(doc) + ')')
+  const open = () => openWindow(win, { tabs: [{ type: 'diagram', title: 'Edges', params: { path: doc.id } }] })
+  let child = await open()
+  const check = async () => {
+    const paths = await js(child, `[...document.querySelectorAll('.dg-host .x6-edge')].map(el => {
+      const {y, width, height} = el.querySelector('path').getBBox()
+      return {id: el.getAttribute('data-cell-id'), y, width, height}
+    })`)
+    assert.equal(paths.length, 5)
+    for (const { id, y, width, height } of paths) {
+      if (id === 'manual') assert.equal(y, 30, 'manual waypoint must be preserved')
+      else if (id === 'left' || id === 'auto') assert.ok(width > 0 && height < 0.01, 'horizontal edge ' + id)
+      else assert.ok(height > 0 && width < 0.01, 'vertical edge ' + id)
+    }
+  }
+  try {
+    await visible(child, '.dg-host .x6-edge')
+    await dragDiagramPorts(child, 2, 0)
+    await until(() => js(child, 'document.querySelectorAll(".dg-host .x6-edge").length === 5'), 'four-cell edge')
+    await check()
+    await until(() => js(child, 'window.api.diagram.read("short-edges").then(d => d.edges.length === 5)'), 'save short edge')
+    child.destroy()
+    child = await open()
+    await visible(child, '.dg-host .x6-edge')
+    await check()
+    console.log('Electron passed: short aligned edges and manual bends before and after reload')
+  } finally {
+    child.destroy()
+  }
+}
+
 async function verifyDiagrams(win, connectionId) {
   const child = await openWindow(win, { tabs: [{ type: 'diagram', title: 'Workflow', params: { path: 'test-design' } }] })
   const count = () => js(child, 'document.querySelectorAll(".dg-host .x6-node").length')
@@ -947,24 +1078,7 @@ async function verifyDiagrams(win, connectionId) {
     await click(child, '[data-template=architecture]')
     await until(async () => (await count()) === 7, 'architecture template')
     await preview(child, 'diagram')
-    const ports = await js(
-      child,
-      `[...document.querySelectorAll('.dg-host .x6-node')].map(n=>[...n.querySelectorAll('.x6-port-body')].map(el=>{
-      const r=el.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}
-    }))`
-    )
-    const a = ports[0][2],
-      b = ports[1][2]
-    child.focus()
-    const mouse = (type, xy) => child.webContents.sendInputEvent({ type, ...xy, button: 'left', clickCount: 1 })
-    mouse('mouseMove', a)
-    await sleep(120)
-    mouse('mouseDown', a)
-    for (let i = 1; i <= 15; i++) {
-      mouse('mouseMove', { x: Math.round(a.x + (i * (b.x - a.x)) / 15), y: Math.round(a.y + (i * (b.y - a.y)) / 15) })
-      await sleep(12)
-    }
-    mouse('mouseUp', b)
+    await dragDiagramPorts(child, 2, 2)
     await until(() => js(child, 'document.querySelectorAll(".dg-host .x6-edge").length===7'), 'connect ports by dragging')
     await click(child, '.dg header button[title="撤销"]')
     await until(() => js(child, 'document.querySelectorAll(".dg-host .x6-edge").length===6'), 'undo edge')
@@ -1136,6 +1250,8 @@ async function verify(win) {
   assert.equal(await js(large, "document.querySelector('.data-grid tr[aria-rowindex=\"5001\"] td').textContent"), '5000')
   assert.deepEqual(await js(win, 'window.api.session.load()'), snapshot)
   await verifyDiagrams(win,connectionId)
+  await verifyShortEdges(win)
+  await verifyCancelledEdge(win)
   await verifyPersonal(win)
   await verifySplitSql(win,connectionId)
   await verifyDbStudio(win, connectionId)

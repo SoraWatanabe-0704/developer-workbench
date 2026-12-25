@@ -1,4 +1,4 @@
-import { Graph, Selection, Transform, MiniMap, Export, History, Snapline, type Node, type Edge } from '@antv/x6'
+import { Graph, Selection, Transform, MiniMap, Export, History, Snapline, routerPresets, type Cell, type Node, type Edge } from '@antv/x6'
 import { drawing, item, wire, type Drawing, type Item, type Wire } from '@shared/diagram'
 import { uid } from '../lib/utils'
 import type { Signal } from './resources'
@@ -115,14 +115,23 @@ const line = (e: Wire) => ({
   strokeDasharray: e.dash ? '6 4' : 'none',
   targetMarker: e.arrow ? { name: 'block', width: 8, height: 6 } : null
 })
-function route(e: Wire) {
-  if (e.route !== 'elbow') return 'normal'
-  if (!e.points.length && e.sourcePort === 'right' && e.targetPort === 'left')
-    return { name: 'er', args: { direction: 'H', offset: 'center' } }
-  if (!e.points.length && e.sourcePort === 'bottom' && e.targetPort === 'top')
-    return { name: 'er', args: { direction: 'V', offset: 'center' } }
-  return 'orth'
-}
+const elbowRouter = 'workbench-elbow'
+Graph.registerRouter(elbowRouter, function (vertices, _, view) {
+  if (!vertices.length) {
+    const { sourceAnchor: a, targetAnchor: b, cell } = view
+    const from = cell.getSourcePortId()
+    const to = cell.getTargetPortId()
+    const faces = (start: string, end: string) => (!from || from === start) && (!to || to === end)
+    const vertical = a.y < b.y ? faces('bottom', 'top') : faces('top', 'bottom')
+    const horizontal = a.x < b.x ? faces('right', 'left') : faces('left', 'right')
+    // X6's orth router adds 20px at both ends, making short gaps look like overlapping nodes.
+    if ((vertical && a.x === b.x) || (horizontal && a.y === b.y)) return []
+    if (from && to && (horizontal || vertical)) {
+      return routerPresets.er.call(this, vertices, { direction: horizontal ? 'H' : 'V', offset: 'center', min: 0 }, view)
+    }
+  }
+  return routerPresets.orth.call(this, vertices, {}, view)
+}, true)
 function connection(e: Wire) {
   return {
     shape: 'edge',
@@ -134,7 +143,7 @@ function connection(e: Wire) {
     zIndex: 1,
     attrs: { line: line(e) },
     labels: e.title ? [e.title] : [],
-    router: route(e),
+    router: e.route === 'elbow' ? elbowRouter : 'normal',
     connector: e.route === 'curve' ? 'smooth' : 'rounded'
   }
 }
@@ -142,6 +151,10 @@ function readNode(n: Node) {
   const data = n.getData<Item>(),
     size = n.size()
   return item(n.id, data.title, data.kind, { ...data, ...n.position(), w: size.width, h: size.height, angle: n.angle(), z: n.getZIndex() })
+}
+// X6 can emit mouseup for a discarded drag edge after removing it from the model.
+function editable(cell: Cell): cell is Node | Edge {
+  return cell.isNode() || (cell.isEdge() && !!cell.getSourceCell()?.isNode() && !!cell.getTargetCell()?.isNode())
 }
 function readWire(e: Edge) {
   const data = e.getData<Wire>()
@@ -168,6 +181,7 @@ export class Board {
       container: host,
       autoResize: true,
       async: false,
+      magnetThreshold: 'onleave',
       grid: { visible: true, size: 10, type: 'dot', args: { color: '#99a9c488', thickness: 1.3 } },
       panning: { enabled: true, eventTypes: ['leftMouseDown', 'mouseWheel'] },
       mousewheel: { enabled: true, modifiers: ['ctrl', 'meta'], minScale: 0.1, maxScale: 3 },
@@ -179,13 +193,14 @@ export class Board {
         snap: { radius: 18 },
         highlight: true,
         createEdge: () =>
-          g.createEdge({ shape: 'edge', attrs: { line: line(wire('new', 'a', 'b')) }, router: 'orth', connector: 'rounded', zIndex: 1 })
+          g.createEdge({ shape: 'edge', attrs: { line: line(wire('new', 'a', 'b')) }, router: elbowRouter, connector: 'rounded', zIndex: 1 })
       }
     }))
     g.use(new Transform({ resizing: { enabled: true, minWidth: 22, minHeight: 20 }, rotating: { enabled: true, grid: 15 } }))
     g.use(
       new Selection({
         enabled: true,
+        filter: editable,
         multiple: true,
         rubberband: true,
         modifiers: 'shift',
@@ -232,18 +247,13 @@ export class Board {
     }
   }
   snapshot(): Drawing {
-    const nodes = this.g.getNodes().map(readNode)
-    const ids = new Set(nodes.map((n) => n.id))
     return {
-      nodes,
-      edges: this.g
-        .getEdges()
-        .filter((e) => ids.has(e.getSourceCellId()) && ids.has(e.getTargetCellId()))
-        .map(readWire)
+      nodes: this.g.getNodes().map(readNode),
+      edges: this.g.getEdges().filter(editable).map(readWire)
     }
   }
   selected() {
-    return this.g.getSelectedCells().map((c) => (c.isNode() ? readNode(c) : readWire(c as Edge)))
+    return this.g.getSelectedCells().filter(editable).map((c) => (c.isNode() ? readNode(c) : readWire(c)))
   }
   status(id: string, s?: Signal) {
     const cell = this.g.getCellById(id)
@@ -286,7 +296,7 @@ export class Board {
   patch(part: Partial<Item & Wire>) {
     const g = this.g
     g.batchUpdate(() => {
-      for (const cell of g.getSelectedCells()) {
+      for (const cell of g.getSelectedCells().filter(editable)) {
         if (cell.isNode()) {
           const old = readNode(cell),
             n = item(cell.id, part.title ?? old.title, old.kind, { ...old, ...part })
@@ -302,9 +312,7 @@ export class Board {
           cell.setData(e, { overwrite: true })
           cell.attr('line', line(e))
           cell.setLabels(e.title ? [e.title] : [])
-          const routing = route(e)
-          if (typeof routing === 'string') cell.setRouter(routing)
-          else cell.setRouter(routing.name, routing.args)
+          cell.setRouter(e.route === 'elbow' ? elbowRouter : 'normal')
           cell.setConnector(e.route === 'curve' ? 'smooth' : 'rounded')
         }
       }
