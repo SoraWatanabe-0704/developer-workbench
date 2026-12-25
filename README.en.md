@@ -6,7 +6,9 @@ Developer Workbench is a desktop app for developing and operating services. Quer
 
 Built with Electron, React, and TypeScript for macOS, Windows, and Linux.
 
-[Quick start](#quick-start) · [Features](#features) · [Kafka](#kafka) · [Java DTO](#java-dto) · [AI assistant](#ai-assistant) · [Testing](#testing) · [Build and package](#build-and-package) · [Troubleshooting](#troubleshooting)
+[Quick start](#quick-start) · [Features](#features) · [Diagrams](#diagrams) · [Kafka](#kafka) · [Java DTO](#java-dto) · [AI assistant](#ai-assistant) · [Testing](#testing) · [Build and package](#build-and-package) · [Troubleshooting](#troubleshooting)
+
+![Dark SQL workspace with the sample database tree, an order query, and its results](docs/screenshots/workspace-en.png)
 
 ## Quick start
 
@@ -25,6 +27,7 @@ npm run dev
 1. On **Home**, select **Create Demo SQLite Database**. The app creates a local database and opens a query that joins `orders`, `users`, and `products`.
 2. Run the query to see the 20 most recent orders. To see totals by order status, run this read-only query in the SQL editor.
 3. In the **Databases** sidebar, hover over `orders` and click the **View schema** icon on the right. Select **Java DTO** to preview the generated Java code.
+4. Select **ER diagram** above the tables to [see how the three tables are related](#diagrams). The screenshots use `Shop` as the name of the demo connection.
 
 ```sql
 SELECT status, COUNT(*) AS order_count, ROUND(SUM(total_amount), 2) AS total
@@ -42,6 +45,7 @@ A fresh demo database contains 40 orders across four statuses. Expect one summar
 | Home and connections | Resume work, open recent or favorite connections, and filter by environment. Test, duplicate, edit, import, or export connections. Read database, Redis, and Elasticsearch settings from `.env` files. |
 | Databases | Work with SQLite, MySQL, PostgreSQL, SQL Server, and Oracle. The Monaco SQL editor supports completion, multiple statements, favorites, snippets, and native execution plans. Page, sort, filter, and edit results in a virtualized grid. Export CSV, JSON, or Excel files. |
 | Schema and data migration | Inspect DDL, generate Java DTOs, create tables, edit columns and indexes, view ER diagrams, compare schemas, import CSV / JSON / SQL files, transfer data between connections, and create or restore SQL dumps. |
+| [Diagrams](#diagrams) | Build flowcharts and architecture diagrams, generate editable ER diagrams from a database, preview Mermaid, and restore earlier versions. |
 | Message queues | Inspect Kafka clusters and partitions, filter messages, follow new records, publish individual messages, and investigate group membership and consumer lag. |
 | Redis | Browse with `SCAN` and filter by pattern or type. Edit strings, hashes, lists, sets, sorted sets, and streams. Manage TTLs, run commands and Lua scripts, inspect INFO and Slowlog, sample large keys, view cluster nodes, and use Pub/Sub. |
 | Elasticsearch | Manage indexes, documents, mappings, templates, aliases, snapshots, and reindexing. The JSON DSL editor offers field completion, templates, history, favorites, aggregation charts, and raw responses. |
@@ -114,14 +118,38 @@ Authentication options include Bearer, Basic, API key, and OAuth 2.0 client cred
 
 ## Diagrams
 
-Open **Diagrams** from the activity bar or the developer toolbox. Diagrams live in local SQLite, support project filtering and can be opened in split panes or separate windows. Try **Templates → Microservices** or **ER diagram** in the database object tree.
+Open **Diagrams** from the left sidebar or the developer toolbox. Choose **Templates → Microservices** to start with an API gateway, two services, Redis, MySQL, and Kafka.
 
-- **Editing**. Click or drag shapes onto the canvas, connect their ports and double-click to edit labels. Drag blank space to pan, Shift-drag to select, and Ctrl/⌘-scroll to zoom. The toolbar includes grouping, alignment, distribution and automatic layout.
-- **Resources**. ER diagrams use table metadata and indexes. Solid lines represent foreign keys. Dashed lines with a question mark indicate relationships inferred from `*_id` fields. Review changes before refreshing from Resources. Generate up to 200 tables together or drag individual tables from larger databases. Link nodes to saved connections and API requests. Select an environment to bind its connections separately.
-- **Generation**. Paste Docker Compose, SQL DDL, Java classes or records into Generate. Local parsers handle common declarations without executing the input. AI generation, architecture reviews and documentation use a configured model. Check the request preview for sensitive content before confirming.
-- **Mermaid**. The initial flowchart can be derived from the canvas. Source and canvas are then saved independently. Simple `flowchart` nodes and `-->` edges can be converted into a new editable diagram. Other formats such as sequence diagrams use the source editor. Interactive links and directives are disabled in offline previews.
-- **Monitoring**. Off by default. After confirmation, linked resources are sampled every 30 seconds for five minutes. Automatic SSH checks only inspect local connection state. Linux metrics require separate approval. Switching environments or leaving the diagram stops polling.
-- **History**. Changes save automatically. Ctrl/⌘ + S creates a checkpoint. Each diagram retains up to 30 snapshots. Save a copy if another window edits the same version. Portable JSON omits local resource bindings and history.
+![Microservices template with the shape palette on the left and editable services and connections on the canvas](docs/screenshots/architecture-en.png)
+
+Click or drag a shape onto the canvas. Drag between ports to connect two shapes. Double-click a shape or a line to edit its label. Drag the background to pan, hold Shift to select an area, and use Ctrl/⌘ with the scroll wheel to zoom. The toolbar includes grouping, alignment, distribution, and automatic layout.
+
+### Explore a database schema
+
+Expand the [sample database](#try-the-sample-database) and select **ER diagram** above the table list. Follow the two solid lines from `orders` to see how the sample query joins customers and products. Solid lines come from foreign keys. Dashed lines with a question mark show possible relationships inferred from `*_id` columns.
+
+![The orders table links user_id to users.id and product_id to products.id](docs/screenshots/orders-er.png)
+
+The editor reads table definitions and indexes. Generate up to 200 tables at once or drag individual tables from larger databases onto the canvas. Open **Resources** to review schema changes before refreshing the diagram.
+
+### Generate diagrams and preview Mermaid
+
+Select **Generate diagram** and paste Docker Compose, SQL DDL, a Java class, or a Java record. Local parsers handle common declarations without executing the input. AI generation, architecture reviews, and documentation use a configured model. Check the request preview for sensitive content before confirming.
+
+Switch to **Mermaid** to generate flowchart source from the canvas on the first visit. The editor then saves the two versions independently. You can convert simple `flowchart` nodes and `-->` edges into a new editable diagram. Other types, including sequence diagrams, support source editing and preview. Offline previews disable interactive links and custom directives.
+
+<details>
+<summary>View the microservices template as Mermaid source and preview</summary>
+
+![Mermaid source on the left and a rendered flowchart on the right](docs/screenshots/mermaid-en.png)
+
+</details>
+
+### Save, monitor, and export
+
+- The app saves diagrams to local SQLite. Filter by project, work in split panes, or open a separate window. Press `Ctrl/⌘ + S` to create a snapshot. Each diagram keeps up to 30 snapshots. Save a copy if another window edits the same version.
+- Link nodes to saved connections or API requests. You can choose a different connection for each environment. Portable JSON exports omit these bindings and version history.
+- Monitoring starts only after confirmation. It checks linked resources every 30 seconds for up to five minutes. Automatic SSH checks use local connection status. Reading Linux metrics requires separate approval. Switching environments or leaving the diagram stops polling.
 
 | Format | Import | Export |
 |---|---|---|
@@ -232,7 +260,15 @@ Open **Settings → General & appearance → Fonts and display**. Set a global s
 
 ## AI assistant
 
-Click the sparkle icon at the bottom of the left navigation bar or press `Mod+Shift+A` to toggle the conversation panel. You can also open it from Home or global search. The SQL, Redis, ES and API editors offer task-specific actions. Review changes, copy the result or regenerate it before applying a suggestion. Applying a draft does not execute a command or send a request.
+Click the sparkle icon at the bottom of the left sidebar or press `Mod+Shift+A` to open the conversation panel. You can also open it from Home or global search. Once you enter text, a `{}` button appears next to **Skills**. It opens the draft in the JSON tool without sending it to a model.
+
+![AI input with the JSON tool button next to Templates and Skills](docs/screenshots/composer-en.png)
+
+For a single task, use the action in the editor, such as **Optimize** in SQL, **Generate command** in Redis, or **Generate request** in the API client. Review the changes, copy the result, or regenerate it. Applying the suggestion updates the draft. Running the query or sending the request is a separate step.
+
+The example below uses a simulated model response. It replaces a month filter with a date range. Select a statement before choosing **Optimize** to limit the change to that selection.
+
+![SQL review showing the original date filter in red and the proposed range in green, with Copy, Regenerate, and Apply changes actions](docs/screenshots/sql-review-en.png)
 
 ### Configure a model
 
