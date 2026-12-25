@@ -1,3 +1,4 @@
+import { AiAction } from '../components/AiAction'
 import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, BookOpen, CheckCircle2, Copy, Database, FileCode2, Play, Sparkles, Wand2 } from 'lucide-react'
@@ -190,8 +191,8 @@ export function Text2Sql({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             />
             <div className="mt-2 flex items-center justify-between">
               <span className="text-[11.5px] text-muted-foreground">{uiText('Text2Sql.CtrlEnterToGenerateSharesSchema')}</span>
-              <Button variant="primary" size="md" icon={<Sparkles size={14} />} loading={state.loading} disabled={!state.question.trim() || !state.connectionId} onClick={() => void generate()}>
-                {uiText('Text2Sql.GenerateSql')}</Button>
+              <AiAction variant="primary" size="md" loading={state.loading} disabled={!state.question.trim() || !state.connectionId} onClick={() => void generate()}>
+                {uiText(state.result ? 'AI.regenerate' : 'Text2Sql.GenerateSql')}</AiAction>
             </div>
           </div>
 

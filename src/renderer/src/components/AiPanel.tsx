@@ -1,7 +1,8 @@
+import { AiResultActions } from './AiAction'
 import {inspect,useStudio} from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Bot, Check, Clock, Eraser, Eye, FileText, Paperclip, Plus, RefreshCw, Send, ShieldCheck, Sparkles, SquareTerminal, Trash2, Upload, Wrench, X } from 'lucide-react'
+import { AlertTriangle, Bot, Braces, Check, Clock, Eraser, Eye, FileText, Paperclip, Plus, RefreshCw, Send, ShieldCheck, Sparkles, SquareTerminal, Trash2, Upload, Wrench, X } from 'lucide-react'
 import type { AiContextSection, AiUsageStats, CustomSkill, PromptTemplate } from '@shared/types'
 import { findSensitive, redactText } from '@shared/redaction'
 import { isWorkspaceModule, useApp } from '../store/appStore'
@@ -557,7 +558,12 @@ export function AiPanel(): React.JSX.Element {
                           ))}
                         </div>
                       )}
-                      {!m.streaming && m.durationMs !== undefined && <div className="mt-1 text-right text-[10.5px] text-muted-foreground">{fmtDuration(m.durationMs)}</div>}
+                      {!m.streaming && m.content && (
+                        <div className="mt-1 flex flex-wrap items-center justify-end gap-2 text-[10.5px] text-muted-foreground">
+                          {m.durationMs !== undefined && fmtDuration(m.durationMs)}
+                          <AiResultActions text={m.content} />
+                        </div>
+                      )}
                     </>
                   )}
                 </div>
@@ -569,9 +575,14 @@ export function AiPanel(): React.JSX.Element {
 
       <div className="shrink-0 border-t border-border p-2.5">
         <div className="assistant-composer rounded-lg border border-input bg-card focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/20">
-          <div className="flex items-center gap-1 px-2 pt-1.5 text-[11px]">
-            <button className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => { setTplOpen(true); setTplEdit(null); loadTemplates() }} title={uiText('AiPanel.PromptTemplates')}>{uiText('AiPanel.Templates')}</button>
-            <button className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => { setSkillsOpen(true); setSkillEdit(null); loadSkills() }} title={uiText('AiPanel.CustomSkills')}>{uiText('AiPanel.Skills')}{activeSkill ? ` · ${activeSkill.name}` : ''}</button>
+          <div className="flex items-center gap-1 whitespace-nowrap px-2 pt-1.5 text-[11px]">
+            <button className="h-6 rounded px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => { setTplOpen(true); setTplEdit(null); loadTemplates() }} title={uiText('AiPanel.PromptTemplates')}>{uiText('AiPanel.Templates')}</button>
+            <button className="h-6 rounded px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => { setSkillsOpen(true); setSkillEdit(null); loadSkills() }} title={uiText('AiPanel.CustomSkills')}>{uiText('AiPanel.Skills')}</button>
+            {input.trim() && (
+              <IconButton size="sm" data-ai-json title={uiText('AiPanel.OpenInJsonTool')} onClick={() => inspect(input)}>
+                <Braces size={13} />
+              </IconButton>
+            )}
             <label className="ml-auto flex cursor-pointer items-center gap-1 text-muted-foreground" title={uiText('AiPanel.AllowMultipleToolCallsWithApproval')}>
               <input type="checkbox" className="accent-[var(--primary)]" checked={generalAgent} onChange={(e) => setGeneralAgent(e.target.checked)} />
               {uiText('AiPanel.AgentMode')}</label>
@@ -583,7 +594,6 @@ export function AiPanel(): React.JSX.Element {
               <button onClick={() => setActiveSkill(null)} title={uiText('AiPanel.ClearSkill')}><X size={11} /></button>
             </div>
           )}
-          <button className="text-[11px] text-muted-foreground hover:text-primary" disabled={!input} onClick={()=>inspect(input)}>JSON ↗</button>
           <textarea
             className="block max-h-[160px] min-h-[64px] w-full resize-none bg-transparent px-3 py-2 text-[13px] leading-relaxed outline-none placeholder:text-muted-foreground/60"
             placeholder={generalAgent ? uiText('AiPanel.DescribeATaskEachToolCall') : sshConn ? uiText('AiPanel.AskTheSshAgentEnterTo') : localTermId ? uiText('AiPanel.AskTheLocalAgentEnterTo') : activeSkill ? (activeSkill.inputHint || uiText('AiPanel.EnterInputFor', activeSkill.name)) : uiText('AiPanel.AskAiEnterToSendShift')}

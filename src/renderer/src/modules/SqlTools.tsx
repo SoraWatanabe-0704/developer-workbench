@@ -122,6 +122,7 @@ function Panel({ children }: { children: React.ReactNode }) {
 function monitorTitle(k: string) {
   return (
     {
+      sessionCount: tr('会话总数','Session count'),
       sessions: tr('数据库会话', 'Sessions'),
       metrics: tr('性能指标', 'Metrics'),
       locks: tr('锁等待', 'Lock waits'),

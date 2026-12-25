@@ -18,6 +18,7 @@ export function uiText(key: keyof typeof zh, ...values: unknown[]): string {
 
 const messages: Record<Locale, Record<string, string>> = {
   'zh-CN': {
+    'nav.diagram':'绘图设计',
     'nav.studio':'开发工具箱',
     'nav.dashboard': '首页',
     'nav.database': '数据库',
@@ -32,7 +33,6 @@ const messages: Record<Locale, Record<string, string>> = {
     'nav.logs': '操作日志',
     'titlebar.searchPlaceholder': '搜索连接、表、接口或跳转…',
     'titlebar.newWindow': '新建窗口',
-    'titlebar.aiAssistant': 'AI 助手',
     'titlebar.settings': '设置',
     'titlebar.minimize': '最小化',
     'titlebar.maximize': '最大化',
@@ -76,6 +76,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'common.loading': '加载中…'
   },
   'en-US': {
+    'nav.diagram':'Diagrams',
     'nav.studio':'Toolbox',
     'nav.dashboard': 'Home',
     'nav.database': 'Databases',
@@ -90,7 +91,6 @@ const messages: Record<Locale, Record<string, string>> = {
     'nav.logs': 'Audit Logs',
     'titlebar.searchPlaceholder': 'Search connections, tables, requests or jump…',
     'titlebar.newWindow': 'New Window',
-    'titlebar.aiAssistant': 'AI Assistant',
     'titlebar.settings': 'Settings',
     'titlebar.minimize': 'Minimize',
     'titlebar.maximize': 'Maximize',

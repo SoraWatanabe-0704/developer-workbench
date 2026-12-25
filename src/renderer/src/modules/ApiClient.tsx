@@ -1,8 +1,10 @@
+import { notesForDraft } from '../lib/aiReview'
+import { AiAction, AiPending, AiChanges, AiResultActions } from '../components/AiAction'
 import {inspect} from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Bot,
+  Sparkles,
   Check,
   Clock,
   Copy,
@@ -152,7 +154,18 @@ function KVEditor({ items, onChange, keyPlaceholder = 'Key', valuePlaceholder = 
 type ReqTab = 'params' | 'auth' | 'headers' | 'body' | 'scripts'
 type RespTab = 'body' | 'headers' | 'tests' | 'logs'
 
+// Ignore generated row IDs and keep masked credentials out of the review and clipboard.
+function requestPreview(c: ApiRequestConfig) {
+  const rows = (items: KeyValueItem[]) => items.filter(x => x.key || x.value).map(({key, value, enabled}) =>
+    ({key, value: isSecretName(key) && value ? '••••' : value, enabled}))
+  return JSON.stringify({method: c.method, url: c.url, params: rows(c.params), headers: rows(c.headers),
+    auth: c.auth.type, body: c.body}, (k,v) => k === 'id' && typeof v === 'string' && v.startsWith('kv_') ? undefined : v, 2)
+}
+
 interface AiModalState {
+  retry: () => void
+  code?: string
+  tests?: string
   title: string
   loading: boolean
   text?: string
@@ -190,7 +203,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const [envEdit, setEnvEdit] = useState<ApiVarEnvironment | null>(null)
   const [envSaving, setEnvSaving] = useState(false)
   const [aiModal, setAiModal] = useState<AiModalState | null>(null)
-  const [genOpen, setGenOpen] = useState<{ desc: string; loading: boolean } | null>(null)
+  const [genOpen, setGenOpen] = useState<{ desc: string; loading: boolean; proposal?: ApiRequestConfig; raw?: string } | null>(null)
   const [bodyView, setBodyView] = useState<'pretty' | 'raw'>('pretty')
   const [apiMode, setApiMode] = useState<'http' | 'ws' | 'sse'>(tab.params.apiMode ?? 'http')
   const [runnerOpen, setRunnerOpen] = useState(false)
@@ -446,11 +459,14 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   // ---------------------------- AI 辅助 ----------------------------
   const runGenerate = async (): Promise<void> => {
     if (!genOpen?.desc.trim()) return
-    setGenOpen({ ...genOpen, loading: true })
+    const request = {desc: genOpen.desc, loading: true}
+    setGenOpen(request)
+    const finish = (proposal?: ApiRequestConfig, raw?: string) =>
+      setGenOpen(current => current === request ? {desc: request.desc, loading: false, proposal, raw} : current)
     try {
       const res = await api.ai.skill({ skill: 'api-generate', messages: [], skillParams: { description: genOpen.desc.trim(), baseUrl: '' } })
       if (!res.ok) {
-        setGenOpen({ ...genOpen, loading: false })
+        finish()
         toast('error', res.error || uiText('ApiClient.GenerationFailed'))
         return
       }
@@ -461,9 +477,8 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       } catch {
         /* ignore */
       }
-      if (!parsed) {
-        setGenOpen({ ...genOpen, loading: false })
-        setAiModal({ title: uiText('ApiClient.GenerateRequest'), loading: false, text: res.text })
+      if (!parsed || typeof parsed.url !== 'string' || !parsed.url.trim()) {
+        finish(undefined, res.text || uiText('ApiClient.GenerationFailed'))
         return
       }
       const n: ApiRequestConfig = normalizeConfig(parsed)
@@ -471,20 +486,24 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       if (Array.isArray(parsed.headers)) n.headers = (parsed.headers as KeyValueItem[]).map((x) => ({ id: uid('kv_'), key: x.key ?? '', value: x.value ?? '', enabled: x.enabled !== false }))
       if (n.params.length === 0) n.params = [newKV()]
       if (n.headers.length === 0) n.headers = [newKV()]
-      setCfg(n)
-      setDirty(true)
-      setGenOpen(null)
-      toast('success', uiText('ApiClient.ReviewTheGeneratedRequestBeforeSaving'))
+      finish(n)
     } catch (e) {
-      setGenOpen({ ...genOpen, loading: false })
+      finish()
       toast('error', errMsg(e))
     }
+  }
+
+  const startResult = (title: string, retry: () => void) => {
+    const request = {title, retry, loading: true}
+    setAiModal(request)
+    return (result: Omit<AiModalState, 'retry'>) =>
+      setAiModal(current => current === request ? {...result, retry} : current)
   }
 
   const aiExplainResponse = async (): Promise<void> => {
     if (!response || !cfgRef.current) return toast('info', uiText('ApiClient.SendARequestFirst'))
     const c = cfgRef.current
-    setAiModal({ title: uiText('ApiClient.ExplainResponse'), loading: true })
+    const finish = startResult(uiText('ApiClient.ExplainResponse'), aiExplainResponse)
     try {
       const res = await api.ai.skill({
         skill: 'api-explain-response',
@@ -494,16 +513,16 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           responsePreview: `HTTP ${response.status} ${response.statusText}\nheaders: ${JSON.stringify(response.headers)}\n\n${response.bodyText}`
         }
       })
-      setAiModal({ title: uiText('ApiClient.ExplainResponse'), loading: false, text: res.ok ? res.text : uiText('ApiClient.Failed', res.error || uiText('ApiClient.UnknownError')) })
+      finish({ title: uiText('ApiClient.ExplainResponse'), loading: false, text: res.ok ? res.text : uiText('ApiClient.Failed', res.error || uiText('ApiClient.UnknownError')) })
     } catch (e) {
-      setAiModal({ title: uiText('ApiClient.ExplainResponse'), loading: false, text: uiText('ApiClient.Failed', errMsg(e)) })
+      finish({ title: uiText('ApiClient.ExplainResponse'), loading: false, text: uiText('ApiClient.Failed', errMsg(e)) })
     }
   }
 
   const aiGenerateTests = async (): Promise<void> => {
     if (!response || !cfgRef.current) return toast('info', uiText('ApiClient.SendARequestFirst'))
     const c = cfgRef.current
-    setAiModal({ title: uiText('ApiClient.GenerateTestScript'), loading: true })
+    const finish = startResult(uiText('ApiClient.GenerateTestScript'), aiGenerateTests)
     try {
       const res = await api.ai.skill({
         skill: 'api-generate-tests',
@@ -516,13 +535,15 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       })
       const script = typeof res.data?.script === 'string' ? res.data.script : ''
       if (!res.ok || !script) {
-        setAiModal({ title: uiText('ApiClient.GenerateTestScript'), loading: false, text: res.ok ? res.text || uiText('ApiClient.NoScriptReturned') : uiText('ApiClient.Failed', res.error || uiText('ApiClient.UnknownError')) })
+        finish({ title: uiText('ApiClient.GenerateTestScript'), loading: false, text: res.ok ? res.text || uiText('ApiClient.NoScriptReturned') : uiText('ApiClient.Failed', res.error || uiText('ApiClient.UnknownError')) })
         return
       }
-      setAiModal({
+      finish({
         title: uiText('ApiClient.GenerateTestScript'),
         loading: false,
         text: res.text,
+        tests: script,
+        code: script,
         actionLabel: uiText('ApiClient.AppendToTests'),
         onAction: () => {
           const cur = cfgRef.current?.scripts.test || ''
@@ -533,7 +554,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         }
       })
     } catch (e) {
-      setAiModal({ title: uiText('ApiClient.GenerateTestScript'), loading: false, text: uiText('ApiClient.Failed', errMsg(e)) })
+      finish({ title: uiText('ApiClient.GenerateTestScript'), loading: false, text: uiText('ApiClient.Failed', errMsg(e)) })
     }
   }
 
@@ -546,23 +567,14 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       toast('warning', uiText('ApiClient.CannotGenerateTypesFromANon'))
       return
     }
-    setAiModal({ title: uiText('ApiClient.GenerateTypes'), loading: true })
+    const finish = startResult(uiText('ApiClient.GenerateTypes'), aiGenerateTypes)
     try {
       const res = await api.ai.skill({ skill: 'api-generate-types', messages: [], skillParams: { json, target: 'typescript' } })
       const code = typeof res.data?.code === 'string' ? res.data.code : ''
-      setAiModal({
-        title: uiText('ApiClient.GenerateTypes'),
-        loading: false,
-        text: res.ok ? res.text : uiText('ApiClient.Failed', res.error || uiText('ApiClient.UnknownError')),
-        actionLabel: code ? uiText('ApiClient.CopyTypes') : undefined,
-        onAction: code
-          ? () => {
-              void navigator.clipboard.writeText(code).then(() => toast('success', uiText('ApiClient.Copied'))).catch(() => toast('error', uiText('Common.CopyFailed')))
-            }
-          : undefined
-      })
+      finish({ title: uiText('ApiClient.GenerateTypes'), loading: false, code: res.ok ? code : undefined,
+        text: res.ok ? res.text : uiText('ApiClient.Failed', res.error || uiText('ApiClient.UnknownError')) })
     } catch (e) {
-      setAiModal({ title: uiText('ApiClient.GenerateTypes'), loading: false, text: uiText('ApiClient.Failed', errMsg(e)) })
+      finish({ title: uiText('ApiClient.GenerateTypes'), loading: false, text: uiText('ApiClient.Failed', errMsg(e)) })
     }
   }
 
@@ -650,8 +662,8 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             {uiText('Common.Environment')}</Button>
           <Button variant="ghost" size="sm" icon={<Clock size={13} />} onClick={() => { setHistoryOpen(true); void loadEnvAndHistory() }}>
             {uiText('ApiClient.History')}</Button>
-          <Button variant="ghost" size="sm" icon={<Bot size={13} />} onClick={() => setGenOpen({ desc: '', loading: false })}>
-            {uiText('ApiClient.GenerateRequest')}</Button>
+          <AiAction variant="ghost" size="sm" data-ai-request onClick={() => setGenOpen({ desc: '', loading: false })}>
+            {uiText('ApiClient.GenerateRequest')}</AiAction>
           <Button variant="ghost" size="sm" icon={<Terminal size={13} />} onClick={() => setCurlOpen(true)} title={uiText('ApiClient.ImportFromBrowser')}>
             {uiText('ApiClient.ImportCurl')}</Button>
           <Button variant="ghost" size="sm" icon={<Play size={13} />} disabled={!collectionId} onClick={() => setRunnerOpen(true)} title={collectionId ? uiText('ApiClient.RunTheCollectionAndSummarizeAssertions') : uiText('ApiClient.OpenACollectionRequestToRun')}>
@@ -684,7 +696,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         <input
           className="field field-mono min-w-0 flex-1 text-[12.5px]"
           placeholder={apiMode === 'ws' ? 'ws://localhost:8080/ws' : apiMode === 'sse' ? 'http://localhost:8080/events' : 'https://api.example.com/users/{{userId}}?page=1'}
-          value={cfg.url}
+          data-api-url value={cfg.url}
           spellCheck={false}
           onChange={(e) => patch({ url: e.target.value })}
           onKeyDown={(e) => {
@@ -937,7 +949,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               <div>
                 <div className="mb-1 flex items-center justify-between text-[12px] font-semibold">
                   <span>{uiText('ApiClient.PostResponseTests')}</span>
-                  <Button variant="ghost" size="xs" icon={<Bot size={11} />} onClick={() => void aiGenerateTests()}>{uiText('ApiClient.GenerateTests')}</Button>
+                  <AiAction variant="ghost" size="xs" onClick={() => void aiGenerateTests()}>{uiText('ApiClient.GenerateTests')}</AiAction>
                 </div>
                 <div className="h-[170px] overflow-hidden rounded-lg border border-border">
                   <CodeEditor language="javascript" value={cfg.scripts.test ?? ''} onChange={(v) => patchScripts({ test: v })} options={{ minimap: { enabled: false }, lineNumbers: 'on' }} />
@@ -994,9 +1006,9 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                   <IconButton size="sm" title={uiText('ApiClient.CopyBody')} onClick={copyResponseBody}><Copy size={12} /></IconButton>
                 </>
               )}
-              <Button variant="ghost" size="xs" icon={<Bot size={11} />} onClick={() => void aiExplainResponse()}>{uiText('Common.Explain')}</Button>
-              <Button variant="ghost" size="xs" icon={<Bot size={11} />} onClick={() => void aiGenerateTests()}>{uiText('ApiClient.Tests')}</Button>
-              <Button variant="ghost" size="xs" icon={<Bot size={11} />} onClick={() => void aiGenerateTypes()}>{uiText('ApiClient.Types')}</Button>
+              <AiAction variant="ghost" size="xs" onClick={() => void aiExplainResponse()}>{uiText('ApiClient.ExplainResponse')}</AiAction>
+              <AiAction icon={null} variant="ghost" size="xs" onClick={() => void aiGenerateTests()}>{uiText('ApiClient.GenerateTests')}</AiAction>
+              <AiAction icon={null} variant="ghost" size="xs" onClick={() => void aiGenerateTypes()}>{uiText('ApiClient.Types')}</AiAction>
             </div>
           )}
         </div>
@@ -1197,18 +1209,29 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       <Modal
         open={!!genOpen}
         onClose={() => setGenOpen(null)}
-        title={<span className="flex items-center gap-2"><Bot size={15} className="text-primary" />  {uiText('ApiClient.GenerateRequest')}</span>}
-        width={520}
+        title={<span className="flex items-center gap-2"><Sparkles size={15} className="text-primary" />  {uiText('ApiClient.GenerateRequest')}</span>}
+        width={700}
         footer={
           <>
             <Button variant="ghost" size="md" onClick={() => setGenOpen(null)}>{uiText('Common.Cancel')}</Button>
-            <Button variant="primary" size="md" loading={genOpen?.loading} disabled={!genOpen?.desc.trim()} onClick={() => void runGenerate()}>{uiText('ApiClient.GenerateAndInsert')}</Button>
+            {genOpen?.proposal || genOpen?.raw ? (
+              <AiResultActions text={genOpen.proposal ? requestPreview(genOpen.proposal) : genOpen.raw} retry={runGenerate}
+                apply={genOpen.proposal ? () => {
+                  if (!genOpen.proposal) return
+                  const {method, url, params, headers, auth, body} = genOpen.proposal
+                  patch({method, url, params, headers, auth, body})
+                  setGenOpen(null)
+                  toast('success', uiText('ApiClient.ReviewTheGeneratedRequestBeforeSaving'))
+                } : undefined} />
+            ) : <AiAction variant="primary" data-ai-generate loading={genOpen?.loading} disabled={!genOpen?.desc.trim()} onClick={runGenerate}>{uiText('Common.Generate')}</AiAction>}
           </>
         }
       >
         <div className="space-y-2">
-          <div className="text-[12.5px] text-muted-foreground">{uiText('ApiClient.DescribeTheEndpointToGenerateA')}</div>
-          <textarea autoFocus className="field h-[110px] resize-none py-2" placeholder={uiText('ApiClient.PostAnOrderWithAJson')} value={genOpen?.desc ?? ''} onChange={(e) => setGenOpen((g) => (g ? { ...g, desc: e.target.value } : g))} />
+          <div className="text-[12.5px] text-muted-foreground">{uiText('AI.requestHint')}</div>
+          <textarea disabled={genOpen?.loading} autoFocus className="field h-[110px] resize-none py-2" placeholder={uiText('ApiClient.PostAnOrderWithAJson')} value={genOpen?.desc ?? ''} onChange={(e) => setGenOpen((g) => (g ? { loading: false, desc: e.target.value } : g))} />
+          {genOpen?.proposal && <AiChanges before={requestPreview(cfg)} after={requestPreview(genOpen.proposal)} />}
+          {genOpen?.raw && <SimpleMarkdown text={genOpen.raw} />}
         </div>
       </Modal>
 
@@ -1229,20 +1252,22 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       <Modal
         open={!!aiModal}
         onClose={() => setAiModal(null)}
-        title={<span className="flex items-center gap-2"><Bot size={15} className="text-primary" /> {aiModal?.title}</span>}
+        title={<span className="flex items-center gap-2"><Sparkles size={15} className="text-primary" /> {aiModal?.title}</span>}
         width={720}
         footer={
           <>
-            {aiModal?.actionLabel && aiModal.onAction && <Button variant="primary" size="md" onClick={aiModal.onAction}>{aiModal.actionLabel}</Button>}
             <Button variant="ghost" size="md" onClick={() => setAiModal(null)}>{uiText('Common.Close')}</Button>
+            {aiModal && !aiModal.loading && <AiResultActions text={aiModal.code || aiModal.text}
+              retry={aiModal.retry} apply={aiModal.onAction} label={aiModal.actionLabel} />}
           </>
         }
       >
         {aiModal?.loading ? (
-          <div className="flex items-center justify-center gap-2 py-10 text-[12.5px] text-muted-foreground"><Spinner />  {uiText('Common.Thinking')}</div>
+          <AiPending />
         ) : (
           <div className="max-h-[60vh] overflow-y-auto">
-            <SimpleMarkdown text={aiModal?.text || ''} />
+            {aiModal?.tests && <AiChanges before={cfg.scripts.test || ''} after={cfg.scripts.test ? uiText('ApiClient.AiGeneratedTests', cfg.scripts.test, aiModal.tests) : aiModal.tests} />}
+            <SimpleMarkdown text={notesForDraft(aiModal?.text || '', cfg.scripts.test ? aiModal?.tests : undefined)} />
           </div>
         )}
       </Modal>

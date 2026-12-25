@@ -19,7 +19,9 @@ import { Dashboard } from './modules/Dashboard'
 import type { WorkspaceTab } from '@shared/types'
 
 import {useStudio,studio,error,load,reopen,inspect} from './studio/state'
+import {openDiagram} from './diagram/open'
 import {ScopeBar,StudioRail} from './studio/Rail'
+const Diagram = React.lazy(() => import('./diagram/Diagram'))
 const Studio = React.lazy(() => import('./studio/Studio'))
 const Kafka = React.lazy(() => import('./modules/Kafka'))
 const SqlEditor = React.lazy(() => import('./modules/SqlEditor').then(m => ({ default: m.SqlEditor })))
@@ -77,6 +79,7 @@ class ModuleErrorBoundary extends React.Component<{ tabKey: string; children: Re
 
 function renderTab(tab: WorkspaceTab): React.JSX.Element {
   switch (tab.type) {
+    case 'diagram': return <Diagram tab={tab} />
     case 'studio': return <Studio tab={tab} />
     case 'dashboard':
       return <Dashboard />
@@ -282,6 +285,7 @@ export function App(): React.JSX.Element {
       }
       if (matchShortcut(e, sc.newTab || 'Mod+T')) {
         e.preventDefault()
+        if (st.activeModule === 'diagram') { openDiagram(); return }
         if (st.activeModule === 'kafka') {
           const connectionId = st.tabs.find(tab => tab.id === st.activeTabId)?.params.connectionId
           st.openTab({ type: 'kafka', title: 'Kafka', params: { connectionId } })
@@ -318,7 +322,7 @@ export function App(): React.JSX.Element {
   },[tabs])
   const isWorkspace = isWorkspaceModule(activeModule)
   // 首页 / 连接管理 / 环境管理不显示左侧栏；操作日志 / 设置 保留各自的分区导航侧栏
-  const showSidebar = activeModule !== 'dashboard' && activeModule !== 'connections' && activeModule !== 'environments' && activeModule !== 'terminal'
+  const showSidebar = activeModule !== 'dashboard' && activeModule !== 'connections' && activeModule !== 'environments' && activeModule !== 'terminal' && activeModule !== 'diagram'
   const activeTab = isWorkspace ? (tabs.find((t) => t.id === activeTabId) ?? null) : null
 
   const secondary = isWorkspace && !max ? tabs.find(t=>t.id===split&&t.id!==activeTabId) : undefined

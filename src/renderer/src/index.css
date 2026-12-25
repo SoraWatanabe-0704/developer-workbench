@@ -247,19 +247,8 @@ html.no-animations *::after {
 .top-bar { position: relative; z-index: 1; }
 .search-launcher { box-shadow: none; }
 .search-launcher:hover { color: rgb(var(--foreground)); border-color: rgb(var(--ring) / .6); }
-.ui-icon.ai-switch {
-  width: auto;
-  padding-inline: 10px;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: rgb(var(--accent-foreground));
-  background: rgb(var(--accent));
-}
-.ai-switch:is(:hover, [aria-pressed="true"]) {
-  background: rgb(var(--primary));
-  color: rgb(var(--primary-foreground));
-}
+.rail-modules { scrollbar-width: none; }
+.app-rail [data-ai-toggle][data-configured="false"]:not(:hover,[aria-pressed="true"]) { color: #94a2bf; }
 .app-rail {
   background: linear-gradient(175deg, #202945, #151c33 65%);
   scrollbar-width: none;
@@ -267,7 +256,7 @@ html.no-animations *::after {
 .dark .app-rail { background: #0c1020; }
 .app-rail button { color: #b6c1dc; border-radius: 11px; }
 .app-rail button:hover { color: white; background: #ffffff18; }
-.app-rail button[aria-current] { color: white; background: #565be8; box-shadow: 0 4px 14px #080b263d; }
+.app-rail button[aria-current], .app-rail button[aria-pressed="true"] { color: white; background: #565be8; box-shadow: 0 4px 14px #080b263d; }
 .app-rail button:focus-visible { outline-color: #cdd3ff; }
 .app-rail [data-module="database"] { margin-top: 16px; }
 .app-rail [data-module="connections"] { margin-top: auto; }
@@ -311,7 +300,14 @@ html.no-animations *::after {
 
 .settings-content, .sql-workspace { container-type: inline-size; }
 .sql-more { display: none; }
-.sql-ai button:first-child { color: rgb(var(--primary)); }
+.ui-btn.ai-action[data-variant="ghost"] { color: rgb(var(--foreground) / .86); }
+.ai-action[data-variant="ghost"] svg { color: rgb(var(--primary)); }
+.ai-action[data-configured="false"]:is([data-variant="ghost"],[data-variant="outline"]):not(:hover,:focus-visible,:disabled),
+.ai-action[data-configured="false"]:not(:hover) svg { color: rgb(var(--muted-foreground)); }
+.ai-action[data-variant="ghost"]:enabled:hover { background: rgb(var(--accent)); color: rgb(var(--accent-foreground)); }
+.ai-changes pre { margin: 0; padding: 2px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-changes .removed { background: #f43f5e16; }
+.ai-changes .added { background: #10b9811c; }
 @container (max-width: 1170px) {
   .sql-ai { margin-right: auto; }
   .sql-toolbar::after { content: ""; order: 1; width: 100%; margin-top: -6px; }

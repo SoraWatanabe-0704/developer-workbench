@@ -1,3 +1,5 @@
+import { AiAction } from '../components/AiAction'
+import { uiText as aiText } from '../lib/i18n'
 import { useState, useEffect } from 'react'
 import { type Project, type Clip, expand, mask } from '@shared/studio'
 import type { ApiCollection, ApiVarEnvironment, PortForwardStatus, WorkspaceTab } from '@shared/types'
@@ -272,7 +274,7 @@ export function Clips({ tab }: { tab: WorkspaceTab }) {
                 </option>
               ))}
             </select>
-            <button onClick={() => aiDraft(clip.body)}>AI</button>
+            <AiAction size="xs" onClick={() => aiDraft(clip.body)}>{aiText('AI.ask')}</AiAction>
             <button onClick={() => studio('compare', clip.body)}>Diff</button>
             <button
               onClick={async () => {

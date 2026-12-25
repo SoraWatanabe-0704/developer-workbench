@@ -1,3 +1,5 @@
+import { AiAction } from '../components/AiAction'
+import { uiText as aiText } from '../lib/i18n'
 import { useMemo, useState, useEffect, useRef } from 'react'
 import { isLosslessNumber, parse } from 'lossless-json'
 import QRCode from 'qrcode'
@@ -69,7 +71,7 @@ function Viewer({ out, plain }: { out: string; plain: boolean }) {
         <button onClick={() => void navigator.clipboard.writeText(out)}>{tr('复制', 'Copy')}</button>
         <button onClick={() => download('output.txt', out)}>↓</button>
         <button onClick={() => studio('compare', out)}>Diff</button>
-        <button onClick={() => aiDraft(out)}>AI</button>
+        <AiAction size="xs" onClick={() => aiDraft(out)}>{aiText('AI.ask')}</AiAction>
       </div>
       {plain || data === null || mode === 'Code' || out.length > 120000 ? (
         <pre>

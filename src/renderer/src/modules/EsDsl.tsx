@@ -1,8 +1,9 @@
+import { AiAction, AiPending, AiChanges, AiResultActions } from '../components/AiAction'
 import {inspect} from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { editor as MonacoEditor } from 'monaco-editor'
-import { AlertTriangle, Bot, Braces, Clock, FileJson, Play, RefreshCw, RotateCcw, Search, Sparkles, Star, Trash2 } from 'lucide-react'
+import { AlertTriangle, Braces, Clock, FileJson, Play, RefreshCw, RotateCcw, Search, Sparkles, Star, Trash2 } from 'lucide-react'
 import type { EsIndexInfo, EsSearchResult, QueryFavorite, WorkspaceTab } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, cn, errMsg, fmtTime } from '../lib/utils'
@@ -211,31 +212,28 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       const nextDsl = typeof d.dsl === 'string' ? d.dsl : ''
       const nextScript = typeof d.script === 'string' && !/^(无|none)$/i.test(d.script.trim()) ? d.script : ''
       patchAi({ loading: false, dsl: nextDsl, script: nextScript, explanation: typeof d.explanation === 'string' ? d.explanation : res.text || '', aiError: '' })
-      if (nextDsl) setDsl(nextDsl)
     } catch (e) {
       patchAi({ loading: false, aiError: errMsg(e) })
     }
   }
 
   const fixEs = async (): Promise<void> => {
-    if (!dsl.trim()) return
+    if (!dsl.trim() && !aiState.dsl.trim()) return
     patchAi({ fixing: true, aiError: '' })
     try {
       const res = await api.ai.skill({
         skill: 'es-script-fix',
         messages: [],
-        skillParams: { connectionId, index: index.trim(), dsl, script: aiState.script, error: error || '' }
+        skillParams: { connectionId, index: index.trim(), dsl: aiState.dsl || dsl, script: aiState.script, error: error || '' }
       })
       if (!res.ok) {
         patchAi({ fixing: false, aiError: res.error || uiText('EsDsl.AiFixFailed') })
         return
       }
       const d = res.data ?? {}
-      const nextDsl = typeof d.dsl === 'string' && d.dsl ? d.dsl : dsl
+      const nextDsl = typeof d.dsl === 'string' && d.dsl ? d.dsl : aiState.dsl || dsl
       const nextScript = typeof d.script === 'string' && !/^(无|none)$/i.test(d.script.trim()) ? d.script : aiState.script
       patchAi({ fixing: false, dsl: nextDsl, script: nextScript, explanation: typeof d.explanation === 'string' ? d.explanation : res.text || aiState.explanation, aiError: '' })
-      setDsl(nextDsl)
-      setError(null)
     } catch (e) {
       patchAi({ fixing: false, aiError: errMsg(e) })
     }
@@ -266,16 +264,15 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         </Select>
         <Button variant="primary" size="sm" icon={<Play size={12} />} loading={running} onClick={() => void run(1)} title="Ctrl/⌘ + Enter">
           {uiText('EsDsl.RunDsl')}</Button>
-        <Button
+        <AiAction
           variant="ghost"
           size="sm"
-          icon={<Bot size={12} />}
           onClick={() => void askAiAboutTabContext(tab, uiText('EsDsl.ExplainThisDslUsingItsResults'))}
           title={uiText('EsDsl.ShareDslAndResultsOrErrors')}
         >
-          {uiText('Common.Explain')}</Button>
-        <Button variant="ghost" size="sm" icon={<Sparkles size={12} className="text-teal-500" />} onClick={() => setAiOpen(true)} title={uiText('EsDsl.GenerateEsDslOrPainlessScript')}>
-          {uiText('EsDsl.GenerateDslScript')}</Button>
+          {uiText('AI.explainDsl')}</AiAction>
+        <AiAction variant="ghost" size="sm" data-ai-es onClick={() => setAiOpen(true)} title={uiText('EsDsl.GenerateEsDslOrPainlessScript')}>
+          {uiText('EsDsl.GenerateDslScript')}</AiAction>
         <Button variant="ghost" size="sm" icon={<Star size={12} />} onClick={() => setFavModal({ name: '', content: dsl })} title={uiText('EsDsl.SaveDslQuery')}>
           {uiText('Common.Favorite')}</Button>
         <Select
@@ -553,25 +550,26 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             />
             <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
               <span>{index ? uiText('EsDsl.ReadMappingFor', index) : uiText('EsDsl.SelectAnIndexToIncludeField')}</span>
-              <Button variant="primary" size="sm" icon={<Sparkles size={12} />} loading={aiState.loading} disabled={!aiState.question.trim()} onClick={() => void generateEs()}>
-                {uiText('Common.Generate')}</Button>
+              <AiAction variant="primary" size="sm" loading={aiState.loading} disabled={aiState.fixing || !aiState.question.trim()} onClick={() => void generateEs()}>
+                {uiText(aiState.dsl || aiState.script ? 'AI.regenerate' : 'Common.Generate')}</AiAction>
             </div>
           </div>
           {aiState.aiError && (
             <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/8 p-2.5 text-[12px] text-destructive"><AlertTriangle size={13} className="mt-[2px]" /> {aiState.aiError}</div>
           )}
           {aiState.loading && (
-            <div className="flex items-center justify-center gap-2 py-6 text-[12.5px] text-muted-foreground"><Spinner />  {uiText('EsDsl.ReadingMappingAndGenerating')}</div>
+            <AiPending />
           )}
           {(aiState.dsl || aiState.script) && !aiState.loading && (
             <>
+              {aiState.dsl && <AiChanges before={dsl} after={aiState.dsl} />}
               {aiState.dsl && (
                 <div className="overflow-hidden rounded-lg border border-border">
                   <div className="flex items-center justify-between border-b border-border bg-panel px-2.5 py-1 text-[11px] text-muted-foreground">
-                    <span>{uiText('EsDsl.GeneratedDslAddedToTheEditor')}</span>
-                    {aiState.scriptType === 'query' || aiState.scriptType === 'aggs' ? <span className="text-emerald-500">{uiText('EsDsl.ReadyToRunDsl')}</span> : <span className="text-amber-500">{uiText('EsDsl.CheckWriteOperationsBeforeRunningThem')}</span>}
+                    <span>{uiText('AI.previewDsl')}</span>
+                    {aiState.scriptType === 'query' || aiState.scriptType === 'aggs' ? <span className="text-emerald-500">{uiText('AI.previewQuery')}</span> : <span className="text-amber-500">{uiText('EsDsl.CheckWriteOperationsBeforeRunningThem')}</span>}
                   </div>
-                  <CodeEditor fontScope="es" value={aiState.dsl} onChange={(v) => { patchAi({ dsl: v }); setDsl(v) }} language="json" height={190} options={{ minimap: { enabled: false }, lineNumbers: 'on', folding: false }} />
+                  <CodeEditor fontScope="es" value={aiState.dsl} onChange={(v) => patchAi({ dsl: v })} language="json" height={190} options={{ minimap: { enabled: false }, lineNumbers: 'on', folding: false }} />
                 </div>
               )}
               {aiState.script && (
@@ -589,10 +587,10 @@ export function EsDsl({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
               <div className="flex items-center justify-between">
                 <span className="text-[11px] text-muted-foreground">{uiText('EsDsl.ScriptQueriesCanBeSlowUse')}</span>
                 <div className="flex items-center gap-2">
-                  <Button variant="outline" size="sm" icon={<Sparkles size={12} />} loading={aiState.fixing} disabled={!dsl.trim()} onClick={() => void fixEs()}>
-                    {uiText('EsDsl.FixDslFromError')}</Button>
-                  <Button variant="primary" size="sm" onClick={() => setAiOpen(false)}>
-                    {uiText('EsDsl.ApplyAndClose')}</Button>
+                  <AiAction variant="outline" size="sm" loading={aiState.fixing} disabled={!aiState.dsl.trim() && !dsl.trim()} onClick={() => void fixEs()}>
+                    {uiText('EsDsl.FixDslFromError')}</AiAction>
+                  <AiResultActions text={aiState.dsl || aiState.script} busy={aiState.fixing}
+                    apply={aiState.dsl.trim() ? () => { setDsl(aiState.dsl); setError(null); setAiOpen(false) } : undefined} />
                 </div>
               </div>
             </>

@@ -1,3 +1,5 @@
+import { AiAction } from '../components/AiAction'
+import { uiText as aiText } from '../lib/i18n'
 import {indexResources,aiDraft} from '../studio/state'
 import { useEffect, useState } from 'react'
 import { Activity, Database, Inbox, Layers, RefreshCw, Search, Send, Users, Workflow } from 'lucide-react'
@@ -96,7 +98,7 @@ function GroupInfo({ group,sample }: { group: KafkaGroupDetail;sample:string }) 
     lagSamples.set(sample,samples);setTrend(samples)
   },[group,sample])
   return <div className="min-w-0 flex-1 space-y-3 overflow-auto p-3">
-    <div className="flex h-10 items-end gap-1">{trend.map((n,i)=><span key={i} title={String(n)} className="w-2 rounded-t bg-primary" style={{height:2+n/Math.max(1,...trend)*34}}/>)}<button onClick={()=>aiDraft('分析 Kafka 积压 '+JSON.stringify({trend,group}))}>AI · Lag</button></div>
+    <div className="flex h-10 items-end gap-1">{trend.map((n,i)=><span key={i} title={String(n)} className="w-2 rounded-t bg-primary" style={{height:2+n/Math.max(1,...trend)*34}}/>)}<AiAction size="xs" onClick={()=>aiDraft('分析 Kafka 积压 '+JSON.stringify({trend,group}))}>{aiText('AI.lag')}</AiAction></div>
     <div className="flex flex-wrap items-center gap-3"><Badge color="teal">{group.state}</Badge>
       {t('K.member')} · {group.members.length}<strong className="ml-auto">{t('K.lag')} · {lag}</strong>
     </div>

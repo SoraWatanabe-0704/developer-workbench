@@ -1,3 +1,4 @@
+import { AiAction } from '../components/AiAction'
 import { useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import { Activity, ChevronRight, CircleDot, FolderOpen, History, Radio, Settings2, SquareTerminal, X, RefreshCw } from 'lucide-react'
@@ -274,7 +275,7 @@ function Commands({ s, blocks }: { s: Session; blocks: boolean }) {
             <button disabled={!draft.trim()} data-active="true" onClick={() => run(s, draft)}>
               {tr('确认执行', 'Review & run')}
             </button>
-            <button
+            <AiAction size="xs"
               disabled={!draft.trim()}
               onClick={() =>
                 aiDraft(
@@ -284,10 +285,8 @@ function Commands({ s, blocks }: { s: Session; blocks: boolean }) {
                   ) + scrub(draft)
                 )
               }
-            >
-              AI · {tr('补全', 'Complete')}
-            </button>
-            <button
+            >{tr('生成命令', 'Generate command')}</AiAction>
+            <AiAction size="xs"
               disabled={!draft && !last}
               onClick={() =>
                 aiDraft(
@@ -295,9 +294,7 @@ function Commands({ s, blocks }: { s: Session; blocks: boolean }) {
                     scrub(draft || last?.output || '')
                 )
               }
-            >
-              AI · {tr('分析', 'Analyze')}
-            </button>
+            >{tr('分析输出', 'Analyze output')}</AiAction>
           </div>
         </>
       )}
@@ -330,16 +327,14 @@ function Commands({ s, blocks }: { s: Session; blocks: boolean }) {
             <button onClick={() => run(s, b.command)}>{tr('重跑', 'Rerun')}</button>
             <button onClick={() => copy(b.command)}>{tr('复制命令', 'Copy')}</button>
             <button onClick={() => copy(b.output)}>{tr('复制输出', 'Copy output')}</button>
-            <button
+            <AiAction size="xs"
               onClick={() =>
                 aiDraft(
                   tr('分析退出码和输出，建议修复步骤。\n', 'Diagnose the exit status and output.\n') +
                     scrub(b.command + '\nexit ' + b.code + '\n' + b.output)
                 )
               }
-            >
-              AI
-            </button>
+            >{tr('诊断命令', 'Diagnose command')}</AiAction>
           </div>
         </details>
       ))}

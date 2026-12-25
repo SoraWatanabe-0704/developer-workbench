@@ -1,3 +1,5 @@
+import { AiAction } from '../components/AiAction'
+import { uiText as aiText } from '../lib/i18n'
 import { useState, useEffect } from 'react'
 import { type Snapshot, type Schedule, type Action, type LocalService, mask } from '@shared/studio'
 import { useApp } from '../store/appStore'
@@ -383,7 +385,7 @@ export function Local({ git }: { git: boolean }) {
             复制 Shell 命令
           </button>
         )}
-        {out && <button onClick={() => aiDraft((git ? '生成英文 commit message\n' : '分析容器状态\n') + out)}>AI</button>}
+        {out && <AiAction size="xs" onClick={() => aiDraft((git ? '生成英文 commit message\n' : '分析容器状态\n') + out)}>{aiText(git ? 'AI.commit' : 'AI.container')}</AiAction>}
       </div>
       <pre>{out}</pre>
     </>

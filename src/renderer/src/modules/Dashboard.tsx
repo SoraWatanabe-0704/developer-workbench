@@ -1,6 +1,7 @@
+import { AiAction } from '../components/AiAction'
 import { uiText } from '../lib/i18n'
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, ArrowRight, ArrowUpRight, Bot, Check, ChevronRight, CircleDashed, Database, FileCode2, History, Layers, Minus, Plus, Sparkles, SquareTerminal, Star, Upload, X } from 'lucide-react'
+import { Activity, ArrowRight, ArrowUpRight, Check, ChevronRight, CircleDashed, Database, FileCode2, History, Layers, Minus, Plus, Sparkles, SquareTerminal, Star, Upload, X } from 'lucide-react'
 import type { Connection, ConnectionKind } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, fmtTime, KIND_SHORT, relativeTime } from '../lib/utils'
@@ -98,7 +99,7 @@ export function Dashboard(): React.JSX.Element {
   const stats = [
     { label: t('dashboard.statConnections'), value: connections.length, icon: <Database size={19} />, onClick: () => setActiveModule('connections') },
     { label: t('dashboard.statEnvironments'), value: environments.length, icon: <Layers size={19} />, onClick: () => setActiveModule('environments') },
-    { label: t('dashboard.statAiModels'), value: providers === null ? '…' : providers, icon: <Bot size={19} />, onClick: () => { setActiveModule('settings'); useApp.getState().setSettingsPath('ai') } },
+    { label: t('dashboard.statAiModels'), value: providers === null ? '…' : providers, icon: <Sparkles size={19} />, onClick: () => { setActiveModule('settings'); useApp.getState().setSettingsPath('ai') } },
     { label: t('dashboard.statLogs'), value: logCount === null ? (recentLogs.length || '…') : logCount, icon: <History size={19} />, onClick: () => setActiveModule('logs') }
   ]
 
@@ -120,9 +121,9 @@ export function Dashboard(): React.JSX.Element {
               <Button size="md" icon={<SquareTerminal size={15} />} onClick={() => openLocalTerminal()}>
                 {t('nav.terminal')}
               </Button>
-              <Button variant="ghost" size="md" className="text-primary" icon={<Sparkles size={15} />} onClick={() => updateLayout({ aiPanelOpen: !aiOpen })}>
+              <AiAction variant="ghost" size="md" onClick={() => updateLayout({ aiPanelOpen: !aiOpen })}>
                 {t(aiOpen ? 'dashboard.closeAi' : 'dashboard.openAi')}
-              </Button>
+              </AiAction>
             </div>
           </div>
         </section>

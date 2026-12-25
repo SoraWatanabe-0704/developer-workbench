@@ -1,5 +1,6 @@
+import { AiAction, AiResultActions, AiChanges } from './AiAction'
 import { useState } from 'react'
-import { Copy, Sparkles } from 'lucide-react'
+import { Copy } from 'lucide-react'
 import { dtoClass, dtoMetadata, generateDto, validClass, type JavaStyle } from '@shared/javaDto'
 import type { TableStructure } from '@shared/types'
 import { useAiStore } from '../store/aiStore'
@@ -14,11 +15,13 @@ export function JavaDtoModal({ table, close }: { table: TableStructure; close: (
   const [style, setStyle] = useState<JavaStyle>('JavaBean')
   const [code, setCode] = useState(() => generateDto(table, name, style))
   const [loading, setLoading] = useState(false)
+  const [proposal, setProposal] = useState('')
   const [error, setError] = useState('')
   const providers = useAiStore(s => s.providers)
   const [providerId, setProvider] = useState(useAiStore.getState().providerId || '')
   const toast = useApp(s => s.toast)
   const preview = (nextName: string, nextStyle: JavaStyle) => {
+    setProposal('')
     setName(nextName)
     setStyle(nextStyle)
     setError(validClass(nextName) ? '' : uiText('DTO.badName'))
@@ -36,13 +39,16 @@ export function JavaDtoModal({ table, close }: { table: TableStructure; close: (
       if (declaration?.[2] !== name || declaration[1] !== (style === 'Record' ? 'record' : 'class') || !java.includes('{') || !java.includes('}')) {
         throw new Error(uiText('DTO.invalid'))
       }
-      setCode(java)
+      setProposal(java)
     } catch (e) { setError(errMsg(e)) } finally { setLoading(false) }
   }
   return <Modal open title={uiText('DTO.title') + ' · ' + table.table} onClose={close} width={820}
-    footer={<>
+    footer={proposal ? <>
+      <Button variant="ghost" disabled={loading} onClick={() => setProposal('')}>{uiText('Common.Cancel')}</Button>
+      <AiResultActions busy={loading} text={proposal} retry={generate} apply={() => { setCode(proposal); setProposal('') }} />
+    </> : <>
       <Button disabled={loading || !validClass(name)} onClick={() => preview(name, style)}>{uiText('DTO.local')}</Button>
-      <Button data-dto-ai loading={loading} disabled={!validClass(name)} icon={<Sparkles size={14} />} onClick={() => void generate()}>{uiText('DTO.generate')}</Button>
+      <AiAction data-dto-ai loading={loading} disabled={!validClass(name)} onClick={() => void generate()}>{uiText('DTO.generate')}</AiAction>
       <Button variant="primary" disabled={!code || !validClass(name)} icon={<Copy size={14} />} onClick={async () => {
         try { await copyText(code); toast('success', uiText('DTO.copied')) } catch (e) { toast('error', errMsg(e)) }
       }}>{uiText('DTO.copy')}</Button>
@@ -60,8 +66,9 @@ export function JavaDtoModal({ table, close }: { table: TableStructure; close: (
       </div>
       <p className="text-xs leading-relaxed text-muted-foreground">{uiText('DTO.hint')}</p>
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+      {proposal && <AiChanges before={code} after={proposal} />}
       <div data-dto-preview className="overflow-hidden rounded-lg border border-border">
-        <CodeEditor fontScope="file" language="java" value={code} height="45vh" readOnly={loading} onChange={setCode} />
+        <CodeEditor fontScope="file" language="java" value={code} height="45vh" readOnly={loading || !!proposal} onChange={setCode} />
       </div>
     </div>
   </Modal>

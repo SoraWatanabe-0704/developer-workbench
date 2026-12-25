@@ -1,3 +1,5 @@
+import { AiAction } from '../components/AiAction'
+import { uiText as aiText } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { WorkspaceTab } from '@shared/types'
 import { mask } from '@shared/studio'
@@ -325,7 +327,7 @@ export function Operations({ tab }: { tab: WorkspaceTab }) {
         <input placeholder="Regex" value={regex} onChange={(e) => pattern(e.target.value)} />
         <button onClick={() => download('logs.txt', visible)}>↓</button>
         <button onClick={() => inspect(visible)}>JSON</button>
-        <button onClick={() => aiDraft('分析以下输出\n' + visible)}>AI</button>
+        <AiAction size="xs" onClick={() => aiDraft('分析以下输出\n' + visible)}>{aiText('AI.output')}</AiAction>
       </div>
       {matched && <pre>{matched}</pre>}
       <pre ref={output}>{visible}</pre>

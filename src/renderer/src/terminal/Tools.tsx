@@ -1,3 +1,5 @@
+import { AiAction } from '../components/AiAction'
+import { uiText as aiText } from '../lib/i18n'
 import { useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import type { QueryFavorite, SftpListResult } from '@shared/types'
@@ -255,7 +257,7 @@ export function Operations({ s }: { s: Session }) {
       {output && (
         <div className="wb-row">
           <button onClick={() => download('server.txt', output)}>{tr('导出', 'Export')}</button>
-          <button onClick={() => aiDraft(tr('分析以下服务器输出\n', 'Analyze this server output\n') + output)}>AI</button>
+          <AiAction size="xs" onClick={() => aiDraft(tr('分析以下服务器输出\n', 'Analyze this server output\n') + output)}>{aiText('AI.output')}</AiAction>
         </div>
       )}
       <h3>tmux</h3>

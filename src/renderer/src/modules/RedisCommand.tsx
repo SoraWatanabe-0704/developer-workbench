@@ -1,10 +1,12 @@
+import { notesForDraft } from '../lib/aiReview'
+import { AiAction, AiPending, AiChanges, AiResultActions } from '../components/AiAction'
 import { uiText } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Bot, Clock, Eraser, FileCode2, Play, ShieldAlert, Sparkles, Terminal } from 'lucide-react'
+import { AlertTriangle, FileCode2, Clock, Eraser, Play, ShieldAlert, Sparkles, Terminal } from 'lucide-react'
 import type { RedisCommandResult, WorkspaceTab } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, cn, errMsg, fmtDuration, fmtTime } from '../lib/utils'
-import { Badge, Button, Empty, IconButton, Modal, Spinner } from '../components/ui'
+import { Badge, Button, Empty, IconButton, Modal } from '../components/ui'
 import { SimpleMarkdown } from '../components/AiPanel'
 import { CodeEditor } from '../components/CodeEditor'
 import { useWorkspaceContext } from '../store/contextStore'
@@ -40,6 +42,9 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
     error: '',
     execError: ''
   })
+  const [proposal, setProposal] = useState<Pick<typeof scriptState, 'script' | 'keys' | 'argv' | 'explanation'> | null>(null)
+  const scriptPreview = (draft: Pick<typeof scriptState, 'script' | 'keys' | 'argv'>) =>
+    `KEYS: ${draft.keys}\nARGV: ${draft.argv}\n\n${draft.script}`
   const patchScript = (p: Partial<typeof scriptState>): void => setScriptState((s) => ({ ...s, ...p }))
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -142,7 +147,10 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
     if (mode === 'explain' && !cmd) return toast('warning', uiText('RedisCommand.EnterOrRunACommandTo'))
     const useLatestResult = !!latest && (!input.trim() || latest.command.trim() === input.trim())
     const resultText = useLatestResult ? (latest!.ok ? latest!.formatted : latest!.error || latest!.formatted || '') : ''
-    setAiModal({ mode, loading: true })
+    const request = {mode, loading: true}
+    setAiModal(request)
+    const finish = (result: NonNullable<typeof aiModal>) =>
+      setAiModal(current => current === request ? result : current)
     try {
       const res =
         mode === 'generate'
@@ -153,19 +161,19 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
               skillParams: { command: cmd, result: resultText ? resultText.slice(0, 8000) : undefined }
             })
       if (!res.ok) {
-        setAiModal({ mode, loading: false, error: res.error || uiText('Common.AiRequestFailed') })
+        finish({ mode, loading: false, error: res.error || uiText('Common.AiRequestFailed') })
         return
       }
-      setAiModal({ mode, loading: false, text: res.text, command: typeof res.data?.command === 'string' ? res.data.command : undefined })
+      finish({ mode, loading: false, text: res.text, command: typeof res.data?.command === 'string' ? res.data.command : undefined })
     } catch (e) {
-      setAiModal({ mode, loading: false, error: errMsg(e) })
+      finish({ mode, loading: false, error: errMsg(e) })
     }
   }
 
   const generateScript = async (): Promise<void> => {
     const goal = scriptState.goal.trim()
     if (!goal) return toast('warning', uiText('RedisCommand.DescribeWhatTheScriptShouldDo'))
-    patchScript({ loading: true, error: '', execError: '' })
+    patchScript({ loading: true, error: '' })
     try {
       const res = await api.ai.skill({
         skill: 'redis-script-generate',
@@ -180,7 +188,9 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
       const script = typeof d.script === 'string' ? d.script : ''
       const keys = Array.isArray(d.keys) ? (d.keys as string[]).join(', ') : ''
       const argv = Array.isArray(d.argv) ? (d.argv as string[]).join(', ') : ''
-      patchScript({ loading: false, script, keys: keys || scriptState.keys, argv: argv || scriptState.argv, explanation: typeof d.explanation === 'string' ? d.explanation : res.text || '' })
+      if (!script.trim()) throw Error(res.text || uiText('RedisCommand.EmptyScript'))
+      patchScript({loading: false})
+      setProposal({ script, keys: keys || scriptState.keys, argv: argv || scriptState.argv, explanation: typeof d.explanation === 'string' ? d.explanation : res.text || '' })
     } catch (e) {
       patchScript({ loading: false, error: errMsg(e) })
     }
@@ -243,8 +253,8 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
       const script = typeof d.script === 'string' && d.script ? d.script : scriptState.script
       const keys = Array.isArray(d.keys) && (d.keys as string[]).length ? (d.keys as string[]).join(', ') : scriptState.keys
       const argv = Array.isArray(d.argv) && (d.argv as string[]).length ? (d.argv as string[]).join(', ') : scriptState.argv
-      patchScript({ fixing: false, script, keys, argv, explanation: typeof d.explanation === 'string' ? d.explanation : res.text || scriptState.explanation, execError: '' })
-      toast('success', uiText('RedisCommand.ReviewTheCorrectedScriptBeforeRerunning'))
+      patchScript({ fixing: false })
+      setProposal({script, keys, argv, explanation: typeof d.explanation === 'string' ? d.explanation : res.text || scriptState.explanation})
     } catch (e) {
       patchScript({ fixing: false, error: errMsg(e) })
     }
@@ -257,12 +267,12 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
         <span className="text-[13px] font-semibold">{uiText('RedisCommand.RedisConsole')}</span>
         <Badge color="gray">{conn?.name ?? uiText('Common.NoConnectionSelected')} · {conn?.config.host}:{conn?.config.port}</Badge>
         <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" size="sm" icon={<Bot size={13} />} onClick={() => runAi('explain')} title={uiText('RedisCommand.ExplainACommandOrItsLatest')}>
-            {uiText('Common.Explain')}</Button>
-          <Button variant="ghost" size="sm" icon={<Bot size={13} />} onClick={() => setAiModal({ mode: 'generate', loading: false })}>
-            {uiText('RedisCommand.GenerateCommand')}</Button>
-          <Button variant="ghost" size="sm" icon={<FileCode2 size={13} />} onClick={() => setScriptOpen(true)} title={uiText('RedisCommand.DescribeATaskToGenerateLua')}>
-            {uiText('RedisCommand.GenerateLua')}</Button>
+          <AiAction variant="ghost" size="sm" onClick={() => runAi('explain')} title={uiText('RedisCommand.ExplainACommandOrItsLatest')}>
+            {uiText('AI.explainCommand')}</AiAction>
+          <AiAction variant="ghost" size="sm" data-ai-redis onClick={() => setAiModal({ mode: 'generate', loading: false })}>
+            {uiText('RedisCommand.GenerateCommand')}</AiAction>
+          <AiAction variant="ghost" size="sm" onClick={() => setScriptOpen(true)} title={uiText('RedisCommand.DescribeATaskToGenerateLua')}>
+            {uiText('RedisCommand.GenerateLua')}</AiAction>
           <IconButton size="sm" title={uiText('RedisCommand.ClearOutput')} onClick={() => setResults([])}>
             <Eraser size={14} />
           </IconButton>
@@ -383,8 +393,17 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
           {scriptState.error && (
             <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/8 p-2.5 text-[12px] text-destructive"><AlertTriangle size={13} className="mt-[2px]" /> {scriptState.error}</div>
           )}
-          {scriptState.loading ? (
-            <div className="flex items-center justify-center gap-2 py-8 text-[12.5px] text-muted-foreground"><Spinner />  {uiText('RedisCommand.GeneratingLua')}</div>
+          {scriptState.loading || scriptState.fixing ? <AiPending /> : proposal ? (
+            <div className="space-y-3">
+              <AiChanges before={scriptPreview(scriptState)} after={scriptPreview(proposal)} />
+              {scriptPreview(scriptState) === scriptPreview(proposal) && <pre>{proposal.script}</pre>}
+              {proposal.explanation && <SimpleMarkdown text={notesForDraft(proposal.explanation, proposal.script)} />}
+              <div className="flex items-center justify-end gap-2">
+                <Button variant="ghost" onClick={() => setProposal(null)}>{uiText('Common.Cancel')}</Button>
+                <AiResultActions text={proposal.script} retry={scriptState.execError ? fixScript : generateScript}
+                  apply={() => { patchScript({...proposal, execError: '', error: ''}); setProposal(null) }} />
+              </div>
+            </div>
           ) : scriptState.script ? (
             <>
               <div className="overflow-hidden rounded-lg border border-border">
@@ -407,8 +426,8 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
               {scriptState.execError && (
                 <div className="rounded-lg border border-destructive/30 bg-destructive/8 p-2.5">
                   <div className="text-[12px] text-destructive whitespace-pre-wrap">{uiText('Common.ExecutionFailed')}{scriptState.execError}</div>
-                  <Button variant="outline" size="xs" className="mt-2" icon={<Sparkles size={11} />} loading={scriptState.fixing} onClick={() => void fixScript()}>
-                    {uiText('RedisCommand.FixScriptWithAi')}</Button>
+                  <AiAction variant="outline" size="xs" className="mt-2" loading={scriptState.fixing} onClick={() => void fixScript()}>
+                    {uiText('RedisCommand.FixScriptWithAi')}</AiAction>
                 </div>
               )}
               {scriptState.explanation && (
@@ -420,16 +439,14 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
               <div className="flex items-center justify-between">
                 <span className="text-[11px] text-muted-foreground">{uiText('RedisCommand.EvalRequiresConfirmationCheckTheOrder')}</span>
                 <div className="flex items-center gap-2">
-                  <Button
+                  <AiAction
                     variant="outline"
                     size="sm"
-                    icon={<Bot size={12} />}
                     onClick={() => void askAiAboutTabContext(tab, uiText('RedisCommand.ExplainThisRedisLuaScriptIts'))}
                     title={uiText('RedisCommand.ShareLuaKeysArgvAndErrors')}
                   >
-                    {uiText('RedisCommand.ExplainScript')}</Button>
-                  <Button variant="outline" size="sm" icon={<Bot size={12} />} loading={scriptState.loading} onClick={() => void generateScript()}>
-                    {uiText('RedisCommand.Regenerate')}</Button>
+                    {uiText('RedisCommand.ExplainScript')}</AiAction>
+                  <AiResultActions text={scriptState.script} retry={generateScript} busy={scriptState.executing} />
                   <Button variant="primary" size="sm" icon={<Play size={12} />} loading={scriptState.executing} disabled={!scriptState.script.trim()} onClick={() => void executeScript()}>
                     {uiText('RedisCommand.RunScript')}</Button>
                 </div>
@@ -437,8 +454,8 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
             </>
           ) : (
             <div className="flex justify-end">
-              <Button variant="primary" size="md" icon={<Sparkles size={13} />} disabled={!scriptState.goal.trim()} onClick={() => void generateScript()}>
-                {uiText('RedisCommand.GenerateLua2')}</Button>
+              <AiAction variant="primary" size="md" disabled={!scriptState.goal.trim()} onClick={() => void generateScript()}>
+                {uiText('RedisCommand.GenerateLua2')}</AiAction>
             </div>
           )}
         </div>
@@ -448,40 +465,44 @@ export function RedisCommand({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
       <Modal
         open={!!aiModal}
         onClose={() => setAiModal(null)}
-        title={<span className="flex items-center gap-2"><Bot size={15} className="text-primary" /> {aiModal?.mode === 'generate' ? uiText('RedisCommand.GenerateRedisCommand') : uiText('RedisCommand.ExplainRedisCommand')}</span>}
+        title={<span className="flex items-center gap-2"><Sparkles size={15} className="text-primary" /> {aiModal?.mode === 'generate' ? uiText('RedisCommand.GenerateRedisCommand') : uiText('RedisCommand.ExplainRedisCommand')}</span>}
         width={600}
         footer={
           <>
             <Button variant="ghost" size="md" onClick={() => setAiModal(null)}>{uiText('Common.Close')}</Button>
-            {aiModal?.mode === 'generate' && aiModal.command && (
-              <Button variant="primary" size="md" onClick={() => { setInput(aiModal.command ?? ''); setAiModal(null); inputRef.current?.focus() }}>
-                {uiText('RedisCommand.InsertCommand')}</Button>
+            {aiModal && !aiModal.loading && (aiModal.text || aiModal.command || aiModal.error) && (
+              <AiResultActions text={aiModal.command || aiModal.text} retry={() => runAi(aiModal.mode)}
+                label={uiText('RedisCommand.InsertCommand')}
+                apply={aiModal.mode === 'generate' && aiModal.command ? () => {
+                  setInput(aiModal.command || ''); setAiModal(null); inputRef.current?.focus()
+                } : undefined} />
             )}
           </>
         }
       >
-        {aiModal?.mode === 'generate' && !aiModal.text && !aiModal.loading && !aiModal.error && (
+        {aiModal?.mode === 'generate' && !aiModal.text && !aiModal.command && !aiModal.loading && !aiModal.error && (
           <div className="space-y-3">
             <div className="text-[12.5px] text-muted-foreground">{uiText('RedisCommand.DescribeTheRedisOperationToGenerate')}</div>
             <textarea className="field h-[80px] resize-none py-2" autoFocus placeholder={uiText('RedisCommand.ShowAllFieldsInHashUser')} value={aiQuestion} onChange={(e) => setAiQuestion(e.target.value)} />
             <div className="flex justify-end">
-              <Button variant="primary" size="md" icon={<Bot size={13} />} onClick={() => void runAi('generate')}>
-                {uiText('Common.Generate')}</Button>
+              <AiAction variant="primary" size="md" disabled={!aiQuestion.trim()} onClick={() => void runAi('generate')}>
+                {uiText('Common.Generate')}</AiAction>
             </div>
           </div>
         )}
-        {aiModal && (aiModal.loading || aiModal.text || aiModal.error) && (
+        {aiModal && (aiModal.loading || aiModal.text || aiModal.command || aiModal.error) && (
           <div className="space-y-3">
             {aiModal.loading ? (
-              <div className="flex items-center justify-center gap-2 py-8 text-[12.5px] text-muted-foreground"><Spinner />  {uiText('Common.Thinking')}</div>
+              <AiPending />
             ) : aiModal.error ? (
               <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/8 p-3 text-[12.5px] text-destructive"><AlertTriangle size={14} className="mt-[2px]" /> {aiModal.error}</div>
             ) : (
               <>
-                {aiModal.command && (
+                {aiModal.command && aiModal.mode === 'generate' && <AiChanges before={input} after={aiModal.command} />}
+                {aiModal.command && (!input || input === aiModal.command) && (
                   <pre data-font-text="redis" className="selectable overflow-auto rounded-lg bg-[#0f172a] p-3 font-mono text-[12.5px] text-slate-100">{aiModal.command}</pre>
                 )}
-                <SimpleMarkdown text={aiModal.text || ''} />
+                <SimpleMarkdown text={notesForDraft(aiModal.text || '', aiModal.command)} />
               </>
             )}
           </div>

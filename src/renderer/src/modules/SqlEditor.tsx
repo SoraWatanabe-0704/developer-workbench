@@ -1,3 +1,5 @@
+import { notesForDraft, sqlDraft } from '../lib/aiReview'
+import { AiAction, AiPending, AiChanges, AiResultActions } from '../components/AiAction'
 import {useScope} from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { current, parameters, statements } from '@shared/sqlTools'
@@ -10,8 +12,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { editor as MonacoEditor, IDisposable } from 'monaco-editor'
 import {
   AlertTriangle,
+  Languages,
   ArrowLeftRight,
-  Bot,
   Bug,
   CheckCircle2,
   Circle,
@@ -20,7 +22,6 @@ import {
   Eraser,
   FolderOpen,
   History,
-  Languages,
   ListTree,
   MoreHorizontal,
   Play,
@@ -40,7 +41,7 @@ import type { DbDialect, Environment, QueryFavorite, QueryResult, ResultError, S
 import { DB_KINDS } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, cellText, cn, downloadText, errMsg, fmtDuration, fmtTime, matchShortcut, shortcutLabel } from '../lib/utils'
-import { Badge, Button, Checkbox, Empty, IconButton, Modal, Segmented, Select, Spinner, Textarea } from '../components/ui'
+import { Badge, Button, Checkbox, Empty, IconButton, Modal, Segmented, Select, Textarea } from '../components/ui'
 import { CodeEditor } from '../components/CodeEditor'
 import { registerSqlCompletion } from '../lib/sqlCompletion'
 import { DataGrid } from '../components/DataGrid'
@@ -242,7 +243,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const [history, setHistory] = useState<{ id: string; sql: string; status: string; durationMs: number | null; rowsAffected: number | null; error: string | null; aiGenerated: boolean; createdAt: number }[]>([])
   const [historyKw, setHistoryKw] = useState('')
   const [aiBusy, setAiBusy] = useState<string | null>(null)
-  const [aiModal, setAiModal] = useState<{ title: string; result?: { ok: boolean; text: string; data?: Record<string, unknown>; error?: string; durationMs?: number; model?: string }; applyKey?: string } | null>(null)
+  const [aiModal, setAiModal] = useState<{ title: string; retry: () => void; replace: (value: string) => string | null; result?: { ok: boolean; text: string; data?: Record<string, unknown>; error?: string; durationMs?: number; model?: string }; applyKey?: string } | null>(null)
   const [convertModal, setConvertModal] = useState<ConvertOptions | null>(null)
   const [selectedSql, setSelectedSql] = useState('')
   const [selection, setSelection] = useState<SqlSelectionSnapshot | null>(null)
@@ -608,14 +609,23 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
       if (opt?.instructions?.trim()) skillParams.instructions = opt.instructions.trim()
     }
     const title = titleMap[skill]
+    const editor = editorRef.current
+    const selection = editor?.getSelection()
+    const model = editor?.getModel()
+    const source = String(skillParams.sql).trim()
+    const range = selection && model && !selection.isEmpty()
+      ? {start: model.getOffsetAt(selection.getStartPosition()), end: model.getOffsetAt(selection.getEndPosition())}
+      : undefined
+    const replace = (value: string) => sqlDraft(state.sql, source, value, range)
+    const request = { title, applyKey, replace, retry: () => void runSkill(skill, {...override, sql: source}) }
     setAiBusy(skill)
-    setAiModal({ title, applyKey })
+    setAiModal(request)
     try {
       const res = await api.ai.skill({ skill, messages: [], skillParams })
-      setAiModal({ title, result: res, applyKey })
+      setAiModal(current => current === request ? { ...request, result: res } : current)
       if (!res.ok) toast('error', res.error || uiText('Common.AiRequestFailed'))
     } catch (e) {
-      setAiModal({ title, result: { ok: false, text: '', error: errMsg(e) }, applyKey })
+      setAiModal(current => current === request ? { ...request, result: { ok: false, text: '', error: errMsg(e) } } : current)
     } finally {
       setAiBusy(null)
     }
@@ -681,6 +691,9 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             ''
         )
       : ''
+
+  const proposedSql = aiModalApplyText && aiModal ? aiModal.replace(aiModalApplyText) : ''
+  const aiNotes = notesForDraft(aiModal?.result?.text || '', aiModalApplyText)
 
   const explain = async () => {
     if (!connectionId || !state.sql.trim() || state.running || !(await discardEdits())) return
@@ -853,18 +866,17 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           <MoreHorizontal size={17} />
         </IconButton>
         <div className="sql-ai flex flex-wrap items-center gap-0.5">
-          <Button variant="ghost" size="sm" icon={<Sparkles size={13} />} onClick={() => openTab({ type: 'text2sql', title: uiText('Common.TextToSql'), params: { connectionId, database: tab.params.database ?? state.database } })}>
-            {uiText('SqlEditor.GenerateSql')}</Button>
-          <Button variant="ghost" size="sm" icon={<Bot size={13} />} loading={aiBusy === 'sql-explain'} disabled={!state.sql.trim()} onClick={() => void runSkill('sql-explain')}>
-            {uiText('SqlEditor.Explain')}</Button>
-          <Button variant="ghost" size="sm" icon={<Wrench size={13} />} loading={aiBusy === 'sql-optimize'} disabled={!state.sql.trim()} onClick={() => void runSkill('sql-optimize')}>
-            {uiText('SqlEditor.Optimize')}</Button>
-          <Button variant="ghost" size="sm" icon={<Wrench size={13} />} loading={aiBusy === 'sql-fix'} disabled={!state.sql.trim()} onClick={() => void runSkill('sql-fix')}>
-            {uiText('SqlEditor.Fix')}</Button>
-          <Button
+          <AiAction data-ai-sql variant="ghost" size="sm" onClick={() => openTab({ type: 'text2sql', title: uiText('Common.TextToSql'), params: { connectionId, database: tab.params.database ?? state.database } })}>
+            {uiText('SqlEditor.GenerateSql')}</AiAction>
+          <AiAction icon={null} variant="ghost" size="sm" loading={aiBusy === 'sql-explain'} disabled={!state.sql.trim()} onClick={() => void runSkill('sql-explain')}>
+            {uiText('SqlEditor.Explain')}</AiAction>
+          <AiAction icon={null} variant="ghost" size="sm" data-ai-optimize loading={aiBusy === 'sql-optimize'} disabled={!state.sql.trim()} onClick={() => void runSkill('sql-optimize')}>
+            {uiText('SqlEditor.Optimize')}</AiAction>
+          <AiAction icon={null} variant="ghost" size="sm" loading={aiBusy === 'sql-fix'} disabled={!state.sql.trim()} onClick={() => void runSkill('sql-fix')}>
+            {uiText('SqlEditor.Fix')}</AiAction>
+          <AiAction icon={null}
             variant="ghost"
             size="sm"
-            icon={<Languages size={13} />}
             loading={aiBusy === 'sql-convert'}
             disabled={!state.sql.trim()}
             onClick={() =>
@@ -876,7 +888,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             }
             title={uiText('SqlEditor.ConvertSqlDialectOrRewrite')}
           >
-            {uiText('SqlEditor.Convert')}</Button>
+            {uiText('SqlEditor.Convert')}</AiAction>
         </div>
         <div className="sql-files ml-auto flex items-center gap-0.5">
           {tab.params.filePath && (
@@ -1025,7 +1037,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                     }}
                     title={uiText('SqlEditor.ShareSqlAndResultsWithThe')}
                   >
-                    <Bot size={11} />  {uiText('SqlEditor.Explain2')}{activeResult.error ? uiText('SqlEditor.Error') : isExplainResult(activeResult) ? uiText('SqlEditor.Plan') : uiText('Common.Result')}
+                    <Sparkles size={13} />  {uiText('SqlEditor.Explain2')}{activeResult.error ? uiText('SqlEditor.Error') : isExplainResult(activeResult) ? uiText('SqlEditor.Plan') : uiText('Common.Result')}
                   </button>
                 </div>
               )}
@@ -1057,15 +1069,14 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                     <div className="mt-2 text-muted-foreground">{uiText('SqlEditor.Statement')}{activeResult.statement.slice(0, 1000)}</div>
                   </div>
                   <div className="mt-3 flex shrink-0 flex-wrap items-center gap-2 border-t border-destructive/20 pt-2.5">
-                    <Button variant="primary" size="xs" icon={<Sparkles size={11} />} loading={aiBusy === 'sql-fix'} onClick={runErrorFix}>
-                      {uiText('SqlEditor.FixWithAi')}</Button>
-                    <Button
+                    <AiAction variant="primary" size="xs" loading={aiBusy === 'sql-fix'} onClick={runErrorFix}>
+                      {uiText('SqlEditor.FixWithAi')}</AiAction>
+                    <AiAction
                       variant="outline"
                       size="xs"
-                      icon={<Bot size={11} />}
                       onClick={() => void askAiAboutTabContext(tab, uiText('SqlEditor.DiagnoseThisSqlErrorCheckSyntax'))}
                     >
-                      {uiText('SqlEditor.AskAi')}</Button>
+                      {uiText('SqlEditor.AskAi')}</AiAction>
                     <span className="font-sans text-[11px] text-muted-foreground">{uiText('SqlEditor.ReviewTheSuggestedFixInThe')}</span>
                   </div>
                 </div>
@@ -1284,10 +1295,9 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         footer={
           <>
             <Button variant="ghost" size="md" onClick={() => setConvertModal(null)}>{uiText('Common.Cancel')}</Button>
-            <Button
+            <AiAction
               variant="primary"
               size="md"
-              icon={<Sparkles size={13} />}
               onClick={() => {
                 if (!convertModal) return
                 const opt = convertModal
@@ -1295,7 +1305,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                 void runSkill('sql-convert', { convert: opt })
               }}
             >
-              {uiText('SqlEditor.Generate')}</Button>
+              {uiText('SqlEditor.Generate')}</AiAction>
           </>
         }
       >
@@ -1353,7 +1363,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         onClose={() => setAiModal(null)}
         title={
           <span className="flex items-center gap-2">
-            <Bot size={15} className="text-primary" /> {aiModal?.title ?? 'AI'}
+            <Sparkles size={15} className="text-primary" /> {aiModal?.title ?? 'AI'}
             {aiModal?.result?.model && <Badge color="blue">{aiModal.result.model}</Badge>}
           </span>
         }
@@ -1363,51 +1373,36 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
             {aiModal?.result?.model && <span className="mr-auto text-[11.5px] text-muted-foreground">{uiText('Common.Duration')} {fmtDuration(aiModal.result.durationMs)}  {uiText('SqlEditor.ReviewAiSuggestionsBeforeExecuting')}</span>}
             <Button variant="ghost" size="md" onClick={() => setAiModal(null)}>
               {uiText('Common.Close')}</Button>
-            {aiModalApplyText && (
-              <Button
-                variant="primary"
-                size="md"
-                onClick={() => {
-                  patch({
-                    sql: aiModalApplyText,
-                    aiGenerated: true,
-                    results: [],
-                    analysis: [],
-                    activeIdx: 0,
-                    pinnedResultIdxs: [],
-                    message: null,
-                    durationMs: undefined
-                  })
-                  setSelection(null)
-                  setSelectedSql('')
-                  toast('info', uiText('SqlEditor.ApplySqlToEditorConfirmationRequired'))
-                  setAiModal(null)
-                }}
-              >
-                {uiText('SqlEditor.ReplaceEditorContents')}</Button>
-            )}
+            {aiModal?.result && <AiResultActions
+              text={aiModalApplyText || aiModal.result.text}
+              retry={aiModal.retry}
+              apply={proposedSql && proposedSql !== state.sql ? async () => {
+                if (!(await discardEdits())) return
+                patch({ sql: proposedSql, aiGenerated: true, results: [], analysis: [], activeIdx: 0,
+                  pinnedResultIdxs: [], message: null, durationMs: undefined })
+                setSelection(null)
+                setSelectedSql('')
+                toast('info', uiText('SqlEditor.ApplySqlToEditorConfirmationRequired'))
+                setAiModal(null)
+              } : undefined}
+            />}
           </>
         }
       >
         {!aiModal?.result ? (
-          <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-muted-foreground">
-            <Spinner size={15} />  {uiText('SqlEditor.AnalyzingSql')}</div>
+          <AiPending />
         ) : !aiModal.result.ok ? (
           <div className="rounded-lg border border-destructive/30 bg-destructive/8 p-3 text-[12.5px] text-destructive">{aiModal.result.error || uiText('SqlEditor.RequestFailed')}</div>
         ) : (
           <div className="space-y-3">
-            {typeof aiModal.result.data?.explanation === 'string' && aiModal.result.data.explanation && (
-              <div className="rounded-lg bg-muted/60 p-3 text-[12.5px] leading-relaxed">{String(aiModal.result.data.explanation)}</div>
+            {proposedSql === null && (
+              <p className="text-sm text-muted-foreground">{tr('无法唯一定位原语句，请复制建议或重新选择 SQL。', 'Select the original statement again or copy the suggestion.')}</p>
             )}
-            {aiModalApplyText && (
-              <div className="overflow-hidden rounded-lg border border-border">
-                <div className="flex items-center justify-between bg-panel px-3 py-1.5 text-[11px] text-muted-foreground">
-                  <span>{uiText('SqlEditor.GeneratedSql')}</span>
-                </div>
-                <pre data-font-text="sql" data-font-scope="sql" tabIndex={0} className="selectable overflow-auto bg-[#0f172a] p-3 font-mono text-[12px] leading-relaxed text-slate-100">{aiModalApplyText}</pre>
-              </div>
+            {proposedSql && <AiChanges before={state.sql} after={proposedSql} />}
+            {aiModalApplyText && (!proposedSql || proposedSql === state.sql) && (
+              <pre data-font-text="sql" data-font-scope="sql" tabIndex={0} className="selectable overflow-auto rounded-lg bg-muted p-3 font-mono text-[12px]">{aiModalApplyText}</pre>
             )}
-            <SimpleMarkdown text={aiModal.result.text || uiText('SqlEditor.EmptyResponse')} />
+            {aiNotes ? <SimpleMarkdown text={aiNotes} /> : !aiModalApplyText && uiText('SqlEditor.EmptyResponse')}
           </div>
         )}
       </Modal>

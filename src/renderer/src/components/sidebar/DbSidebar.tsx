@@ -228,6 +228,7 @@ function DbObjectsList({ connId, database, schema }: { connId: string; database?
           title={uiText('DbSidebar.CreateTableHere')}
         >
           <Plus size={12} />  {uiText('DbSidebar.NewTable')}</button>
+        {!!objs.tables.length && <button data-er-launch className="rounded px-2 text-[11.5px] text-primary hover:bg-muted" onClick={() => void import('../../diagram/resources').then(m => m.newER({connectionId:connId,database,schema})).catch(e=>useApp.getState().toast('error',String(e)))}>{tr('生成 ER 图','ER diagram')}</button>}
       </div>
       <CreateTableModal open={createOpen} connectionId={connId} database={database} schema={schema} onClose={() => setCreateOpen(false)} onDone={() => setReloadKey((k) => k + 1)} />
       {empty && <div className="py-1 pl-12 text-[12px] text-muted-foreground">{uiText('DbSidebar.NoTables')}</div>}

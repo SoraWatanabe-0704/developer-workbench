@@ -1,6 +1,7 @@
+import { AiAction } from '../components/AiAction'
 import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useState } from 'react'
-import { Bot, ChevronLeft, ChevronRight, Database, FileJson, Pencil, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Database, FileJson, Pencil, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react'
 import type { EsIndexDetail, EsSearchHit, EsSearchResult, WorkspaceTab } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, cn, errMsg } from '../lib/utils'
@@ -184,14 +185,13 @@ export function EsIndex({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           <button className={cn('h-6 rounded px-2 text-[12px]', innerTab === 'settings' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')} onClick={() => setInnerTab('settings')}>Settings</button>
           <button className={cn('h-6 rounded px-2 text-[12px]', innerTab === 'stats' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')} onClick={() => setInnerTab('stats')}>Stats</button>
           <div className="mx-1 h-5 w-px bg-border" />
-          <Button
+          <AiAction
             variant="ghost"
             size="sm"
-            icon={<Bot size={12} />}
             onClick={() => void askAiAboutTabContext(tab, uiText('EsIndex.ExplainTheMappingSearchConditionsResults'))}
             title={uiText('EsIndex.ShareMappingsQueryResultsAndCurrent')}
           >
-            {uiText('Common.Explain')}</Button>
+            {uiText('Common.Explain')}</AiAction>
           <Button variant="ghost" size="sm" icon={<Database size={12} />} onClick={() => setAdminOpen(true)} title={uiText('EsIndex.TemplatesAliasesSnapshotsAndReindexing')}>
             {uiText('EsIndex.ManageIndex')}</Button>
           <IconButton size="sm" title={uiText('EsIndex.RefreshIndexDetails')} onClick={() => { void loadDetail(); if (innerTab === 'search') void runSearch(page, pageSize, q) }}>

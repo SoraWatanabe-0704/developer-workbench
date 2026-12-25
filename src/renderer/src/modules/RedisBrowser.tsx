@@ -1,7 +1,8 @@
+import { AiAction } from '../components/AiAction'
 import {indexResources,studio,save,useStudio,inspect} from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Activity, Bot, Clock, Database, Eraser, Layers, Pencil, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react'
+import { Activity, Clock, Database, Eraser, Layers, Pencil, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react'
 import type { RedisKeyDetail, RedisKeyInfo, WorkspaceTab } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, cn, errMsg, fmtBytes, fmtTime } from '../lib/utils'
@@ -341,14 +342,13 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                   <IconButton size="sm" title={uiText('RedisBrowser.RenameKey')} onClick={() => setRenameModal({ value: detail.key })}>
                     <Pencil size={13} />
                   </IconButton>
-                  <Button
+                  <AiAction
                     variant="outline"
                     size="xs"
-                    icon={<Bot size={11} />}
                     onClick={() => void askAiAboutTabContext(tab, uiText('RedisBrowser.ExplainThisRedisKeyItsData'))}
                     title={uiText('RedisBrowser.ShareKeyTypeTtlAndValue')}
                   >
-                    {uiText('Common.Explain')}</Button>
+                    {uiText('Common.Explain')}</AiAction>
                   <button onClick={()=>void save(l=>({clips:favorites.some(c=>c.name===selKey)?l.clips.filter(c=>!(c.kind==='Redis Key'&&c.tags===connectionId&&c.name===selKey)):[{id:crypto.randomUUID(),kind:'Redis Key',name:selKey,tags:connectionId,body:selKey,project:'',versions:[]},...l.clips]}))}>{favorites.some(c=>c.name===selKey)?'★':'☆'}</button>
                   <button onClick={()=>studio('redis',selKey,connectionId)}>Tools</button>
                   <IconButton size="sm" title={uiText('RedisBrowser.RefreshValue')} onClick={() => void loadDetail(selKey)}>

@@ -4,6 +4,7 @@ import { ident, literal, reference } from './sqlTools'
 
 export const monitoring: Record<DbDialect, Record<string, string>> = {
   mysql: {
+    sessionCount: 'SELECT COUNT(*) AS total FROM information_schema.processlist',
     sessions: 'SHOW FULL PROCESSLIST',
     locks: 'SELECT * FROM performance_schema.data_lock_waits',
     deadlocks: 'SHOW ENGINE INNODB STATUS',
@@ -12,6 +13,7 @@ export const monitoring: Record<DbDialect, Record<string, string>> = {
     slow: 'SELECT DIGEST_TEXT, COUNT_STAR, AVG_TIMER_WAIT / 1000000000 AS avg_ms FROM performance_schema.events_statements_summary_by_digest ORDER BY AVG_TIMER_WAIT DESC LIMIT 100'
   },
   postgres: {
+    sessionCount: 'SELECT COUNT(*) AS total FROM pg_stat_activity',
     sessions: 'SELECT pid, usename, datname, state, query_start, wait_event, query FROM pg_stat_activity',
     locks: 'SELECT pid, pg_blocking_pids(pid) AS blockers, query, wait_event FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid))>0',
     deadlocks: 'SELECT datname, deadlocks, stats_reset FROM pg_stat_database ORDER BY deadlocks DESC',
@@ -19,6 +21,7 @@ export const monitoring: Record<DbDialect, Record<string, string>> = {
     slow: 'SELECT query, calls,mean_exec_time,total_exec_time FROM pg_stat_statements ORDER BY mean_exec_time DESC LIMIT 100'
   },
   sqlserver: {
+    sessionCount: 'SELECT COUNT(*) AS total FROM sys.dm_exec_sessions',
     sessions: 'SELECT session_id,login_name,host_name,status,cpu_time,memory_usage FROM sys.dm_exec_sessions',
     locks: 'SELECT session_id,blocking_session_id,wait_type,wait_time,wait_resource FROM sys.dm_exec_requests WHERE blocking_session_id<>0',
     deadlocks: "SELECT instance_name,cntr_value FROM sys.dm_os_performance_counters WHERE counter_name LIKE 'Number of Deadlocks%'",
@@ -26,6 +29,7 @@ export const monitoring: Record<DbDialect, Record<string, string>> = {
     slow: 'SELECT TOP 100 t.text, s.execution_count, s.total_elapsed_time / 1000.0 / s.execution_count AS avg_ms FROM sys.dm_exec_query_stats s CROSS APPLY sys.dm_exec_sql_text(s.sql_handle) t ORDER BY avg_ms DESC'
   },
   oracle: {
+    sessionCount: 'SELECT COUNT(*) AS total FROM v$session',
     sessions: 'SELECT sid,serial#,username,status,machine,sql_id FROM v$session',
     locks: 'SELECT sid,blocking_session,event,seconds_in_wait FROM v$session WHERE blocking_session IS NOT NULL',
     deadlocks: "SELECT name,value FROM v$sysstat WHERE LOWER(name) LIKE '%deadlock%'",

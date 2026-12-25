@@ -62,6 +62,14 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 }
 
 const api = {
+  diagram: {
+    list: () => invoke<import('../shared/diagram').Entry[]>('diagram:list'),
+    read: (id: string, revision?: number) => invoke<import('../shared/diagram').Page | null>('diagram:read', id, revision),
+    history: (id: string) => invoke<import('../shared/diagram').Version[]>('diagram:history', id),
+    save: (page: import('../shared/diagram').Page, checkpoint = false) => invoke<import('../shared/diagram').Version>('diagram:save', page, checkpoint),
+    remove: (id: string, revision: number) => invoke<boolean>('diagram:remove', id, revision),
+    changed: (cb: (id:string)=>void) => subscribe('diagram:changed', cb)
+  },
   studio: {
     run: <T = string>(action: import('../shared/studio').Action) => invoke<T>('studio:run', action),
     onOpen: (cb:()=>void)=>subscribe('studio:open',cb),

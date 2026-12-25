@@ -1,6 +1,6 @@
 import { uiText } from '../lib/i18n'
 import { useEffect, useState } from 'react'
-import { AppWindow, Sparkles, Minus, Search, Settings, Square, X } from 'lucide-react'
+import { AppWindow, Minus, Search, Settings, Square, X } from 'lucide-react'
 import { useApp } from '../store/appStore'
 import appIcon from '../assets/icon.png'
 import { api, shortcutLabel } from '../lib/utils'
@@ -12,9 +12,7 @@ export function TitleBar(): React.JSX.Element {
   const module = useApp(s => s.activeModule)
   const setPalette = useApp((s) => s.setPalette)
   const setActiveModule = useApp((s) => s.setActiveModule)
-  const layout = useApp((s) => s.settings.layout)
   const shortcuts = useApp((s) => s.settings.shortcuts)
-  const updateLayout = useApp((s) => s.updateLayout)
   const newWindow = useApp((s) => s.newWindow)
   const [maximized, setMaximized] = useState(false)
   const t = useT()
@@ -48,9 +46,6 @@ export function TitleBar(): React.JSX.Element {
       <div className="no-drag flex items-center gap-1">
         <IconButton title={`${t('titlebar.newWindow')} (${shortcutLabel(shortcuts.newWindow || 'Mod+Shift+N')})`} onClick={() => void newWindow()}>
           <AppWindow size={15} />
-        </IconButton>
-        <IconButton title={`${t('titlebar.aiAssistant')} (${shortcutLabel(shortcuts.toggleAi)})`} className="ai-switch" aria-pressed={layout.aiPanelOpen} active={layout.aiPanelOpen} onClick={() => updateLayout({ aiPanelOpen: !layout.aiPanelOpen })}>
-          <Sparkles size={15} /> {t("titlebar.aiAssistant")}
         </IconButton>
         <IconButton active={module === "settings"} title={t('titlebar.settings')} onClick={() => setActiveModule('settings')}>
           <Settings size={16} />

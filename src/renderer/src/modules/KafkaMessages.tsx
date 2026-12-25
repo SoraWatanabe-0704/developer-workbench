@@ -1,3 +1,5 @@
+import { AiAction } from '../components/AiAction'
+import { uiText as aiText } from '../lib/i18n'
 import {studio,inspect,aiDraft,download,useStudio,project,save} from '../studio/state'
 import {expand} from '@shared/studio'
 import { useEffect, useRef, useState } from 'react'
@@ -28,7 +30,7 @@ function Details({ row,id,topic }: { row?: KafkaRow;id:string;topic:string }) {
       <button onClick={()=>studio('compare',raw)}>Diff</button>
       <button onClick={()=>studio('clips',raw,'Kafka')}>★</button>
       <button onClick={()=>download('message.txt',raw)}>↓</button>
-      <button onClick={()=>aiDraft('分析 Kafka 消息并生成 Java DTO 和测试消息\n'+raw)}>AI</button>
+      <AiAction size="xs" onClick={()=>aiDraft('分析 Kafka 消息并生成 Java DTO 和测试消息\n'+raw)}>{aiText('AI.message')}</AiAction>
       <button disabled={row.truncated||row.value===null} title="仅复制完整消息正文" onClick={()=>useApp.getState().openTab({type:'kafka',title:topic,params:{connectionId:id,index:topic,sql:raw}})}>重发草稿</button>
       {(['pretty', 'raw', 'headers'] as const).map(key => <Button key={key} size="xs" variant={mode === key ? 'subtle' : 'ghost'}
         onClick={() => setMode(key)}>{key === 'headers' ? 'Headers · ' + row.headers.length : t(`K.${key}`)}</Button>)}
@@ -261,7 +263,7 @@ export function KafkaProducer({ id, topic, count, production,initial }: Props & 
       <div className="mq-heading">Value <span className="text-xs font-normal text-muted-foreground">{fmtBytes(new Blob([value]).size)}</span>
         <select className="field-sm max-w-36" value="" onChange={e=>setValue(e.target.value)}><option value="">模板 / 历史</option>{history.map(c=><option key={c.id} value={c.body}>{c.name}</option>)}</select>
         <button onClick={()=>setValue(expand(value,project()?.variables))}>展开变量</button>
-        <button onClick={()=>aiDraft('生成 Kafka 测试消息\n'+value)}>AI</button>
+        <AiAction size="xs" onClick={()=>aiDraft('生成 Kafka 测试消息\n'+value)}>{aiText('AI.testMessage')}</AiAction>
         {format === 'json' && <Button variant="ghost" size="xs" disabled={busy} className="ml-auto" onClick={() => setValue(pretty(value))}>{t('K.pretty')}</Button>}
       </div>
       <div className="min-h-0 flex-1"><CodeEditor fontScope="kafka" language={format === 'json' ? 'json' : 'plaintext'} value={value} onChange={setValue} readOnly={busy} /></div>

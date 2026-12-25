@@ -514,12 +514,15 @@ async function preview(win, file) {
 
 async function verifyDto(win, connectionId) {
   const requests = []
+  let reply
   const server = require('node:http').createServer(async (req, res) => {
     let body = ''
     for await (const chunk of req) body += chunk
     requests.push(JSON.parse(body))
     res.setHeader('Content-Type', 'application/json')
-    res.end(JSON.stringify({ choices: [{ message: { content: 'public class OrdersDTO { /* localFixture */ }' } }] }))
+    const content=reply || (requests.length===1?'public class OrdersDTO { /* localFixture */ }':
+      JSON.stringify({nodes:[{id:'A',title:'DiagramFixture',kind:'gateway'},{id:'B',title:'Store',kind:'database'}],edges:[{from:'A',to:'B'}]}))
+    res.end(JSON.stringify({ choices: [{ message: { content } }] }))
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   let child
@@ -533,6 +536,9 @@ async function verifyDto(win, connectionId) {
     assert.equal(requests.length, 0)
     await preview(child, 'java-dto')
     await click(child, '[data-dto-ai]')
+    await visible(child, '[data-ai-apply]')
+    assert.equal(await code('localFixture'), false)
+    await click(child, '[data-ai-apply]')
     await until(() => code('localFixture'), 'AI Java preview')
     assert.equal(requests.length, 1)
     const data = JSON.parse(requests[0].messages.find(m => m.role === 'user').content)
@@ -541,6 +547,77 @@ async function verifyDto(win, connectionId) {
     assert.ok(data.columns.length)
     for (const column of data.columns) assert.deepEqual(Object.keys(column).sort(), ['dataType', 'name', 'nullable'])
     console.log('Electron passed: local Java DTO and explicit AI generation with schema metadata only')
+    child.destroy()
+    child=await openWindow(win,{tabs:[{type:'diagram',title:'AI test',params:{path:'ai-graph'}}]})
+    await click(child,'[data-dg-ai]')
+    await js(child,`(()=>{const a=document.querySelector('.dg-dialog textarea')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(a,'Draw an API and store')
+      a.dispatchEvent(new Event('input',{bubbles:true}))})()`)
+    await click(child,'[data-run-gen]')
+    await visible(child,'.dialog-surface [data-variant=primary]')
+    assert.equal(requests.length,1)
+    await click(child,'.dialog-surface [data-variant=primary]')
+    await until(()=>js(child,'document.querySelector(".dg-host")?.textContent.includes("DiagramFixture")'),'AI graph')
+    assert.equal(requests.length,2)
+    const prompt=JSON.parse(requests[1].messages.find(m=>m.role==='user').content)
+    assert.deepEqual(Object.keys(prompt).sort(),['language','request'])
+    assert.equal(prompt.request,'Draw an API and store')
+    console.log('Electron passed: confirmed AI diagram request, limited payload and editable result')
+    const load = async (type, params, content) => {
+      child.destroy()
+      reply = content
+      child = await openWindow(win, {tabs:[{type, title:'AI test', params}]})
+      await visible(child,'[data-ai-toggle][data-configured=true]')
+    }
+    const generate = async (selector) => {
+      await click(child,selector)
+      await visible(child,'.dialog-surface textarea')
+      await js(child,`(() => {
+        const input = document.querySelector('.dialog-surface textarea')
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input, 'test prompt')
+        input.dispatchEvent(new Event('input',{bubbles:true}))
+      })()`)
+      await click(child,'.dialog-surface .ai-action[data-variant=primary]:enabled')
+      await visible(child,'[data-ai-apply]')
+    }
+    await load('api', {draftRequest:{method:'GET',url:'https://original.invalid',headers:[{key:'Authorization',value:'fixture-secret'}]}},
+      JSON.stringify({method:'POST',url:'https://draft.invalid/orders'}))
+    const url = () => js(child, 'document.querySelector("[data-api-url]").value')
+    await generate('[data-ai-request]')
+    assert.equal(await url(), 'https://original.invalid')
+    assert.equal(await js(child, 'document.querySelector(".ai-changes").innerText.includes("fixture-secret")'), false)
+    assert.ok(!JSON.stringify(requests.at(-1)).includes('fixture-secret'))
+    await preview(child,'ai-request')
+    await click(child,'.dialog-surface .ui-icon')
+    assert.equal(await url(), 'https://original.invalid')
+    await generate('[data-ai-request]')
+    reply = JSON.stringify({method:'GET',url:'https://draft.invalid/updated'})
+    await click(child,'[data-ai-retry]')
+    await until(()=>js(child,'document.querySelector(".ai-changes")?.innerText.includes("updated")'),'regenerated request')
+    await click(child,'[data-ai-apply]')
+    await until(async()=>await url()==='https://draft.invalid/updated','apply generated request')
+    await load('redis-command', {}, '```redis\nGET demo\n```')
+    await generate('[data-ai-redis]')
+    const command = () => js(child,'document.querySelector("input[data-font-scope=redis]").value')
+    assert.equal(await command(),'')
+    await click(child,'[data-ai-apply]')
+    await until(async()=>await command()==='GET demo','apply command')
+    await load('es-dsl',{connectionId,sql:'{"size":22}'},'```json\n{"size":37}\n```')
+    const editor = text => js(child,'document.querySelector(".monaco-editor .view-lines")?.textContent.includes('+JSON.stringify(text)+')')
+    await until(()=>editor('22'),'initial DSL')
+    await generate('[data-ai-es]')
+    assert.ok(await editor('22'))
+    await click(child,'[data-ai-apply]')
+    await until(()=>editor('37'),'apply DSL')
+    await load('sql',{connectionId,sql:'SELECT 42'},'```sql\nSELECT 84\n```')
+    await until(()=>editor('42'),'initial SQL')
+    await click(child,'[data-ai-optimize]')
+    await visible(child,'.ai-changes')
+    assert.ok(await editor('42'))
+    await preview(child,'ai-sql')
+    await click(child,'[data-ai-apply]')
+    await until(()=>editor('84'),'apply SQL')
+    console.log('Electron passed: AI draft review, cancel, retry and apply for API, Redis, ES and SQL')
   } catch (error) {
     if (child) console.error(await js(child, 'document.body.innerText.slice(-550)'))
     throw error
@@ -851,6 +928,157 @@ async function verifyPersonal(win) {
   } finally {child.destroy()}
 }
 
+async function verifyDiagrams(win, connectionId) {
+  const child = await openWindow(win, { tabs: [{ type: 'diagram', title: 'Workflow', params: { path: 'test-design' } }] })
+  const count = () => js(child, 'document.querySelectorAll(".dg-host .x6-node").length')
+  const read = () => js(child, 'window.api.diagram.read("test-design")')
+  const input = async (selector, v) =>
+    js(
+      child,
+      `(()=>{const el=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,${JSON.stringify(v)});el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))})()`
+    )
+  child.webContents.on('console-message', (_, level, msg) => {
+    if (level >= 2) console.log('Diagram client', msg.slice(0, 330))
+  })
+  try {
+    await visible(child, '.dg-host .x6-graph-svg')
+    await preview(child, 'diagram-start')
+    await click(child, '[data-dg-panel=templates]')
+    await click(child, '[data-template=architecture]')
+    await until(async () => (await count()) === 7, 'architecture template')
+    await preview(child, 'diagram')
+    const ports = await js(
+      child,
+      `[...document.querySelectorAll('.dg-host .x6-node')].map(n=>[...n.querySelectorAll('.x6-port-body')].map(el=>{
+      const r=el.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}
+    }))`
+    )
+    const a = ports[0][2],
+      b = ports[1][2]
+    child.focus()
+    const mouse = (type, xy) => child.webContents.sendInputEvent({ type, ...xy, button: 'left', clickCount: 1 })
+    mouse('mouseMove', a)
+    await sleep(120)
+    mouse('mouseDown', a)
+    for (let i = 1; i <= 15; i++) {
+      mouse('mouseMove', { x: Math.round(a.x + (i * (b.x - a.x)) / 15), y: Math.round(a.y + (i * (b.y - a.y)) / 15) })
+      await sleep(12)
+    }
+    mouse('mouseUp', b)
+    await until(() => js(child, 'document.querySelectorAll(".dg-host .x6-edge").length===7'), 'connect ports by dragging')
+    await click(child, '.dg header button[title="撤销"]')
+    await until(() => js(child, 'document.querySelectorAll(".dg-host .x6-edge").length===6'), 'undo edge')
+
+    await click(child, '[data-shape=decision]')
+    await visible(child, '[data-dg-title]')
+    await input('[data-dg-title]', 'Approved?')
+    await click(child, '[data-dg-save]')
+    await until(async () => (await read())?.nodes.some((n) => n.title === 'Approved?'), 'diagram save')
+    const p = await read()
+    assert.equal(p.edges.length, 6)
+    assert.ok(p.nodes.every((n) => Number.isFinite(n.x)))
+    await preview(child, 'diagram-editor')
+    await assert.rejects(js(child, 'window.api.diagram.save(' + JSON.stringify({ ...p, revision: 0 }) + ')'))
+    await input('.dg-name', 'Before switching tabs')
+    await click(child, '[data-module=dashboard]')
+    await until(async () => (await read())?.title === 'Before switching tabs', 'save before switching')
+    await click(child, '[data-module=diagram]')
+    await until(async () => (await count()) === 8, 'restore drawing')
+    await click(child, '[data-dg-panel=versions]')
+    await click(child, '[data-version="' + p.revision + '"]')
+    await click(child, '[data-version-restore]')
+    await click(child, '[role=dialog] [data-variant=primary]')
+    await until(async () => (await read()).title === p.title, 'restore historical diagram')
+    assert.ok((await read()).revision > p.revision)
+    await click(child, '[data-dg-mermaid]')
+    await visible(child, '.dg-code img')
+    await until(() => js(child, 'document.querySelector(".dg-code img").naturalWidth>0'), 'Mermaid preview')
+    await preview(child, 'diagram-mermaid')
+    await click(child, '[data-dg-mermaid]')
+    await until(async () => (await count()) === 8, 'canvas after preview')
+    await click(child, '[data-dg-panel=resources]')
+    await input('.dg-side select', connectionId)
+    await js(child, `Array.from(document.querySelectorAll('.dg-side button')).find(b=>/生成全部|All tables/.test(b.textContent)).click()`)
+    await until(async () => await js(child, 'document.querySelector(".dg-host")?.textContent.includes("orders")'), 'DB diagram')
+    await preview(child, 'diagram-er')
+    await click(child, '[data-dg-panel=versions]')
+    await visible(child, '.dg-side button.wide')
+    await click(child, '[data-dg-panel=resources]')
+    await js(child, `document.querySelector('.dg-side button').click()`)
+    await click(child, '[role=dialog] [data-variant=primary]')
+    await until(() => js(child, 'document.querySelector(".dg-host")?.textContent.includes("tables")'), 'resource status')
+    await js(child, `document.querySelector('.dg-side button').click()`)
+    await until(() => js(child, '!document.querySelector(".dg-host")?.textContent.includes("tables")'), 'monitor cleanup')
+    await js(
+      child,
+      `window.diagramExports={};window.saveAsBlob=URL.createObjectURL.bind(URL)
+      URL.createObjectURL=blob=>{const url=window.saveAsBlob(blob);window.diagramExports[url]=blob;return url}
+      const original=HTMLAnchorElement.prototype.click
+      HTMLAnchorElement.prototype.click=function(){
+        if(this.download&&window.diagramExports[this.href])window.diagramExports[this.download.split('.').pop()]=window.diagramExports[this.href]
+        else original.call(this)
+      }; true`
+    )
+    for (const ext of ['json', 'svg', 'png', 'pdf', 'drawio', 'vsdx']) {
+      await input('[aria-label="Export format"]', ext)
+      await until(() => js(child, `window.diagramExports['${ext}']?.size>100`), 'export ' + ext)
+    }
+    assert.equal(await js(child, 'window.diagramExports.pdf.text().then(s=>s.startsWith("%PDF"))'), true)
+    for (const ext of ['drawio', 'vsdx', 'json']) {
+      await js(
+        child,
+        `(()=>{const input=document.querySelector('.dg input[type=file]'),transfer=new DataTransfer()
+        transfer.items.add(new File([window.diagramExports['${ext}']],'Imported-${ext}.${ext}'))
+        input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}))})()`
+      )
+      await until(
+        async () =>
+          await js(
+            child,
+            `window.api.diagram.list().then(a=>a.filter(x=>!x.shelf).length>=${3 + ['drawio', 'vsdx', 'json'].indexOf(ext)})`
+          ),
+        'import ' + ext
+      )
+      const next = await js(child, 'window.api.diagram.list().then(a=>window.api.diagram.read(a[0].id))')
+      assert.equal(next.nodes.length, 3)
+      assert.equal(next.edges.length, 2)
+      assert.ok(!next.nodes.some((n) => n.link))
+      await visible(child, '[data-diagram="' + next.id + '"]')
+    }
+    await click(child, '[data-dg-ai]')
+    await click(child, '[data-gen=compose]')
+    await click(child, '[data-run-gen]')
+    await until(() => js(child, 'document.querySelector(".dg-host")?.textContent.includes("depends_on")'), 'Compose generation')
+    const latest = await read()
+    const other = await openWindow(win, { tabs: [{ type: 'diagram', title: latest.title, params: { path: 'test-design' } }] })
+    try {
+      await visible(other, '.dg-host .x6-node')
+      await js(child, 'window.api.diagram.save(' + JSON.stringify({ ...latest, title: 'Concurrent edit' }) + ')')
+      await click(other, '[data-shape=database]')
+      await click(other, '[data-dg-save]')
+      await click(other, '[data-recover]')
+      await until(
+        async () =>
+          await js(
+            other,
+            'document.querySelector(".dg")?.dataset.diagram!=="test-design"&&document.querySelectorAll(".dg-host .x6-node").length===9'
+          ),
+        'save conflicted edits as copy'
+      )
+      assert.equal((await read()).title, 'Concurrent edit')
+    } finally {
+      other.destroy()
+    }
+    console.log('Electron passed: diagram tools, anchor drag, history restore, conflict recovery, Mermaid, ER metadata and file formats')
+  } catch (e) {
+    console.log(await js(child, 'document.body.innerText.slice(-900)'))
+    await preview(child, 'diagram-fail')
+    throw e
+  } finally {
+    child.destroy()
+  }
+}
+
 async function verify(win) {
   await visible(win, '.home-start')
   await click(win, '.dialog-surface button[title="关闭"]')
@@ -865,6 +1093,33 @@ async function verify(win) {
   const snapshot = await js(win, 'window.api.session.load()')
   const empty = await openWindow(win)
   await visible(empty, '.home')
+  assert.equal(await js(empty, 'document.querySelector(".top-bar .ai-switch")'), null)
+  await click(empty,'.app-rail [data-ai-toggle][data-configured=false]')
+  await visible(empty,'.assistant-pane')
+  await visible(empty,'[data-ai-toggle][aria-pressed=true]')
+  await preview(empty,'ai-sidebar')
+  assert.equal(await js(empty, '!!document.querySelector("[data-ai-json]")'), false)
+  const composerHeight = () => js(empty, 'document.querySelector(".assistant-composer").offsetHeight')
+  const initialHeight = await composerHeight()
+  await js(empty, `(() => {
+    const input = document.querySelector('.assistant-composer textarea')
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, '{"example":42}')
+    input.dispatchEvent(new Event('input', {bubbles:true}))
+  })()`)
+  await visible(empty, '[data-ai-json]')
+  assert.equal(await composerHeight(), initialHeight)
+  await preview(empty, 'ai-json')
+  await click(empty, '[data-ai-json]')
+  await until(() => js(empty, `document.querySelector('.studio textarea')?.value === '{"example":42}'`), 'open AI input in JSON tool')
+  await js(empty,"window.dispatchEvent(new KeyboardEvent('keydown',{key:'a',ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true}))")
+  await visible(empty,'[data-ai-toggle][aria-pressed=false]')
+  assert.equal(await js(empty,'!!document.querySelector(".assistant-pane")'),false)
+  await click(empty, '.search-launcher')
+  await click(empty, '[data-command="a:ai"]')
+  await visible(empty, '.assistant-pane')
+  await click(empty, '[data-module=dashboard]')
+  await click(empty, '.home .ai-action')
+  await visible(empty, '[data-ai-toggle][aria-pressed=false]')
   assert.equal(await js(empty, 'window.api.session.load()'), null)
   assert.equal(await js(empty, 'window.api.session.save({tabs:[]})'), false)
   assert.deepEqual(await js(win, 'window.api.session.load()'), snapshot)
@@ -880,6 +1135,7 @@ async function verify(win) {
   await visible(large, '.data-grid tr[aria-rowindex="5001"]')
   assert.equal(await js(large, "document.querySelector('.data-grid tr[aria-rowindex=\"5001\"] td').textContent"), '5000')
   assert.deepEqual(await js(win, 'window.api.session.load()'), snapshot)
+  await verifyDiagrams(win,connectionId)
   await verifyPersonal(win)
   await verifySplitSql(win,connectionId)
   await verifyDbStudio(win, connectionId)

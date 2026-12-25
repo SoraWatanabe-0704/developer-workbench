@@ -914,6 +914,7 @@ export interface SemanticModel {
 
 export type AiSkillName =
   | 'forward-diagnose'
+  | 'diagram'
   | 'java-dto'
   | 'text2sql'
   | 'sql-explain'
@@ -1147,6 +1148,7 @@ export interface BackupPayload {
 // ------------------------------ Workspace Tabs -----------------------------
 
 export type WorkspaceTabType =
+  | 'diagram'
   | 'studio'
   | 'dashboard'
   | 'sql'

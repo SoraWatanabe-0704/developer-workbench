@@ -1,3 +1,4 @@
+import { openDiagram } from '../diagram/open'
 import { useMemo, useState } from 'react'
 import { Activity, Columns2, Rows2, Search, Maximize2 } from 'lucide-react'
 import { useApp } from '../store/appStore'
@@ -19,6 +20,7 @@ export function StudioRail() {
           className="h-8 w-full bg-transparent outline-none"
         />
       </label>
+      {('绘图设计 diagrams visio draw.io'.includes(q.toLowerCase()))&&<section><button data-diagram-launch onClick={()=>openDiagram()}>{tr('绘图设计','Diagrams')}</button></section>}
       {groups.map(([cn, en, ...ids]) => (
         <section key={en}>
           <small>{tr(cn, en)}</small>

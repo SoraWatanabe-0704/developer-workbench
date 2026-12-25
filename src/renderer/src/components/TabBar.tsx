@@ -1,3 +1,4 @@
+import { openDiagram } from '../diagram/open'
 import { environmentBadge } from '@shared/terminal'
 import {Split} from '../studio/Rail'
 import {studio,splitTab,reopen} from '../studio/state'
@@ -24,6 +25,7 @@ import {
   SlidersHorizontal,
   Plus,
   SquareTerminal,
+  Boxes,
   Table2,
   Terminal,
   X
@@ -36,6 +38,7 @@ import { IconButton } from './ui'
 
 export function tabIcon(type: WorkspaceTabType): React.ReactNode {
   const icons: Record<WorkspaceTabType, React.ReactNode> = {
+    diagram:<Boxes size={13}/>,
     studio:<Braces size={13}/>,
     dashboard: <LayoutDashboard size={13} />,
     sql: <FileCode2 size={13} />,
@@ -200,8 +203,8 @@ export function TabBar(): React.JSX.Element {
         })}
         <button
           type="button"
-          title={activeModule==="studio"?"Toolbox":activeModule === "kafka" ? "Kafka" : activeModule === "database" ? uiText('Common.NewSqlEditor') : uiText('TabBar.NewTerminalTab')}
-          onClick={() => activeModule==='studio'?studio():activeModule === 'kafka'
+          title={activeModule==="diagram"?"New diagram":activeModule==="studio"?"Toolbox":activeModule === "kafka" ? "Kafka" : activeModule === "database" ? uiText('Common.NewSqlEditor') : uiText('TabBar.NewTerminalTab')}
+          onClick={() => activeModule==='diagram'?openDiagram():activeModule==='studio'?studio():activeModule === 'kafka'
             ? useApp.getState().openTab({ type: 'kafka', title: 'Kafka', params: { connectionId: moduleTabs.find(t => t.id === activeTabId)?.params.connectionId } })
             : activeModule === 'database'
             ? useApp.getState().openTab({ type: 'sql', title: uiText('Common.SqlEditor'), params: {} })

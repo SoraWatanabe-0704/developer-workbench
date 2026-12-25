@@ -27,6 +27,7 @@ import type {
   WorkspaceTab
 } from '../shared/types'
 import type { AppContext } from './appContext'
+import { DiagramStore } from './services/diagrams'
 import { StudioRuntime } from './services/studio/runtime'
 import { registerTerminals } from './services/terminalIpc'
 import { approvedSshExec, type ApproveCommand } from './services/ssh/approvedExec'
@@ -481,6 +482,20 @@ export function registerIpc(ctx: AppContext): void {
     })
     return result.response === 1 && !win.isDestroyed() && !event.sender.isDestroyed()
   }
+  const diagrams = new DiagramStore(ctx.db)
+  h('diagram:list', () => diagrams.list())
+  h('diagram:read', (_e, id: string, revision?: number) => diagrams.get(id, revision))
+  h('diagram:history', (_e, id: string) => diagrams.history(id))
+  h('diagram:save', (_e, page: import('../shared/diagram').Page, checkpoint?: boolean) => {
+    const result = diagrams.save(page, checkpoint)
+    ctx.broadcast('diagram:changed', page.id)
+    return result
+  })
+  h('diagram:remove', (_e, id: string, revision: number) => {
+    diagrams.remove(id, revision)
+    ctx.broadcast('diagram:changed', id)
+    return true
+  })
   const studio = new StudioRuntime(ctx)
   h('studio:run', (event, action: import('../shared/studio').Action) => studio.run(action, approvalFor(event)))
   h('ssh:exec', (event, connectionId: string, command: string, confirmed: boolean, aiGenerated: boolean) =>

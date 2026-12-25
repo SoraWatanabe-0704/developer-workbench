@@ -1,5 +1,6 @@
+import { AiAction, AiResultActions } from '../components/AiAction'
 import { useState } from 'react'
-import { ArrowRight, ArrowUpRight, ArrowDownLeft, Database, Monitor, Server, Sparkles, Workflow } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, ArrowDownLeft, Database, Monitor, Server, Workflow } from 'lucide-react'
 import type { Connection, PortForwardStatus } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { useAiStore } from '../store/aiStore'
@@ -113,7 +114,8 @@ export function ForwardDetails({ rule, servers, close }: { rule: PortForwardStat
         <section className="space-y-2 border-t border-border pt-3">
           <div className="flex items-center justify-between">
             <strong>{t('Forward.diagnose')}</strong>
-            <Button variant="primary" data-forward-ai icon={<Sparkles size={13} />} loading={busy} onClick={() => void diagnose()}>{t('Forward.diagnoseNow')}</Button>
+            {answer && <AiResultActions text={answer} />}
+            <AiAction variant="primary" data-forward-ai loading={busy} onClick={() => void diagnose()}>{answer ? t('AI.regenerate') : t('Forward.diagnoseNow')}</AiAction>
           </div>
           <p className="text-muted-foreground">{t('Forward.aiHint')}</p>
           {answer && <div data-forward-answer className="selectable whitespace-pre-wrap break-words rounded-lg bg-muted p-3 leading-relaxed">{answer}</div>}

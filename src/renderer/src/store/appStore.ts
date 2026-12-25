@@ -14,7 +14,7 @@ import { DEFAULT_SETTINGS } from '@shared/types'
 import { decodeWindowInit } from '@shared/windowInit'
 import { api, errMsg, matchShortcut, uid } from '../lib/utils'
 
-export type ModuleKey = 'studio' | 'dashboard' | 'database' | 'servers' | 'redis' | 'elasticsearch' | 'kafka' | 'api' | 'terminal' | 'connections' | 'environments' | 'logs' | 'settings'
+export type ModuleKey = 'diagram' | 'studio' | 'dashboard' | 'database' | 'servers' | 'redis' | 'elasticsearch' | 'kafka' | 'api' | 'terminal' | 'connections' | 'environments' | 'logs' | 'settings'
 
 export interface ToastItem {
   id: string
@@ -153,6 +153,8 @@ export function moduleOfTab(tab: (Pick<WorkspaceTab, 'type'> & { params?: Worksp
     case 'sftp':
     case 'file-editor':
       return 'servers'
+    case 'diagram':
+      return 'diagram'
     case 'studio':
       return 'studio'
     case 'dashboard':
@@ -164,7 +166,7 @@ export function moduleOfTab(tab: (Pick<WorkspaceTab, 'type'> & { params?: Worksp
 
 /** 仅这些大分类使用多标签工作区；首页 / 连接管理 / 环境管理 / 操作日志 / 设置 为整页，不参与 Tab */
 export function isWorkspaceModule(m: ModuleKey): boolean {
-  return m === 'studio' || m === 'database' || m === 'servers' || m === 'redis' || m === 'elasticsearch' || m === 'kafka' || m === 'api' || m === 'terminal'
+  return m === 'diagram' || m === 'studio' || m === 'database' || m === 'servers' || m === 'redis' || m === 'elasticsearch' || m === 'kafka' || m === 'api' || m === 'terminal'
 }
 
 export const useApp = create<AppState>((set, get) => ({
@@ -386,7 +388,7 @@ export const useApp = create<AppState>((set, get) => ({
     const tabKeys = { ...s.tabKeys }
     removed.forEach((t) => delete tabKeys[t.id])
     const activeByModule = { ...s.activeByModule }
-    for (const mod of ['studio', 'database', 'servers', 'redis', 'elasticsearch', 'kafka', 'api', 'terminal'] as ModuleKey[]) {
+    for (const mod of ['diagram', 'studio', 'database', 'servers', 'redis', 'elasticsearch', 'kafka', 'api', 'terminal'] as ModuleKey[]) {
       const modTabs = tabs.filter((t) => moduleOfTab(t) === mod)
       const cur = activeByModule[mod]
       if (cur && !modTabs.some((t) => t.id === cur)) activeByModule[mod] = modTabs[modTabs.length - 1]?.id ?? null

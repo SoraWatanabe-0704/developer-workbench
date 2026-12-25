@@ -1,3 +1,4 @@
+import {tr as diagramText} from '../lib/dbText'
 import { uiText } from '../lib/i18n'
 import { loadObjects } from '../lib/tableIndex'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -1134,6 +1135,7 @@ export function ErDiagramModal({ open, connectionId, database, schema, onClose }
       footer={
         <>
           {error && <span className="mr-auto text-[11.5px] text-amber-600">{error}</span>}
+          <Button size="sm" variant="primary" disabled={!structs.length} onClick={() => void import('../diagram/resources').then(m => m.newER({connectionId,database,schema},structs)).then(onClose).catch(e=>setError(errMsg(e)))}>{diagramText('在绘图设计中编辑','Edit in Diagrams')}</Button>
           <Button variant="outline" size="sm" icon={<RefreshCw size={13} />} onClick={() => setRefreshKey((k) => k + 1)}>{uiText('Common.Refresh')}</Button>
           <Button variant="ghost" size="md" onClick={onClose}>{uiText('Common.Close')}</Button>
         </>

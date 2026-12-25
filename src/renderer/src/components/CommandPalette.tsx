@@ -1,3 +1,4 @@
+import { openDiagram } from '../diagram/open'
 import {useScope,useStudio,studio,title,pages,known} from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { indexedTables, loadObjects } from '../lib/tableIndex'
@@ -90,6 +91,7 @@ export function CommandPalette(): React.JSX.Element | null {
   const paletteItems = useMemo((): PaletteItem[] => {
     const commands: PaletteItem[] = [
       { id: 'm:dashboard', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenDashboard'), icon: <Activity size={14} />, run: () => setActiveModule('dashboard') },
+      { id:'m:diagram',group:uiText('Common.Modules'),title:settings.locale==='en-US'?'Diagrams · Visio':'绘图设计 · Visio',icon:<Layers size={14}/>,run:()=>openDiagram() },
       { id: 'm:database', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenDatabases'), icon: <Database size={14} />, run: () => setActiveModule('database') },
       { id: 'm:servers', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenServersSshSftp'), icon: <Server size={14} />, run: () => setActiveModule('servers') },
       { id: 'm:redis', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenRedis'), icon: <Layers size={14} />, run: () => setActiveModule('redis') },
@@ -326,6 +328,7 @@ export function CommandPalette(): React.JSX.Element | null {
                 {g.rows.map(({ it, idx }) => (
                   <button
                     key={it.id}
+                    data-command={it.id}
                     data-idx={idx}
                     className={cn('flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left', idx === index ? 'bg-accent text-accent-foreground' : 'hover:bg-muted/70')}
                     onMouseMove={() => setIndex(idx)}

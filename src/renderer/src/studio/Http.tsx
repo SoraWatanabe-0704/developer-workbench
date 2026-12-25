@@ -1,3 +1,5 @@
+import { AiAction } from '../components/AiAction'
+import { uiText as aiText } from '../lib/i18n'
 import { useEffect, useState, useRef } from 'react'
 import type { ApiCollection, ApiItem, ApiRequestConfig } from '@shared/types'
 import { expand, mask, type Rule } from '@shared/studio'
@@ -395,7 +397,7 @@ export function Middleware({ page }: { page: string }) {
       <div className="row">
         <input value={q} placeholder="Filter" onChange={(e) => search(e.target.value)} />
         <button onClick={() => inspect(out)}>JSON</button>
-        <button onClick={() => aiDraft(out)}>AI</button>
+        <AiAction size="xs" onClick={() => aiDraft(out)}>{aiText('AI.ask')}</AiAction>
       </div>
       {!!rows.length && (
         <section>

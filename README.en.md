@@ -112,6 +112,27 @@ Use the environment menu at the top of the API client to define variables such a
 
 Authentication options include Bearer, Basic, API key, and OAuth 2.0 client credentials. Request bodies can contain JSON, form data, files, binary data, or raw text. The script sandbox provides `pm.test` and `pm.expect`. The collection runner executes requests in sequence and summarizes assertions, status codes, and timings.
 
+## Diagrams
+
+Open **Diagrams** from the activity bar or the developer toolbox. Diagrams live in local SQLite, support project filtering and can be opened in split panes or separate windows. Try **Templates → Microservices** or **ER diagram** in the database object tree.
+
+- **Editing**. Click or drag shapes onto the canvas, connect their ports and double-click to edit labels. Drag blank space to pan, Shift-drag to select, and Ctrl/⌘-scroll to zoom. The toolbar includes grouping, alignment, distribution and automatic layout.
+- **Resources**. ER diagrams use table metadata and indexes. Solid lines represent foreign keys. Dashed lines with a question mark indicate relationships inferred from `*_id` fields. Review changes before refreshing from Resources. Generate up to 200 tables together or drag individual tables from larger databases. Link nodes to saved connections and API requests. Select an environment to bind its connections separately.
+- **Generation**. Paste Docker Compose, SQL DDL, Java classes or records into Generate. Local parsers handle common declarations without executing the input. AI generation, architecture reviews and documentation use a configured model. Check the request preview for sensitive content before confirming.
+- **Mermaid**. The initial flowchart can be derived from the canvas. Source and canvas are then saved independently. Simple `flowchart` nodes and `-->` edges can be converted into a new editable diagram. Other formats such as sequence diagrams use the source editor. Interactive links and directives are disabled in offline previews.
+- **Monitoring**. Off by default. After confirmation, linked resources are sampled every 30 seconds for five minutes. Automatic SSH checks only inspect local connection state. Linux metrics require separate approval. Switching environments or leaving the diagram stops polling.
+- **History**. Changes save automatically. Ctrl/⌘ + S creates a checkpoint. Each diagram retains up to 30 snapshots. Save a copy if another window edits the same version. Portable JSON omits local resource bindings and history.
+
+| Format | Import | Export |
+|---|---|---|
+| Workbench JSON | New editable document | Canvas and Mermaid source |
+| Mermaid (.mmd) | Source and preview | Source |
+| PNG, SVG, PDF | — | Current diagram, rasterized PDF |
+| draw.io | Basic first-page nodes and edges | Single-page XML |
+| Visio VSDX (experimental) | Basic shapes, text and connectors from the first numbered page | Single-page shapes and connectors |
+
+Files are limited to 8 MiB on import. Each drawing supports up to 600 nodes, 1,600 edges and 4 MiB of stored content. Keep the original file. Complex groups, masters, custom shapes and styling may be lost. Legacy binary VSD is unsupported.
+
 ## Personal developer center
 
 Open the wrench icon or press `Mod+Shift+U`. Background activation is optional under Settings → Shortcuts. Press Shift twice to search. Prefix queries with `@` for connections, `#` for tables, `:` for columns, `/` for API requests, `$` for Redis, `◉` for Kafka, `!` for tools, `~` for snippets or `>` for commands. Suggestions use local and previously browsed resources.
@@ -210,6 +231,8 @@ Open **Settings → General & appearance → Fonts and display**. Set a global s
 - Use the projector icon in the status bar or turn on presentation mode in Settings to add 4 px temporarily. Turning it off restores the saved sizes. UI zoom scales the entire application independently.
 
 ## AI assistant
+
+Click the sparkle icon at the bottom of the left navigation bar or press `Mod+Shift+A` to toggle the conversation panel. You can also open it from Home or global search. The SQL, Redis, ES and API editors offer task-specific actions. Review changes, copy the result or regenerate it before applying a suggestion. Applying a draft does not execute a command or send a request.
 
 ### Configure a model
 
