@@ -28,6 +28,7 @@ import type {
 } from '../shared/types'
 import type { AppContext } from './appContext'
 import { StudioRuntime } from './services/studio/runtime'
+import { registerTerminals } from './services/terminalIpc'
 import { approvedSshExec, type ApproveCommand } from './services/ssh/approvedExec'
 import { connectSshClient, SshHostKeyError } from './services/ssh/sshClient'
 import { chatCompletionStream } from './services/ai/gateway'
@@ -487,29 +488,7 @@ export function registerIpc(ctx: AppContext): void {
 
   // -------------------------------- Terminal -------------------------------
 
-  h('terminal:create', async (_e, req: TerminalCreateRequest) => {
-    if (req.kind === 'ssh') {
-      if (!req.connectionId) throw new Error('缺少 SSH 连接')
-      const cws = ctx.conns.getWithSecrets(req.connectionId)
-      if (!cws) throw new Error('连接不存在')
-      await ctx.ssh.openShell(req, cws.connection, cws.secrets)
-    } else {
-      ctx.localShell.create(req)
-    }
-    return true
-  })
-  h('terminal:write', (_e, termId: string, data: string) => {
-    ctx.terminalRouter.write(termId, data)
-    return true
-  })
-  h('terminal:resize', (_e, termId: string, cols: number, rows: number) => {
-    ctx.terminalRouter.resize(termId, cols, rows)
-    return true
-  })
-  h('terminal:close', (_e, termId: string) => {
-    ctx.terminalRouter.close(termId)
-    return true
-  })
+  registerTerminals(ctx,h,approvalFor)
 
   // ---------------------------------- SFTP ---------------------------------
 

@@ -134,10 +134,6 @@ export function createAppContext(userDataDir: string): AppContext {
 
   opLog.onEntry((entry) => send('oplog:entry', entry))
   ssh.on('status', (p) => send('ssh:status', p))
-  ssh.on('terminal-data', (p) => send('terminal:data', p))
-  ssh.on('terminal-exit', (p) => send('terminal:exit', p))
-  localShell.on('data', (p) => send('terminal:data', p))
-  localShell.on('exit', (p) => send('terminal:exit', p))
   sftp.on('progress', (p) => send('sftp:progress', p))
   portForward.on('status', (p) => send('ssh:forward', p))
   portForward.on('notice', (notice: { name: string; retrying: boolean }) => {

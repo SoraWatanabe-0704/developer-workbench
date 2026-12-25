@@ -247,6 +247,7 @@ const SETTINGS_SECTIONS: { key: string; label: string; icon: React.ReactNode }[]
   { key: 'general', get label() { return uiText('Common.GeneralAppearance') }, icon: <SettingsIcon size={14} /> },
   { key: 'ai', get label() { return uiText('Common.AiModels') }, icon: <Bot size={14} /> },
   { key: 'sql', get label() { return uiText('Common.SqlSafety') }, icon: <Database size={14} /> },
+  { key: 'terminal', get label() {return useApp.getState().settings.locale==='en-US'?'Terminal':'终端'}, icon: <Keyboard size={14} /> },
   { key: 'shortcuts', get label() { return uiText('Common.Shortcuts') }, icon: <Keyboard size={14} /> },
   { key: 'backup', get label() { return uiText('Common.DataBackup') }, icon: <Download size={14} /> },
   { key: 'about', get label() { return uiText('MiscSidebar.About') }, icon: <FileText size={14} /> }

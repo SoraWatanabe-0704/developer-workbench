@@ -190,9 +190,9 @@ export default function SshForwards({ tab }: { tab: WorkspaceTab }) {
   }, [hasRunning])
   useEffect(() => {
     if (!tab.params.connectionId) return
-    setDraft(blank(tab.params.connectionId))
-    useApp.getState().updateTabParams(tab.id, { connectionId: undefined })
-  }, [tab.id, tab.params.connectionId])
+    setDraft({...blank(tab.params.connectionId),remotePort:tab.params.forwardPort||0})
+    useApp.getState().updateTabParams(tab.id, { connectionId: undefined,forwardPort:undefined })
+  }, [tab.id, tab.params.connectionId,tab.params.forwardPort])
 
   const test = async (rule: PortForwardRule) => {
     setTesting(rule.id)

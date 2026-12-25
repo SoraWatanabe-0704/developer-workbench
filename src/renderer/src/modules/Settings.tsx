@@ -1,3 +1,4 @@
+import { TerminalSettings } from '../terminal/Settings'
 import { FontSettingsCard } from './FontSettingsCard'
 import { uiText } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
@@ -38,6 +39,7 @@ export function Settings(): React.JSX.Element {
           {section === 'general' && <GeneralSection />}
           {section === 'ai' && <AiSection />}
           {section === 'sql' && <SqlSection />}
+          {section === 'terminal' && <TerminalSettings/>}
           {section === 'shortcuts' && <ShortcutsSection />}
           {section === 'backup' && <BackupSection />}
           {section === 'about' && <AboutSection />}

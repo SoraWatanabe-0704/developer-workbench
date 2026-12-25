@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { webUtils, contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { KafkaCluster, KafkaGroup, KafkaGroupDetail, KafkaPartition, KafkaProgress, KafkaQuery, KafkaReceipt, KafkaSend, KafkaStop } from '../shared/kafka'
 import type {
   AiChatRequest,
@@ -257,6 +257,13 @@ const api = {
       subscribe<import('@shared/types').PortForwardStatus[]>('ssh:forward', cb)
   },
   terminal: {
+    droppedPath:(file:File)=>webUtils.getPathForFile(file),
+    reveal:(path:string)=>invoke<string>('terminal:reveal',path),
+    notify:(termId:string,ms:number,code:number)=>invoke<boolean>('terminal:notify',termId,ms,code),
+    cwd:(termId:string)=>invoke<string|null>('terminal:cwd',termId),
+    probe:(termId:string)=>invoke<{ms:number;home:string}>('terminal:probe',termId),
+    monitor:(termId:string,enabled:boolean)=>invoke<boolean>('terminal:monitor',termId,enabled),
+    onMonitor:(cb:(p:{termId:string;output?:string;stopped?:boolean;error?:string})=>void)=>subscribe('terminal:monitor',cb),
     create: (req: TerminalCreateRequest) => invoke<boolean>('terminal:create', req),
     write: (termId: string, data: string) => invoke<boolean>('terminal:write', termId, data),
     resize: (termId: string, cols: number, rows: number) => invoke<boolean>('terminal:resize', termId, cols, rows),
@@ -500,7 +507,7 @@ const api = {
     onOperationLog: (cb: (e: OperationLogEntry) => void) => subscribe<OperationLogEntry>('oplog:entry', cb),
     onSshStatus: (cb: (p: { connectionId: string; status: string; message?: string }) => void) => subscribe('ssh:status', cb),
     onTerminalData: (cb: (p: { termId: string; data: string }) => void) => subscribe('terminal:data', cb),
-    onTerminalExit: (cb: (p: { termId: string; exitCode: number | null }) => void) => subscribe('terminal:exit', cb),
+    onTerminalExit: (cb: (p: { termId: string; exitCode: number | null; lost?:boolean }) => void) => subscribe('terminal:exit', cb),
     onSftpProgress: (cb: (p: TransferProgress) => void) => subscribe<TransferProgress>('sftp:progress', cb),
     onAiStream: (cb: (ev: import('@shared/types').AiStreamEvent) => void) => subscribe<import('@shared/types').AiStreamEvent>('ai:stream', cb),
     /** 其它窗口修改了设置（主题 / 快捷键 / SQL 模式等） */

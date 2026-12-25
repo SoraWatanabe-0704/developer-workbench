@@ -120,6 +120,7 @@ export class LocalShellService extends EventEmitter {
 
   private defaultShell(kind?: string): { file: string; args: string[] } {
     if (process.platform === 'win32') {
+      if (kind === 'pwsh') return { file: 'pwsh.exe', args:['-NoLogo'] }
       if (kind === 'powershell') return { file: 'powershell.exe', args: ['-NoLogo'] }
       if (kind === 'cmd') return { file: process.env.COMSPEC || 'cmd.exe', args: [] }
       return { file: 'powershell.exe', args: ['-NoLogo'] }
@@ -152,6 +153,13 @@ export class LocalShellService extends EventEmitter {
     const { file: shell, args: shellArgs } = this.defaultShell(req.shell)
     const cwd = req.cwd || process.env.HOME || process.env.USERPROFILE || process.cwd()
     const env = this.buildEnv()
+    if (req.color && !('NO_COLOR' in env)) {
+      if(process.platform==='darwin'){
+        env.CLICOLOR ??= '1'
+        env.LSCOLORS ??= 'Exgxfxdxcxegedabagacad'
+      }
+      env.LS_COLORS ??= 'di=01;34:ln=36:or=31:ex=32:*.tar=33:*.gz=33:*.zip=33:*.png=35:*.jpg=35:*.yml=33:*.yaml=33:*.json=33'
+    }
     let ptyModule: typeof import('node-pty') | null = null
     let ptyError: unknown = null
     try {
@@ -170,8 +178,9 @@ export class LocalShellService extends EventEmitter {
           cwd,
           env
         })
-        p.onData((data: string) => this.emit('data', { termId: req.termId, data }))
+        p.onData((data: string) => this.terms.get(req.termId)?.pty===p && this.emit('data', { termId: req.termId, data }))
         p.onExit((e: { exitCode: number }) => {
+          if (this.terms.get(req.termId)?.pty!==p) return
           this.terms.delete(req.termId)
           this.emit('exit', { termId: req.termId, exitCode: e.exitCode })
         })
@@ -192,13 +201,15 @@ export class LocalShellService extends EventEmitter {
       const reason = ptyError instanceof Error ? ptyError.message : String(ptyError)
       this.emit('data', { termId: req.termId, data: `\r\n\x1b[33m[本地终端] PTY 初始化失败，已回退到基础交互模式：${reason}\x1b[0m\r\n` })
     }
-    child.stdout.on('data', (d: Buffer) => this.emit('data', { termId: req.termId, data: d.toString('utf8') }))
-    child.stderr.on('data', (d: Buffer) => this.emit('data', { termId: req.termId, data: d.toString('utf8') }))
+    child.stdout.on('data', (d: Buffer) => this.terms.get(req.termId)?.child===child && this.emit('data', { termId: req.termId, data: d.toString('utf8') }))
+    child.stderr.on('data', (d: Buffer) => this.terms.get(req.termId)?.child===child && this.emit('data', { termId: req.termId, data: d.toString('utf8') }))
     child.on('exit', (code) => {
+      if(this.terms.get(req.termId)?.child!==child)return
       this.terms.delete(req.termId)
       this.emit('exit', { termId: req.termId, exitCode: code })
     })
     child.on('error', (err) => {
+      if(this.terms.get(req.termId)?.child!==child)return
       this.emit('data', { termId: req.termId, data: `\r\n[本地终端错误] ${err.message}\r\n` })
     })
     this.terms.set(req.termId, { initialCwd: cwd, shellFile: shell, child })
@@ -208,7 +219,7 @@ export class LocalShellService extends EventEmitter {
     const t = this.terms.get(termId)
     if (!t) return
     if (t.pty) t.pty.write(data)
-    else t.child?.stdin.write(data)
+    else t.child?.stdin.write(data.replace(/\r/g,'\n'))
   }
 
   resize(termId: string, cols: number, rows: number): void {

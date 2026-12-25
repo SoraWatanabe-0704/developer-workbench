@@ -1,3 +1,4 @@
+import { environmentBadge } from '@shared/terminal'
 import {Split} from '../studio/Rail'
 import {studio,splitTab,reopen} from '../studio/state'
 import {tr} from '../lib/dbText'
@@ -115,6 +116,8 @@ export function TabBar(): React.JSX.Element {
   }, [menu])
 
   // Tab 只展示当前大分类（数据库 / 服务器 / Redis / ES / API）自己的标签页
+  const connections=useApp(s=>s.connections)
+  const environments=useApp(s=>s.environments)
   const moduleTabs = tabs.filter((t) => moduleOfTab(t) === activeModule).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned))
   const menuIdx = menu ? moduleTabs.findIndex((t) => t.id === menu.tab.id) : -1
   const rightCount = menuIdx >= 0 ? moduleTabs.length - menuIdx - 1 : 0
@@ -130,6 +133,9 @@ export function TabBar(): React.JSX.Element {
       <div ref={strip} className="tab-scroll flex min-w-0 flex-1 items-stretch overflow-x-auto overflow-y-hidden">
         {moduleTabs.map((t: WorkspaceTab) => {
           const active = t.id === activeTabId
+          const cid=t.type==='terminal'?t.params.connectionId:undefined
+          const env=environmentBadge(cid?environments.find(e=>e.id===connections.find(c=>c.id===cid)?.environmentId):undefined)
+          const color=env.prod?env.color:t.params.groupColor||env.code&&env.color
           return (
             <div
               key={t.id}
@@ -143,7 +149,7 @@ export function TabBar(): React.JSX.Element {
                 next.splice(tabs.indexOf(t),0,from)
                 useApp.setState({tabs:next})
               }}
-              style={{boxShadow:t.params.groupColor?'inset 0 -3px '+t.params.groupColor:undefined}}
+              style={{boxShadow:color?'inset 0 -3px '+color:undefined}}
               data-active={active}
               tabIndex={0}
               role="button"
@@ -177,7 +183,8 @@ export function TabBar(): React.JSX.Element {
               )}
             >
               <span className={cn('shrink-0', active ? 'text-primary' : 'opacity-70')}>{tabIcon(t.type)}</span>
-              <span className="truncate tab-title">{t.pinned?'● ':''}{t.title}</span>
+              {env.code&&<b className="text-[10px]" style={{color:env.color}}>{env.code}</b>}
+              <span className="truncate tab-title">{t.params.termIcon}{t.pinned?'● ':''}{t.title}</span>
               <button
                 className={cn('ml-1 flex h-4 w-4 shrink-0 items-center justify-center rounded focus-visible:opacity-100 hover:bg-muted', active || hoverId === t.id ? 'opacity-100' : 'opacity-0')}
                 onClick={(e) => {

@@ -177,6 +177,8 @@ export function SftpBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
 
   useEffect(() => {
     if (connectionId) void loadRemote(tab.params.path || '/')
+  },[connectionId,loadRemote,tab.params.path])
+  useEffect(()=>{
     void api.app
       .home()
       .then((h) => loadLocal(h))

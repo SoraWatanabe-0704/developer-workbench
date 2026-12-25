@@ -30,7 +30,7 @@ interface EditorState {
   binary: boolean
 }
 
-export function FileEditorPane({ connectionId, path, onSaved }: { connectionId?: string; path: string; onSaved?: () => void }): React.JSX.Element {
+export function FileEditorPane({ connectionId, path, onSaved,fileLine }: { fileLine?:number; connectionId?: string; path: string; onSaved?: () => void }): React.JSX.Element {
   const toast = useApp((s) => s.toast)
   const confirm = useApp((s) => s.confirm)
   const theme = useApp((s) => s.themeResolved)
@@ -130,12 +130,12 @@ export function FileEditorPane({ connectionId, path, onSaved }: { connectionId?:
           {uiText('Common.Save')}</Button>
       </div>
       <div className="min-h-0 flex-1" style={{ background: theme === 'dark' ? '#161922' : '#ffffff' }}>
-        <CodeEditor fontScope="file" value={st.content} language={langByPath(st.path)} readOnly={st.truncated} onChange={(v) => setSt((s) => ({ ...s, content: v }))} />
+        <CodeEditor onMount={editor=>{if(fileLine){editor.revealLineInCenter(fileLine);editor.setPosition({lineNumber:fileLine,column:1})}}} fontScope="file" value={st.content} language={langByPath(st.path)} readOnly={st.truncated} onChange={(v) => setSt((s) => ({ ...s, content: v }))} />
       </div>
     </div>
   )
 }
 
 export function FileEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
-  return <FileEditorPane connectionId={tab.params.connectionId} path={tab.params.path ?? ''} />
+  return <FileEditorPane fileLine={tab.params.fileLine} connectionId={tab.params.connectionId} path={tab.params.path ?? ''} />
 }

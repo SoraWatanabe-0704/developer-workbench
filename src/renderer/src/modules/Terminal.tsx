@@ -1,51 +1,43 @@
 import { resolveFont } from '@shared/fonts'
 import { uiText } from '../lib/i18n'
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
-import { AlertTriangle, Bookmark, ChevronDown, ChevronUp, Columns2, PlugZap, Plus, RefreshCw, Search, Server, SquareTerminal, Trash2, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  Bookmark,
+  ChevronDown,
+  ChevronUp,
+  Columns2,
+  PlugZap,
+  Plus,
+  RefreshCw,
+  Search,
+  Server,
+  SquareTerminal,
+  Trash2,
+  X
+} from 'lucide-react'
 import type { QueryFavorite, WorkspaceTab } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, errMsg } from '../lib/utils'
 import { Badge, Button, IconButton, Spinner } from '../components/ui'
 import { appendTerminalOutput, clearTerminalOutput } from '../lib/terminalBuffer'
 
-function xtermTheme(dark: boolean): Record<string, string> {
-  return dark
-    ? {
-        background: '#12141b',
-        foreground: '#e2e8f0',
-        cursor: '#60a5fa',
-        selectionBackground: '#1e3a5f',
-        black: '#0f172a',
-        red: '#f87171',
-        green: '#4ade80',
-        yellow: '#fbbf24',
-        blue: '#60a5fa',
-        magenta: '#c084fc',
-        cyan: '#22d3ee',
-        white: '#e2e8f0'
-      }
-    : {
-        background: '#ffffff',
-        foreground: '#0f172a',
-        cursor: '#2563eb',
-        selectionBackground: '#bfdbfe',
-        black: '#0f172a',
-        red: '#dc2626',
-        green: '#16a34a',
-        yellow: '#d97706',
-        blue: '#2563eb',
-        magenta: '#9333ea',
-        cyan: '#0891b2',
-        white: '#e2e8f0'
-      }
-}
+import { useStore } from 'zustand'
+import { environmentBadge, palette, profile } from '@shared/terminal'
+import { expand } from '@shared/studio'
+import { project, error as report } from '../studio/state'
+import { Session, live } from '../terminal/session'
+import { decorate } from '../terminal/paint'
+import { addLinks, upload } from '../terminal/paths'
+import { SessionBar, Dock } from '../terminal/Controls'
 
 interface PaneProps {
+  tab: WorkspaceTab
   termId: string
   kind: 'local' | 'ssh'
   connectionId?: string
@@ -55,30 +47,40 @@ interface PaneProps {
   showSearch: boolean
 }
 
-function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, showSearch }: PaneProps): React.JSX.Element {
-  const font = resolveFont(useApp(s => s.settings), kind)
+function TerminalPane({ tab, termId, kind, connectionId, shell, active, onActivate, showSearch }: PaneProps): React.JSX.Element {
+  const font = resolveFont(
+    useApp((s) => s.settings),
+    kind
+  )
   const themeResolved = useApp((s) => s.themeResolved)
   const containerRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<XTerm | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const searchAddonRef = useRef<SearchAddon | null>(null)
-  const [phase, setPhase] = useState<'connecting' | 'ready' | 'error' | 'exited'>('connecting')
+  const settings = useApp((s) => s.settings)
+  const session = useMemo(() => new Session(termId, connectionId, shell), [termId, connectionId, shell])
+  const phase = useStore(session.state, (s) => s.phase)
+  const prefs = useMemo(() => profile(settings, connectionId), [settings.terminalOptions, connectionId])
+  const cwd = tab.params.terminalCwd
+  const dark = themeResolved === 'dark'
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const themeRef = useRef(themeResolved)
   const [searchQuery, setSearchQuery] = useState('')
-
-  useEffect(() => {
-    themeRef.current = themeResolved
-    if (termRef.current) termRef.current.options.theme = xtermTheme(themeResolved === 'dark')
-  }, [themeResolved])
+  const retryTimes = useRef<number[]>([])
+  session.reconnect = () => {
+    retryTimes.current = []
+    session.set({ retry: 0 })
+    setAttempt((a) => a + 1)
+  }
 
   // Update the existing renderer without reopening the PTY or SSH channel.
   useEffect(() => {
     const term = termRef.current
     if (!term) return
     term.options = {
-      fontSize: font.size, fontFamily: font.family, fontWeight: font.weight,
+      fontSize: font.size,
+      fontFamily: font.family,
+      fontWeight: font.weight,
       lineHeight: font.lineHeight || 1
     }
     const frame = requestAnimationFrame(() => {
@@ -103,7 +105,7 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
-    setPhase('connecting')
+    session.set({ phase: 'connecting' })
     setError(null)
     const term = new XTerm({
       cursorBlink: true,
@@ -111,8 +113,8 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
       fontFamily: font.family,
       fontWeight: font.weight,
       lineHeight: font.lineHeight || 1,
-      theme: xtermTheme(themeRef.current === 'dark'),
-      scrollback: 5000,
+      theme: palette(prefs, dark).theme,
+      scrollback: prefs.scrollback,
       allowProposedApi: true,
       convertEol: true
     })
@@ -122,7 +124,11 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
     term.loadAddon(searchAddon)
     searchAddonRef.current = searchAddon
     try {
-      term.loadAddon(new WebLinksAddon())
+      term.loadAddon(
+        new WebLinksAddon((e, url) => {
+          if ((e.ctrlKey || e.metaKey) && /^https?:\/\//i.test(url)) window.open(url, '_blank')
+        })
+      )
     } catch {
       /* ignore */
     }
@@ -146,12 +152,26 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
       if (p.termId === termId && !disposed) {
         const status = p.exitCode === null ? uiText('Terminal.ProcessExited') : uiText('Terminal.ExitWithCode', p.exitCode)
         term.write('\r\n\x1b[33m[' + status + ']\x1b[0m\r\n')
-        setPhase('exited')
+        session.exit()
+        if (p.lost) retry()
       }
     })
-    const dataDisp = term.onData((data) => {
-      void api.terminal.write(termId, data).catch(() => undefined)
-    })
+    const detach = session.attach(term)
+    const links = addLinks(term, session)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    function retry() {
+      retryTimes.current = retryTimes.current.filter((at) => Date.now() - at < 60000)
+      const n = retryTimes.current.length
+      if (n >= 3 || !connectionId || session.prefs.mode === 'native' || !session.prefs.autoReconnect || session.intentional) return
+      retryTimes.current.push(Date.now())
+      session.set({ retry: n + 1 })
+      timer = setTimeout(
+        () => {
+          if (!disposed && !session.intentional && session.prefs.autoReconnect) setAttempt((a) => a + 1)
+        },
+        2000 * 2 ** n
+      )
+    }
     const resizeDisp = term.onResize(({ cols, rows }) => {
       void api.terminal.resize(termId, cols, rows).catch(() => undefined)
     })
@@ -168,16 +188,17 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
 
     void (async () => {
       try {
-        await api.terminal.create({ termId, kind, connectionId, shell, cols: term.cols, rows: term.rows })
-        if (!disposed) {
+        await api.terminal.create({ termId, kind, connectionId, shell, cwd, color: prefs.mode !== 'native', cols: term.cols, rows: term.rows })
+        if (!disposed && session.get().phase === 'connecting') {
           void api.terminal.resize(termId, term.cols, term.rows).catch(() => undefined)
-          setPhase('ready')
+          session.ready()
           term.focus()
         }
       } catch (e) {
         if (!disposed) {
           setError(errMsg(e))
-          setPhase('error')
+          session.set({ phase: 'error' })
+          if (session.get().retry && /ECONN|TIMEOUT|timed out|ENET|EHOST/i.test(errMsg(e))) retry()
         }
       }
     })()
@@ -187,7 +208,9 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
       ro.disconnect()
       offData()
       offExit()
-      dataDisp.dispose()
+      clearTimeout(timer)
+      detach()
+      links.dispose()
       resizeDisp.dispose()
       void api.terminal.close(termId).catch(() => undefined)
       clearTerminalOutput(termId)
@@ -196,11 +219,14 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
       searchAddonRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [termId, kind, connectionId, shell, attempt])
+  }, [termId, kind, connectionId, shell, attempt, cwd])
 
-  const reconnect = (): void => {
-    setAttempt((a) => a + 1)
-  }
+  useEffect(() => {
+    const term = termRef.current
+    if (!term) return
+    term.options = { theme: palette(prefs, dark).theme, cursorStyle: prefs.cursor, scrollback: prefs.scrollback }
+    if (prefs.mode !== 'native') return decorate(term, prefs, dark, () => session.position)
+  }, [session, attempt, dark, prefs])
 
   const find = (direction: 'next' | 'prev'): void => {
     const q = searchQuery.trim()
@@ -210,7 +236,12 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col" style={{ background: themeResolved === 'dark' ? '#12141b' : '#ffffff' }} onMouseDown={onActivate}>
+    <div
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
+      style={{ background: palette(prefs, dark).theme.background }}
+      onMouseDown={onActivate}
+    >
+      <SessionBar s={session} tab={tab} />
       {showSearch && (
         <div className="flex h-8 shrink-0 items-center gap-1.5 border-b border-border bg-panel px-2">
           <Search size={13} className="text-muted-foreground" />
@@ -227,15 +258,42 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
               }
             }}
           />
-          <IconButton size="sm" title={uiText('Terminal.Previous')} onClick={() => find('prev')}><ChevronUp size={13} /></IconButton>
-          <IconButton size="sm" title={uiText('Terminal.Next')} onClick={() => find('next')}><ChevronDown size={13} /></IconButton>
+          <IconButton size="sm" title={uiText('Terminal.Previous')} onClick={() => find('prev')}>
+            <ChevronUp size={13} />
+          </IconButton>
+          <IconButton size="sm" title={uiText('Terminal.Next')} onClick={() => find('next')}>
+            <ChevronDown size={13} />
+          </IconButton>
         </div>
       )}
       <div className="relative min-h-0 flex-1">
-        <div data-font-scope={kind} ref={containerRef} className="absolute inset-0" />
+        <div
+          data-font-scope={kind}
+          ref={containerRef}
+          className="absolute inset-0"
+          onContextMenu={(e) => {
+            const path = termRef.current?.getSelection() || session.hover
+            if (!path || prefs.mode === 'native') return
+            e.preventDefault()
+            session.set({ panel: 'files', selectedPath: path })
+          }}
+          onDragOver={(e) => {
+            if (connectionId && e.dataTransfer.types.includes('Files')) e.preventDefault()
+          }}
+          onDrop={(e) => {
+            if (!connectionId || !e.dataTransfer.files.length) return
+            e.preventDefault()
+            const files = Array.from(e.dataTransfer.files, (f) => api.terminal.droppedPath(f)).filter(Boolean)
+            if (files.length) void upload(session, session.get().cwd || '.', files).catch(report)
+          }}
+        />
+        <Dock s={session} tab={tab} />
         {phase === 'connecting' && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 bg-black/5 text-[12.5px] text-muted-foreground">
-            <Spinner size={14} />  {uiText('Terminal.Starting')}{kind === 'ssh' ? ' SSH ' : uiText('Terminal.Local')}{uiText('Terminal.Session')}</div>
+            <Spinner size={14} /> {uiText('Terminal.Starting')}
+            {kind === 'ssh' ? ' SSH ' : uiText('Terminal.Local')}
+            {uiText('Terminal.Session')}
+          </div>
         )}
         {phase === 'error' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-card/95 p-6 text-center">
@@ -246,10 +304,12 @@ function TerminalPane({ termId, kind, connectionId, shell, active, onActivate, s
               <div className="text-[12px] text-muted-foreground">{uiText('Terminal.EditTheSshConnectionAndTest')}</div>
             ) : null}
             <div className="flex gap-2">
-              <Button variant="primary" size="sm" icon={<RefreshCw size={13} />} onClick={reconnect}>
-                {uiText('Common.Retry')}</Button>
+              <Button variant="primary" size="sm" icon={<RefreshCw size={13} />} onClick={session.reconnect}>
+                {uiText('Common.Retry')}
+              </Button>
               <Button variant="outline" size="sm" onClick={() => useApp.getState().setActiveModule('connections')}>
-                {uiText('Terminal.ManageConnections')}</Button>
+                {uiText('Terminal.ManageConnections')}
+              </Button>
             </div>
           </div>
         )}
@@ -274,15 +334,19 @@ export function TerminalView({ tab, active = true }: { tab: WorkspaceTab; active
   const [snippets, setSnippets] = useState<QueryFavorite[]>([])
   const [snipName, setSnipName] = useState('')
   const [snipCmd, setSnipCmd] = useState('')
-  const [reconnectNonce, setReconnectNonce] = useState(0)
+  const env = environmentBadge(useApp((s) => s.envOf(conn?.environmentId)))
 
   const splitTermId = `${termId}:split`
   const activeTermId = split && activePane === 'split' ? splitTermId : termId
-  const snippetScope = kind === 'ssh' ? connectionId ?? null : null
+  const snippetScope = kind === 'ssh' ? (connectionId ?? null) : null
 
   const loadSnippets = useCallback(async () => {
     try {
-      setSnippets(await api.favorites.list('shell', snippetScope))
+      setSnippets(
+        (await api.favorites.list('shell', snippetScope)).filter(
+          (f) => (f.connectionId === snippetScope || !f.connectionId) && !/^\[(cwd|check)\] /.test(f.name)
+        )
+      )
     } catch {
       setSnippets([])
     }
@@ -306,55 +370,79 @@ export function TerminalView({ tab, active = true }: { tab: WorkspaceTab; active
   }
 
   const runSnippet = (content: string): void => {
-    void api.terminal.write(activeTermId, content + '\r').catch(() => undefined)
+    void live.get(activeTermId)?.submit(expand(content, project()?.variables)).catch(report)
   }
 
-
   return (
-    <div className="flex h-full min-h-0 flex-col bg-card">
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
+    <div className="flex h-full min-h-0 flex-col bg-card" style={{ border: env.prod ? '1px solid ' + env.color : undefined }}>
+      <div className="flex h-9 shrink-0 items-center gap-2 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-border bg-panel px-3">
+        {env.code && (
+          <strong className="rounded px-1.5 text-[11px]" style={{ color: env.color, background: env.color + '1c' }}>
+            {env.code}
+          </strong>
+        )}
         {kind === 'ssh' ? <Server size={14} className="text-indigo-500" /> : <SquareTerminal size={14} className="text-teal-600" />}
-        <span className="text-[12.5px] font-semibold">{kind === 'ssh' ? `SSH · ${conn?.name ?? connectionId ?? ''}` : uiText('AiPanel.LocalTerminal', shell)}</span>
+        <span className="text-[12.5px] font-semibold">
+          {kind === 'ssh' ? `SSH · ${conn?.name ?? connectionId ?? ''}` : uiText('AiPanel.LocalTerminal', shell)}
+        </span>
         {kind === 'ssh' && conn && (
           <span className="text-[11.5px] text-muted-foreground">
             {conn.config.username}@{conn.config.host}:{conn.config.port}
           </span>
         )}
-        {split && <Badge color="blue">{uiText('Terminal.Split')} {activePane === 'split' ? uiText('Terminal.Right') : uiText('Terminal.Left')}{uiText('Terminal.Activate')}</Badge>}
+        {split && (
+          <Badge color="blue">
+            {uiText('Terminal.Split')} {activePane === 'split' ? uiText('Terminal.Right') : uiText('Terminal.Left')}
+            {uiText('Terminal.Activate')}
+          </Badge>
+        )}
         <div className="ml-auto flex items-center gap-1">
           <IconButton size="sm" title={uiText('Terminal.FindInTerminal')} active={searchOpen} onClick={() => setSearchOpen((v) => !v)}>
             <Search size={13} />
           </IconButton>
-          <IconButton size="sm" title={split ? uiText('Terminal.CloseSplit') : uiText('Terminal.SplitHorizontallyWithANewTerminal')} active={split} onClick={() => { setSplit((v) => !v); setActivePane('main') }}>
+          <IconButton
+            size="sm"
+            title={split ? uiText('Terminal.CloseSplit') : uiText('Terminal.SplitHorizontallyWithANewTerminal')}
+            active={split}
+            onClick={() => {
+              setSplit((v) => !v)
+              setActivePane('main')
+            }}
+          >
             <Columns2 size={13} />
           </IconButton>
           <IconButton size="sm" title={uiText('Terminal.Snippets')} active={snippetOpen} onClick={() => setSnippetOpen((v) => !v)}>
             <Bookmark size={13} />
           </IconButton>
-          <Button variant="ghost" size="xs" icon={<RefreshCw size={12} />} onClick={() => setReconnectNonce((n) => n + 1)}>
-            {uiText('Terminal.Reconnect')}</Button>
+          <Button variant="ghost" size="xs" icon={<RefreshCw size={12} />} onClick={() => live.get(activeTermId)?.reconnect()}>
+            {uiText('Terminal.Reconnect')}
+          </Button>
           <Button
             variant="ghost"
             size="xs"
             icon={<PlugZap size={12} />}
             onClick={async () => {
               try {
-                if (kind === 'ssh' && connectionId) await api.ssh.disconnect(connectionId)
-                else await api.terminal.close(activeTermId)
+                const current = live.get(activeTermId)
+                if (current) current.intentional = true
+                await api.terminal.close(activeTermId)
+                current?.exit()
                 toast('info', uiText('Terminal.Disconnected'))
               } catch (e) {
                 toast('error', errMsg(e))
               }
             }}
           >
-            {uiText('Common.Disconnect')}</Button>
+            {uiText('Common.Disconnect')}
+          </Button>
         </div>
       </div>
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1">
           <div className={split ? 'flex w-1/2 min-w-0 border-r border-border' : 'flex min-w-0 flex-1'}>
             <TerminalPane
-              key={`${termId}:${reconnectNonce}`}
+              key={termId}
+              tab={tab}
               termId={termId}
               kind={kind}
               connectionId={connectionId}
@@ -367,7 +455,8 @@ export function TerminalView({ tab, active = true }: { tab: WorkspaceTab; active
           {split && (
             <div className="flex w-1/2 min-w-0">
               <TerminalPane
-                key={`${splitTermId}:${reconnectNonce}`}
+                key={splitTermId}
+                tab={tab}
                 termId={splitTermId}
                 kind={kind}
                 connectionId={connectionId}
@@ -383,25 +472,58 @@ export function TerminalView({ tab, active = true }: { tab: WorkspaceTab; active
         {snippetOpen && (
           <div className="flex w-[250px] shrink-0 flex-col border-l border-border bg-panel">
             <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-2.5">
-              <span className="flex items-center gap-1.5 text-[12px] font-semibold"><Bookmark size={13} />  {uiText('Terminal.Snippets')}</span>
-              <IconButton size="sm" title={uiText('Common.Close')} onClick={() => setSnippetOpen(false)}><X size={13} /></IconButton>
+              <span className="flex items-center gap-1.5 text-[12px] font-semibold">
+                <Bookmark size={13} /> {uiText('Terminal.Snippets')}
+              </span>
+              <IconButton size="sm" title={uiText('Common.Close')} onClick={() => setSnippetOpen(false)}>
+                <X size={13} />
+              </IconButton>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
-              {snippets.length === 0 && <div className="p-2 text-center text-[11.5px] text-muted-foreground">{uiText('Terminal.SaveACommandAndClickThe')}</div>}
+              {snippets.length === 0 && (
+                <div className="p-2 text-center text-[11.5px] text-muted-foreground">{uiText('Terminal.SaveACommandAndClickThe')}</div>
+              )}
               {snippets.map((s) => (
                 <div key={s.id} className="mb-1.5 rounded-lg border border-border bg-card p-2">
                   <div className="flex items-center gap-1">
-                    <button className="min-w-0 flex-1 truncate text-left text-[12px] font-medium hover:text-primary" title={uiText('Terminal.SendToActiveTerminal')} onClick={() => runSnippet(s.content)}>{s.name}</button>
-                    <IconButton size="sm" title={uiText('Terminal.DeleteSnippet')} onClick={async () => { await api.favorites.remove(s.id).catch(() => undefined); void loadSnippets() }}><Trash2 size={11} className="text-destructive" /></IconButton>
+                    <button
+                      className="min-w-0 flex-1 truncate text-left text-[12px] font-medium hover:text-primary"
+                      title={uiText('Terminal.SendToActiveTerminal')}
+                      onClick={() => runSnippet(s.content)}
+                    >
+                      {s.name}
+                    </button>
+                    <IconButton
+                      size="sm"
+                      title={uiText('Terminal.DeleteSnippet')}
+                      onClick={async () => {
+                        await api.favorites.remove(s.id).catch(() => undefined)
+                        void loadSnippets()
+                      }}
+                    >
+                      <Trash2 size={11} className="text-destructive" />
+                    </IconButton>
                   </div>
                   <div className="mt-1 line-clamp-2 break-all font-mono text-[10.5px] text-muted-foreground">{s.content}</div>
                 </div>
               ))}
             </div>
             <div className="shrink-0 space-y-1.5 border-t border-border p-2">
-              <input className="field-sm w-full text-[11.5px]" placeholder={uiText('Terminal.SnippetName')} value={snipName} onChange={(e) => setSnipName(e.target.value)} />
-              <textarea className="field-sm h-[54px] w-full resize-none py-1 font-mono text-[11px]" placeholder={uiText('Terminal.CommandEGDockerPsA')} value={snipCmd} onChange={(e) => setSnipCmd(e.target.value)} />
-              <Button variant="primary" size="xs" icon={<Plus size={11} />} className="w-full" onClick={() => void saveSnippet()}>{uiText('Terminal.SaveSnippet')}</Button>
+              <input
+                className="field-sm w-full text-[11.5px]"
+                placeholder={uiText('Terminal.SnippetName')}
+                value={snipName}
+                onChange={(e) => setSnipName(e.target.value)}
+              />
+              <textarea
+                className="field-sm h-[54px] w-full resize-none py-1 font-mono text-[11px]"
+                placeholder={uiText('Terminal.CommandEGDockerPsA') + ' · {{var}}'}
+                value={snipCmd}
+                onChange={(e) => setSnipCmd(e.target.value)}
+              />
+              <Button variant="primary" size="xs" icon={<Plus size={11} />} className="w-full" onClick={() => void saveSnippet()}>
+                {uiText('Terminal.SaveSnippet')}
+              </Button>
             </div>
           </div>
         )}

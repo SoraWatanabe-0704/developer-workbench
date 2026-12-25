@@ -78,6 +78,17 @@ Try `SELECT o.id, o.user_id, o.status FROM orders o;` in the demo database. Hove
 - Scheduled queries run restricted single SELECT statements while the app is open and pause on failure. Refresh the list to download the latest in-memory report (up to 100 rows and 500,000 characters for the last 10 jobs). Job SQL is stored locally. Use a read-only account.
 - Edit business terms, column descriptions and logical foreign keys in the knowledge base. Preview the Text2SQL context locally. Logical relationships also inform JOIN suggestions and related-row navigation.
 
+### Local and SSH terminals
+
+Open **Settings → Terminal** to configure local terminals, SSH defaults, or a specific server. Choose a theme, file colors, cursor, scrollback, log highlighting, selection copying, and long-command notifications. Local projects can override the shell and starting directory.
+
+- **Standard** preserves ANSI colors and adds file-type colors to `ls -l` listings. Directories are blue, executables green, and symbolic links cyan. Entries with no permission bits appear muted. Plain `ls` depends on system colors. Mode bits alone cannot determine effective access through ACLs or group membership. Native mode disables extra highlighting.
+- **Deep** requires an idle Bash, Zsh, or PowerShell 7 prompt. Choose **Enable integration → Review & enable**. Initialization applies to this session and may appear in shell history. Startup files stay unchanged. Enable it again after reconnecting. Bash and Zsh support single- and two-line prompts with user, host, directory, and Git branch. PowerShell retains its prompt.
+- With shell markers available, press Right Arrow to accept a history suggestion. Search, collapse, copy, rerun, or export command blocks from the toolbar. Each connection or local shell retains up to 60 entries in this window. Snippets support project variables like `{{name}}`. AI completion and analysis prepare a draft for review.
+- Ctrl-click or ⌘-click a path, `file:line`, URL, Git commit, or `localhost:port`. SSH ports open the forwarding form. Right-click selected text for file actions. SSH supports confirmed drag-and-drop uploads and SFTP directory tracking. Without integration, the SFTP probe reports the home directory and round-trip time.
+- SSH tools include optional reconnect, manual tmux attachment, process and disk views, systemd controls, and inspection templates. Linux metrics require approval and sample every 10 seconds for up to five minutes. Automatic reconnect is off by default and never replays commands.
+- Broadcast commands require explicit targets and individual confirmation. Recording is off by default. Replay shows normal-screen text lines, capped at 5,000 lines or about 500,000 characters. Redaction may miss wrapped or unusual secrets. Review exports and AI drafts before sharing. Interactive risk prompts rely on visible echo and cannot cover every input method.
+
 ### SSH port forwarding
 
 Open **Servers → Port forwarding**, or right-click an SSH connection and choose **New forwarding rule**. Choose a mode based on where the client runs. Set the listening port to `0` for automatic allocation and copy the assigned address after startup.

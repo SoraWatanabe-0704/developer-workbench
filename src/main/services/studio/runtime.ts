@@ -316,6 +316,7 @@ export class StudioRuntime {
                 log: ['log', '--oneline', '-40'],
                 diff: ['diff', '--no-ext-diff', '--no-textconv'],
                 staged: ['diff', '--cached', '--no-ext-diff', '--no-textconv'],
+                show: ['show','--no-ext-diff','--no-textconv','--stat'],
                 branches: ['branch', '-avv']
               }
             : {
@@ -332,6 +333,10 @@ export class StudioRuntime {
               }
           if (!Object.hasOwn(choices, cmd[0])) throw Error('未知操作')
           const args = [...choices[cmd[0]]]
+          if(git&&cmd[0]==='show'){
+            if(!/^[a-f0-9]{7,40}$/i.test(cmd[1]))throw Error('Invalid commit')
+            args.push(cmd[1])
+          }
           if (!git && ['logs', 'start', 'stop', 'restart'].includes(cmd[0])) {
             if (!/^[\w][\w.-]*$/.test(a.target)) throw Error('需要容器 ID 或名称')
             args.push(a.target)

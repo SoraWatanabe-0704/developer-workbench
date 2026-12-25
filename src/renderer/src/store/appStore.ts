@@ -486,7 +486,7 @@ export const useApp = create<AppState>((set, get) => ({
     const tab = get().tabs.find((t) => t.id === id)
     if (!tab) return
     try {
-      await api.win.newWindow({ tabs: [{ type: tab.type, title: tab.title, params: tab.params, pinned: tab.pinned }], activeIndex: 0 })
+      await api.win.newWindow({ tabs: [{ type: tab.type, title: tab.title, params: tab.type==='terminal'?{...tab.params,path:uid('term_')}:tab.params, pinned: tab.pinned }], activeIndex: 0 })
       get().closeTab(id)
       get().toast('success', uiText('Feedback.MovedTab', tab.title))
     } catch (e) {
@@ -498,7 +498,7 @@ export const useApp = create<AppState>((set, get) => ({
     const tab = get().tabs.find((t) => t.id === id)
     if (!tab) return
     try {
-      await api.win.newWindow({ tabs: [{ type: tab.type, title: tab.title, params: tab.params, pinned: tab.pinned }], activeIndex: 0 })
+      await api.win.newWindow({ tabs: [{ type: tab.type, title: tab.title, params: tab.type==='terminal'?{...tab.params,path:uid('term_')}:tab.params, pinned: tab.pinned }], activeIndex: 0 })
     } catch (e) {
       get().toast('error', uiText('Feedback.OpenWindow') + errMsg(e))
     }

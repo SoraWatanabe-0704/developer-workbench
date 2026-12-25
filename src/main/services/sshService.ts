@@ -117,11 +117,11 @@ export class SshService extends EventEmitter {
     return session
   }
 
-  private handleDisconnect(session: SshSession): void {
+  private handleDisconnect(session: SshSession, intentional=false): void {
     if (session.status === 'disconnected') return
     session.status = 'disconnected'
     for (const [termId] of session.shells) {
-      this.emit('terminal-exit', { termId, exitCode: null })
+      this.emit('terminal-exit', { termId, exitCode: null, lost:!intentional })
       this.shellToSession.delete(termId)
     }
     session.shells.clear()
@@ -144,7 +144,7 @@ export class SshService extends EventEmitter {
     } catch {
       /* ignore */
     }
-    this.handleDisconnect(session)
+    this.handleDisconnect(session,true)
   }
 
   disconnectAll(): void {
@@ -203,7 +203,7 @@ export class SshService extends EventEmitter {
   }
 
   /** 打开交互式 Shell（xterm.js 对接） */
-  async openShell(req: TerminalCreateRequest, connection: Connection, secrets: Record<string, string>): Promise<void> {
+  async openShell(req: TerminalCreateRequest, connection: Connection, secrets: Record<string, string>, current=()=>true): Promise<void> {
     const session = await this.connect(connection, secrets)
     return new Promise((resolve, reject) => {
       session.client.shell(
@@ -213,18 +213,24 @@ export class SshService extends EventEmitter {
             reject(err)
             return
           }
+          if(!current()||session.status!=='connected'){
+            stream.close()
+            reject(Error('SSH shell cancelled'))
+            return
+          }
           session.shells.set(req.termId, { stream, termId: req.termId })
           this.shellToSession.set(req.termId, session.connectionId)
           stream.on('data', (data: Buffer) => {
-            this.emit('terminal-data', { termId: req.termId, data: data.toString('utf8') })
+            if(session.shells.get(req.termId)?.stream===stream)this.emit('terminal-data', { termId: req.termId, data: data.toString('utf8') })
           })
           stream.stderr?.on('data', (data: Buffer) => {
-            this.emit('terminal-data', { termId: req.termId, data: data.toString('utf8') })
+            if(session.shells.get(req.termId)?.stream===stream)this.emit('terminal-data', { termId: req.termId, data: data.toString('utf8') })
           })
           stream.on('close', (code: number | null) => {
+            if(session.shells.get(req.termId)?.stream!==stream)return
             session.shells.delete(req.termId)
             this.shellToSession.delete(req.termId)
-            this.emit('terminal-exit', { termId: req.termId, exitCode: code ?? null })
+            this.emit('terminal-exit', { termId: req.termId, exitCode: code ?? null,lost:code==null&&session.status!=='disconnected' })
           })
           resolve()
         }

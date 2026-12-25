@@ -1,0 +1,128 @@
+.wb-term-bar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  height: 30px;
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  padding: 0 7px;
+  background: rgb(var(--card));
+  border-bottom: 1px solid rgb(var(--border));
+  font-size: 11px;
+  color: rgb(var(--muted-foreground));
+  font-variant-numeric: tabular-nums;
+}
+.wb-readout {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.wb-term-bar::-webkit-scrollbar,
+.wb-readout::-webkit-scrollbar {
+  display: none;
+}
+.wb-term-bar button,
+.wb-terminal button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  transition: background 0.12s;
+  white-space: nowrap;
+}
+.wb-terminal button {
+  border: 1px solid rgb(var(--border));
+  background: rgb(var(--card));
+  padding: 4px 8px;
+  font-weight: 500;
+}
+.wb-term-bar button:hover,
+.wb-terminal button:hover,
+.wb-term-bar [data-active='true'],
+.wb-terminal [data-active='true'] {
+  background: rgb(var(--accent));
+  color: rgb(var(--primary));
+}
+.wb-terminal button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.wb-terminal label,
+.wb-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.wb-terminal label {
+  gap: 5px;
+}
+.wb-terminal p {
+  font-size: 12px;
+  color: rgb(var(--muted-foreground));
+  line-height: 1.65;
+}
+.wb-terminal h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+.wb-terminal input:not([type='checkbox'], [type='range'], [type='file']),
+.wb-terminal select,
+.wb-terminal textarea {
+  min-width: 0;
+  border: 1px solid rgb(var(--border));
+  border-radius: 6px;
+  background: rgb(var(--card));
+  color: inherit;
+  padding: 5px 7px;
+}
+.wb-terminal textarea,
+.wb-terminal pre {
+  width: 100%;
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
+}
+.wb-terminal pre {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  background: rgb(var(--background));
+  border-radius: 6px;
+  padding: 9px;
+}
+.wb-terminal input[type='color'] {
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+  padding: 2px !important;
+}
+.wb-dock {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: min(355px, 100%);
+  display: flex;
+  flex-direction: column;
+  z-index: 12;
+  background: rgb(var(--panel));
+  color: rgb(var(--foreground));
+  border-left: 1px solid rgb(var(--border));
+  box-shadow: -5px 0 18px #02061712;
+  font-size: 12px;
+}
+.wb-dock header {
+  padding: 8px 12px;
+  border-bottom: 1px solid rgb(var(--border));
+}

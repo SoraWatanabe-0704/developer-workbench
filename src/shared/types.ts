@@ -376,6 +376,7 @@ export interface SshSessionInfo {
 }
 
 export interface TerminalCreateRequest {
+  color?:boolean
   termId: string
   kind: 'ssh' | 'local'
   connectionId?: string
@@ -1034,6 +1035,7 @@ export const DEFAULT_SHELL_DANGER_RULES: ShellDangerRule[] = [
 export interface DbPolicy { readOnly: boolean; maxRows: number; timeoutMs: number }
 export interface SqlJob { id:string; connectionId:string; database?:string; sql:string; minutes:number; next:number; enabled:boolean; last?:string; sample?:string }
 export interface AppSettings {
+  terminalOptions?: import('./terminal').TerminalOptions
   sqlLegacyRun?: boolean
   sqlIndent?: number
   sqlLowercase?: boolean
@@ -1167,6 +1169,11 @@ export type WorkspaceTabType =
   | 'logs'
 
 export interface WorkspaceTabParams {
+  terminalCwd?: string
+  fileLine?:number
+  forwardPort?:number
+  followTerminal?:string
+  termIcon?:string
   groupColor?: string
   projectId?: string
   apiEnvironment?:string|null
