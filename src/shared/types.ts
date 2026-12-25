@@ -1033,6 +1033,7 @@ export const DEFAULT_SHELL_DANGER_RULES: ShellDangerRule[] = [
   { id: 'rm-rf', name: '递归强制删除', pattern: 'rm\\s+-[a-zA-Z]*r[a-zA-Z]*f|rm\\s+-[a-zA-Z]*f[a-zA-Z]*r', enabled: true }
 ]
 
+export type Locale = 'zh-CN' | 'zh-TW' | 'en-US' | 'ja-JP'
 export interface DbPolicy { readOnly: boolean; maxRows: number; timeoutMs: number }
 export interface SqlJob { id:string; connectionId:string; database?:string; sql:string; minutes:number; next:number; enabled:boolean; last?:string; sample?:string }
 export interface AppSettings {
@@ -1041,7 +1042,7 @@ export interface AppSettings {
   sqlIndent?: number
   sqlLowercase?: boolean
   theme: 'light' | 'dark' | 'system'
-  locale: 'zh-CN' | 'en-US'
+  locale: Locale
   editorFontFamily: string
   editorFontSize: number
   editorFontWeight: number

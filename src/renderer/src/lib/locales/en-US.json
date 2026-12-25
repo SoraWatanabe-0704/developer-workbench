@@ -2315,5 +2315,7 @@
   "ui.Confirm": "Confirm",
   "ui.HighRiskActionVerifyTheTarget": "High-risk action. Verify the target environment before proceeding.",
   "ui.ToConfirm": "to confirm",
-  "ui.Type": "Type"
+  "ui.Type": "Type",
+  "Common.DiagramsAndVisio": "Diagrams · Visio",
+  "Settings.AllowToolboxShortcutInBackground": "Open the toolbox even when the app is in the background"
 }

@@ -6,6 +6,7 @@ import type { ConnectionManager } from '../coreStores'
 import type { SettingsService } from '../settingsService'
 import { normalizeUsage, type AiUsageService } from './aiMetaService'
 import { chatCompletion, type ChatOptions } from './gateway'
+import { replyLanguageName } from '../../../shared/locale'
 
 export interface AiAssistantDeps {
   dbService: DatabaseService
@@ -143,7 +144,7 @@ export class AiAssistant {
         const summary = diagnosticSummary(rule)
         return { messages: [
           sys('Diagnose the SSH forwarding state from this anonymized summary. Reply in ' +
-            (this.deps.settings.get().locale === 'en-US' ? 'English' : 'Simplified Chinese') +
+            replyLanguageName(this.deps.settings.get().locale) +
             '. Explain what is known and what is uncertain. Give at most three safe, specific checks. Do not run commands, suggest disabling security controls, or request secrets.'),
           user(JSON.stringify(summary))
         ] }

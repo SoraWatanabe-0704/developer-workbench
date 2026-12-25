@@ -17,6 +17,7 @@ import { HttpClientService } from './services/api/httpClient'
 import { ApiRunnerService, WindowStreams } from './services/api/apiStreamService'
 import { AiAssistant } from './services/ai/assistant'
 import { LocalShellService } from './services/localShellService'
+import { localeText } from '../shared/locale'
 import { BackupService } from './services/backupService'
 import { PermissionManager } from './services/permissionManager'
 import { SemanticLayerService } from './services/semanticService'
@@ -139,10 +140,12 @@ export function createAppContext(userDataDir: string): AppContext {
   portForward.on('notice', (notice: { name: string; retrying: boolean }) => {
     send('ssh:forwardNotice', notice)
     if (!aliveWins().some(win => win.isFocused()) && Notification.isSupported()) {
-      const en = settings.get().locale === 'en-US'
+      const loc = settings.get().locale
       try {
-        new Notification({ title: en ? 'SSH forwarding issue' : 'SSH 端口转发异常',
-          body: notice.name + (notice.retrying ? (en ? ' · Retrying' : ' · 正在重连') : '') }).show()
+        new Notification({
+          title: localeText(loc, 'SSH 端口转发异常', 'SSH 連接埠轉送異常', 'SSH forwarding issue', 'SSH ポート転送エラー'),
+          body: notice.name + (notice.retrying ? localeText(loc, ' · 正在重连', ' · 正在重新連線', ' · Retrying', ' · 再接続中') : '')
+        }).show()
       } catch { /* In-app notifications still work without OS notification permissions. */ }
     }
   })

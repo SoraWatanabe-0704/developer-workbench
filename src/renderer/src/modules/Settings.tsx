@@ -1,6 +1,6 @@
 import { TerminalSettings } from '../terminal/Settings'
 import { FontSettingsCard } from './FontSettingsCard'
-import { uiText } from '../lib/i18n'
+import { LOCALE_OPTIONS, uiText } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
@@ -109,8 +109,9 @@ function GeneralSection(): React.JSX.Element {
               <div className="mt-0.5 text-[12px] text-muted-foreground">{uiText('Settings.ChooseTheInterfaceLanguage')}</div>
             </div>
             <Select className="w-[160px]" value={settings.locale ?? 'zh-CN'} onChange={(e) => void updateSettings({ locale: e.target.value as AppSettings['locale'] })}>
-              <option value="zh-CN">{uiText('Settings.Label')}</option>
-              <option value="en-US">English</option>
+              {LOCALE_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
             </Select>
           </div>
         </Card>
@@ -1247,7 +1248,7 @@ function ShortcutsSection(): React.JSX.Element {
     <div>
       <label className="mb-4 flex items-center gap-2 text-xs">
         <input type="checkbox" checked={!!settings.studioGlobal} onChange={e=>void updateSettings({studioGlobal:e.target.checked}).catch(e=>toast('error',String(e)))}/>
-        {settings.locale==='en-US'?'Open the toolbox even when the app is in the background':'允许在应用处于后台时使用开发工具箱快捷键'} · {shortcutLabel(settings.shortcuts.studio)}
+        {uiText('Settings.AllowToolboxShortcutInBackground')} · {shortcutLabel(settings.shortcuts.studio)}
       </label>
       <SectionTitle title={uiText('Common.Shortcuts')} desc={uiText('Settings.ClickAShortcutAndPressThe')} />
       <Card className="!p-0">

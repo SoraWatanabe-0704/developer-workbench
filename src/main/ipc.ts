@@ -39,6 +39,7 @@ import { importOpenApi, generateOpenApi } from './services/api/openapi'
 import { exportPostmanCollection } from './services/api/postman'
 import { SSH_HOST_KEY_PREFIX } from './appContext'
 import { parseEnvConnections } from './services/connectionImporter'
+import { localeText } from '../shared/locale'
 import { ensureDemoDatabase } from './services/demoService'
 import { createAppWindow, getPrimaryWindow, markWindowRendererReady } from './windowManager'
 
@@ -473,11 +474,13 @@ export function registerIpc(ctx: AppContext): void {
   const approvalFor = (event: Electron.IpcMainInvokeEvent): ApproveCommand => async (target, command, reasons) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (!win || win.isDestroyed()) return false
-    const english = ctx.settings.get().locale === 'en-US'
+    const loc = ctx.settings.get().locale
     const result = await dialog.showMessageBox(win, {
-      type: 'warning', title: english ? 'Confirm remote command' : '确认远程命令',
-      message: english ? 'Run SSH command on ' + target + '?' : '在 ' + target + ' 执行 SSH 命令？',
-      detail: [...reasons, command].join('\n'), buttons: english ? ['Cancel', 'Run'] : ['取消', '执行'],
+      type: 'warning',
+      title: localeText(loc, '确认远程命令', '確認遠端命令', 'Confirm remote command', 'リモートコマンドの確認'),
+      message: localeText(loc, '在 ' + target + ' 执行 SSH 命令？', '在 ' + target + ' 執行 SSH 命令？', 'Run SSH command on ' + target + '?', target + ' で SSH コマンドを実行しますか？'),
+      detail: [...reasons, command].join('\n'),
+      buttons: localeText(loc, ['取消', '执行'], ['取消', '執行'], ['Cancel', 'Run'], ['キャンセル', '実行']),
       defaultId: 0, cancelId: 0, noLink: true
     })
     return result.response === 1 && !win.isDestroyed() && !event.sender.isDestroyed()
@@ -653,14 +656,19 @@ export function registerIpc(ctx: AppContext): void {
       kafka.checkSend(request, env)
       const win = BrowserWindow.fromWebContents(event.sender)
       if (!win || win.isDestroyed()) return null
-      const en = ctx.settings.get().locale === 'en-US'
+      const loc = ctx.settings.get().locale
       const decision = await dialog.showMessageBox(win, {
         type: 'warning', title: 'Kafka', defaultId: 0, cancelId: 0, noLink: true,
-        message: en ? 'Publish one Kafka message?' : '确认发送一条 Kafka 消息？',
-        detail: [env?.name ?? (en ? 'No environment' : '未指定环境'), conn.name, conn.config.kafkaBrokers,
-          'Topic: ' + request.topic, 'Partition: ' + (request.partition ?? 'Auto'), Buffer.byteLength(request.value) + ' bytes',
-          en ? 'This can trigger downstream business actions.' : '消息可能触发下游业务操作。'].join('\n'),
-        buttons: en ? ['Cancel', 'Publish'] : ['取消', '发送']
+        message: localeText(loc, '确认发送一条 Kafka 消息？', '確認傳送一則 Kafka 訊息？', 'Publish one Kafka message?', 'Kafka メッセージを 1 件送信しますか？'),
+        detail: [
+          env?.name ?? localeText(loc, '未指定环境', '未指定環境', 'No environment', '環境未指定'),
+          conn.name, conn.config.kafkaBrokers,
+          'Topic: ' + request.topic,
+          'Partition: ' + (request.partition ?? localeText(loc, '自动', '自動', 'Auto', '自動')),
+          Buffer.byteLength(request.value) + ' bytes',
+          localeText(loc, '消息可能触发下游业务操作。', '訊息可能觸發下游業務操作。', 'This can trigger downstream business actions.', 'メッセージによって下流の業務処理が実行される可能性があります。')
+        ].join('\n'),
+        buttons: localeText(loc, ['取消', '发送'], ['取消', '傳送'], ['Cancel', 'Publish'], ['キャンセル', '送信'])
       })
       if (decision.response !== 1 || win.isDestroyed() || event.sender.isDestroyed()) return null
       const current = kafkaTarget(connectionId)

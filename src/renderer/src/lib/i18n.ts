@@ -1,25 +1,43 @@
 import zh from './locales/zh-CN.json'
+import zhTw from './locales/zh-TW.json'
 import en from './locales/en-US.json'
+import ja from './locales/ja-JP.json'
 import { useCallback } from 'react'
 import { useApp } from '../store/appStore'
 
-export type Locale = 'zh-CN' | 'en-US'
+export type Locale = 'zh-CN' | 'zh-TW' | 'en-US' | 'ja-JP'
 
 export const LOCALE_OPTIONS: { value: Locale; label: string }[] = [
   { value: 'zh-CN', label: '简体中文' },
-  { value: 'en-US', label: 'English' }
+  { value: 'zh-TW', label: '繁體中文' },
+  { value: 'en-US', label: 'English' },
+  { value: 'ja-JP', label: '日本語' }
 ]
+
+type Catalog = Record<string, string>
+const catalogs: Record<Locale, Catalog> = {
+  'zh-CN': zh as Catalog,
+  'zh-TW': zhTw as Catalog,
+  'en-US': en as Catalog,
+  'ja-JP': ja as Catalog
+}
+
+function normalizeLocale(locale: string | undefined | null): Locale {
+  return locale === 'zh-TW' || locale === 'en-US' || locale === 'ja-JP' ? locale : 'zh-CN'
+}
 
 // Positional placeholders are substituted once, so user values remain literal.
 export function uiText(key: keyof typeof zh, ...values: unknown[]): string {
-  const catalog = useApp.getState().settings.locale === 'en-US' ? en : zh
-  return catalog[key].replace(/\{(\d+)\}/g, (_, i) => String(values[Number(i)] ?? ''))
+  const locale = normalizeLocale(useApp.getState().settings.locale)
+  const catalog = catalogs[locale] ?? catalogs['zh-CN']
+  const text = catalog[key] ?? catalogs['en-US'][key] ?? (zh as Catalog)[key] ?? String(key)
+  return String(text).replace(/\{(\d+)\}/g, (_, i) => String(values[Number(i)] ?? ''))
 }
 
 const messages: Record<Locale, Record<string, string>> = {
   'zh-CN': {
-    'nav.diagram':'绘图设计',
-    'nav.studio':'开发工具箱',
+    'nav.diagram': '绘图设计',
+    'nav.studio': '开发工具箱',
     'nav.dashboard': '首页',
     'nav.database': '数据库',
     'nav.servers': '服务器',
@@ -75,9 +93,67 @@ const messages: Record<Locale, Record<string, string>> = {
     'common.refresh': '刷新',
     'common.loading': '加载中…'
   },
+  'zh-TW': {
+    'nav.diagram': '繪圖設計',
+    'nav.studio': '開發工具箱',
+    'nav.dashboard': '首頁',
+    'nav.database': '資料庫',
+    'nav.servers': '伺服器',
+    'nav.redis': 'Redis',
+    'nav.elasticsearch': 'Elasticsearch',
+    'nav.kafka': '訊息佇列 · Kafka',
+    'nav.api': 'API Client',
+    'nav.terminal': '本機終端',
+    'nav.connections': '連線管理',
+    'nav.environments': '環境管理',
+    'nav.logs': '操作日誌',
+    'titlebar.searchPlaceholder': '搜尋連線、資料表、介面或跳轉…',
+    'titlebar.newWindow': '新增視窗',
+    'titlebar.settings': '設定',
+    'titlebar.minimize': '最小化',
+    'titlebar.maximize': '最大化',
+    'titlebar.restore': '還原',
+    'titlebar.close': '關閉',
+    'dashboard.title': '開發工作台',
+    'dashboard.subtitle': '管理連線、撰寫查詢，或從終端開始工作。',
+    'dashboard.demoHint': '用範例訂單資料練習查詢，無需設定伺服器',
+    'dashboard.importHint': '選擇檔案或貼上資料庫、Redis 等連線變數',
+    'dashboard.logsHint': '連線資料庫或執行查詢後，可在此檢視紀錄',
+    'dashboard.less': '收合',
+    'dashboard.newConnection': '新增連線',
+    'dashboard.openSql': '開啟 SQL 編輯器',
+    'dashboard.openAi': '開啟 AI 助手',
+    'dashboard.closeAi': '收合 AI 助手',
+    'dashboard.globalSearch': '全域搜尋',
+    'dashboard.statConnections': '連線總數',
+    'dashboard.statEnvironments': '環境',
+    'dashboard.statAiModels': 'AI 模型',
+    'dashboard.statLogs': '操作日誌',
+    'dashboard.continueWork': '繼續工作',
+    'dashboard.recentConnections': '最近與收藏',
+    'dashboard.recentActions': '最近操作',
+    'dashboard.all': '全部',
+    'dashboard.viewLogs': '檢視日誌',
+    'dashboard.noConnections': '還沒有連線，點擊上方「新增連線」或建立範例資料庫開始',
+    'dashboard.noLogs': '暫無操作紀錄',
+    'dashboard.quickStart': '快速開始',
+    'dashboard.createDemo': '建立範例 SQLite 資料庫',
+    'dashboard.createFirst': '新增第一個連線',
+    'dashboard.importEnv': '從 .env 匯入連線',
+    'dashboard.openTabs': '已開啟 {n} 個分頁',
+    'settings.language': '介面語言',
+    'settings.languageDesc': '選擇工作台的顯示語言。',
+    'common.close': '關閉',
+    'common.cancel': '取消',
+    'common.save': '儲存',
+    'common.delete': '刪除',
+    'common.search': '搜尋',
+    'common.refresh': '重新整理',
+    'common.loading': '載入中…'
+  },
   'en-US': {
-    'nav.diagram':'Diagrams',
-    'nav.studio':'Toolbox',
+    'nav.diagram': 'Diagrams',
+    'nav.studio': 'Toolbox',
     'nav.dashboard': 'Home',
     'nav.database': 'Databases',
     'nav.servers': 'Servers',
@@ -132,11 +208,69 @@ const messages: Record<Locale, Record<string, string>> = {
     'common.search': 'Search',
     'common.refresh': 'Refresh',
     'common.loading': 'Loading…'
+  },
+  'ja-JP': {
+    'nav.diagram': '図面デザイン',
+    'nav.studio': '開発ツールボックス',
+    'nav.dashboard': 'ホーム',
+    'nav.database': 'データベース',
+    'nav.servers': 'サーバー',
+    'nav.redis': 'Redis',
+    'nav.elasticsearch': 'Elasticsearch',
+    'nav.kafka': 'メッセージキュー · Kafka',
+    'nav.api': 'API Client',
+    'nav.terminal': 'ローカルターミナル',
+    'nav.connections': '接続管理',
+    'nav.environments': '環境管理',
+    'nav.logs': '操作ログ',
+    'titlebar.searchPlaceholder': '接続・テーブル・API・移動先を検索…',
+    'titlebar.newWindow': '新しいウィンドウ',
+    'titlebar.settings': '設定',
+    'titlebar.minimize': '最小化',
+    'titlebar.maximize': '最大化',
+    'titlebar.restore': '元に戻す',
+    'titlebar.close': '閉じる',
+    'dashboard.title': '開発ワークスペース',
+    'dashboard.subtitle': '接続の管理、クエリの作成、またはターミナルからの作業を開始します。',
+    'dashboard.demoHint': 'サーバー設定なしでサンプル注文データを使ってクエリを練習',
+    'dashboard.importHint': 'ファイルを選択するか、データベースや Redis などの接続情報を貼り付けてください',
+    'dashboard.logsHint': 'データベースに接続するかクエリを実行すると、ここに履歴が表示されます',
+    'dashboard.less': '折りたたむ',
+    'dashboard.newConnection': '新しい接続',
+    'dashboard.openSql': 'SQL エディタを開く',
+    'dashboard.openAi': 'AI アシスタントを開く',
+    'dashboard.closeAi': 'AI アシスタントを閉じる',
+    'dashboard.globalSearch': 'グローバル検索',
+    'dashboard.statConnections': '接続数',
+    'dashboard.statEnvironments': '環境',
+    'dashboard.statAiModels': 'AI モデル',
+    'dashboard.statLogs': '操作ログ',
+    'dashboard.continueWork': '作業を続ける',
+    'dashboard.recentConnections': '最近とお気に入り',
+    'dashboard.recentActions': '最近の操作',
+    'dashboard.all': 'すべて',
+    'dashboard.viewLogs': 'ログを表示',
+    'dashboard.noConnections': '接続がまだありません。上の「新しい接続」をクリックするか、サンプルデータベースを作成して開始してください。',
+    'dashboard.noLogs': '操作履歴はありません',
+    'dashboard.quickStart': 'クイックスタート',
+    'dashboard.createDemo': 'サンプル SQLite データベースを作成',
+    'dashboard.createFirst': '最初の接続を作成',
+    'dashboard.importEnv': '.env から接続をインポート',
+    'dashboard.openTabs': '{n} 個のタブを開いています',
+    'settings.language': '表示言語',
+    'settings.languageDesc': 'ワークベンチの表示言語を選択します。',
+    'common.close': '閉じる',
+    'common.cancel': 'キャンセル',
+    'common.save': '保存',
+    'common.delete': '削除',
+    'common.search': '検索',
+    'common.refresh': '更新',
+    'common.loading': '読み込み中…'
   }
 }
 
 export function t(locale: Locale, key: string, vars?: Record<string, string | number>): string {
-  let text = messages[locale]?.[key] ?? messages['zh-CN'][key] ?? key
+  let text = messages[locale]?.[key] ?? messages['en-US'][key] ?? messages['zh-CN'][key] ?? key
   if (vars) {
     for (const [k, v] of Object.entries(vars)) text = text.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v))
   }
@@ -144,6 +278,6 @@ export function t(locale: Locale, key: string, vars?: Record<string, string | nu
 }
 
 export function useT(): (key: string, vars?: Record<string, string | number>) => string {
-  const locale = useApp((s) => s.settings.locale) ?? 'zh-CN'
+  const locale = normalizeLocale(useApp((s) => s.settings.locale))
   return useCallback((key: string, vars?: Record<string, string | number>) => t(locale, key, vars), [locale])
 }

@@ -36,7 +36,7 @@ GROUP BY status
 ORDER BY order_count DESC;
 ```
 
-A fresh demo database contains 40 orders across four statuses. Expect one summary row per status. You can complete these steps without a database server, a JDK, or an AI provider. To switch between English and Simplified Chinese, open **Settings → General & appearance**. Some backend errors, operation logs, and AI context entries retain their original language.
+A fresh demo database contains 40 orders across four statuses. Expect one summary row per status. You can complete these steps without a database server, a JDK, or an AI provider. To switch between Simplified Chinese, Traditional Chinese, English, and Japanese, open **Settings → General & appearance**. Some backend errors, operation logs, and AI context entries retain their original language.
 
 ## Features
 

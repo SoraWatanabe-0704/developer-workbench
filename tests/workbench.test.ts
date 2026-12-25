@@ -9,6 +9,10 @@ import { gridWindow } from '../src/renderer/src/lib/gridWindow'
 import { DEFAULT_SETTINGS } from '../src/shared/types'
 import en from '../src/renderer/src/lib/locales/en-US.json'
 import zh from '../src/renderer/src/lib/locales/zh-CN.json'
+import zhTw from '../src/renderer/src/lib/locales/zh-TW.json'
+import ja from '../src/renderer/src/lib/locales/ja-JP.json'
+import trTw from '../src/renderer/src/lib/locales/tr-tw.json'
+import trJa from '../src/renderer/src/lib/locales/tr-ja.json'
 import type { AppContext } from '../src/main/appContext'
 
 describe('Model boundary', () => {
@@ -219,12 +223,29 @@ it('bounds virtual rows and keeps the last row reachable after resizing', () => 
   expect(last.end - last.start).toBeLessThan(60)
 })
 
-it('keeps every UI key and interpolation slot in sync', () => {
-  expect(Object.keys(en).sort()).toEqual(Object.keys(zh).sort())
+it('keeps every UI key and interpolation slot in sync across locales', () => {
+  const keys = Object.keys(en).sort()
+  expect(Object.keys(zh).sort()).toEqual(keys)
+  expect(Object.keys(zhTw).sort()).toEqual(keys)
+  expect(Object.keys(ja).sort()).toEqual(keys)
   const slots = (text: string) => (text.match(/\{\d+\}/g) ?? []).sort()
-  for (const key of Object.keys(zh) as (keyof typeof zh)[]) {
-    expect(en[key].trim(), key).toBeTruthy()
-    expect(slots(en[key]), key).toEqual(slots(zh[key]))
+  for (const key of keys) {
+    for (const [name, catalog] of [
+      ['zh-CN', zh],
+      ['zh-TW', zhTw],
+      ['ja-JP', ja]
+    ] as const) {
+      expect(catalog[key as keyof typeof catalog].trim(), `${name}:${key}`).toBeTruthy()
+      expect(slots(catalog[key as keyof typeof catalog]), `${name}:${key}`).toEqual(slots(en[key as keyof typeof en]))
+    }
+  }
+})
+
+it('keeps the inline tr() dictionaries in sync', () => {
+  expect(Object.keys(trJa).sort()).toEqual(Object.keys(trTw).sort())
+  for (const key of Object.keys(trTw)) {
+    expect(trTw[key as keyof typeof trTw].trim(), `zh-TW:${key}`).toBeTruthy()
+    expect(trJa[key as keyof typeof trJa].trim(), `ja-JP:${key}`).toBeTruthy()
   }
 })
 

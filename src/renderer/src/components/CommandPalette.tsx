@@ -91,7 +91,7 @@ export function CommandPalette(): React.JSX.Element | null {
   const paletteItems = useMemo((): PaletteItem[] => {
     const commands: PaletteItem[] = [
       { id: 'm:dashboard', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenDashboard'), icon: <Activity size={14} />, run: () => setActiveModule('dashboard') },
-      { id:'m:diagram',group:uiText('Common.Modules'),title:settings.locale==='en-US'?'Diagrams · Visio':'绘图设计 · Visio',icon:<Layers size={14}/>,run:()=>openDiagram() },
+      { id:'m:diagram',group:uiText('Common.Modules'),title:uiText('Common.DiagramsAndVisio'),icon:<Layers size={14}/>,run:()=>openDiagram() },
       { id: 'm:database', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenDatabases'), icon: <Database size={14} />, run: () => setActiveModule('database') },
       { id: 'm:servers', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenServersSshSftp'), icon: <Server size={14} />, run: () => setActiveModule('servers') },
       { id: 'm:redis', group: uiText('Common.Modules'), title: uiText('CommandPalette.OpenRedis'), icon: <Layers size={14} />, run: () => setActiveModule('redis') },

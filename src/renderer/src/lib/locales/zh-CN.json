@@ -2315,5 +2315,7 @@
   "ui.Confirm": "确认",
   "ui.HighRiskActionVerifyTheTarget": "此操作风险较高，请确认目标环境与对象无误。",
   "ui.ToConfirm": "以确认：",
-  "ui.Type": "请输入"
+  "ui.Type": "请输入",
+  "Common.DiagramsAndVisio": "绘图设计 · Visio",
+  "Settings.AllowToolboxShortcutInBackground": "允许在应用处于后台时使用开发工具箱快捷键"
 }

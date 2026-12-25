@@ -1296,6 +1296,14 @@ async function verify(win) {
   await click(win, '[data-module=dashboard]')
   await visible(win, '.home')
   assert.equal(await js(win, 'document.documentElement.lang'), 'en-US')
+  await click(win, '[data-module=connections]')
+  await js(win, "window.api.settings.update({locale:'zh-TW'})")
+  await until(() => js(win, "document.querySelector('.management-bar')?.innerText.includes('新建連線')"), 'Traditional Chinese UI')
+  assert.equal(await js(win, 'document.documentElement.lang'), 'zh-TW')
+  await js(win, "window.api.settings.update({locale:'ja-JP'})")
+  await until(() => js(win, "document.querySelector('.management-bar')?.innerText.includes('新しい接続')"), 'Japanese UI')
+  assert.equal(await js(win, 'document.documentElement.lang'), 'ja-JP')
+  await js(win, "window.api.settings.update({locale:'zh-CN'})")
   console.log('Electron passed: lazy loading, demo query, session ownership, 5000 rows, table cache and language switch')
 }
 
