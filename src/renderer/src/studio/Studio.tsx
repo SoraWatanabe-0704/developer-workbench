@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import type { WorkspaceTab } from '@shared/types'
 import { tr } from '../lib/dbText'
 import { useStudio, title, studio, save } from './state'
@@ -6,9 +7,13 @@ import { Clips, Projects } from './Library'
 import { AI, Management, Local } from './Manage'
 import { Http, Middleware } from './Http'
 import { Operations } from './Operations'
+const Nacos = lazy(() => import('./services/Nacos'))
+const Resources = lazy(() => import('./services/Resources'))
+const Nginx = lazy(() => import('./services/Nginx'))
+
 export default function Studio({ tab }: { tab: WorkspaceTab }) {
   const page = tab.params.path || 'tools'
-  const { library, current, ready } = useStudio()
+  const { library, current, env, ready } = useStudio()
   const name = library.projects.find((p) => p.id === current)?.name
   return (
     <main className="studio" data-page={page}>
@@ -37,7 +42,17 @@ export default function Studio({ tab }: { tab: WorkspaceTab }) {
         <Management page={page} />
       ) : ['mock', 'proxy', 'scenarios', 'openapi'].includes(page) ? (
         <Http tabId={tab.id} page={page} />
-      ) : ['rabbit', 'rocket', 'nacos'].includes(page) ? (
+      ) : ['nacos', 'resources', 'nginx'].includes(page) ? (
+        <Suspense fallback={<p>…</p>}>
+          {page === 'nacos' ? (
+            <Nacos key={JSON.stringify([current, env])} focus={tab.params.title} />
+          ) : page === 'resources' ? (
+            <Resources key={JSON.stringify([current, env])} focus={tab.params.title} />
+          ) : (
+            <Nginx key={JSON.stringify([current, env])} focus={tab.params.title} />
+          )}
+        </Suspense>
+      ) : ['rabbit', 'rocket'].includes(page) ? (
         <Middleware page={page} />
       ) : ['redis', 'es', 'logs', 'batch', 'monitor'].includes(page) ? (
         <Operations tab={tab} />

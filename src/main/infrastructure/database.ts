@@ -50,6 +50,20 @@ export class LocalDatabase {
         updated_at INTEGER NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS nacos_profiles (
+        id TEXT PRIMARY KEY,
+        profile TEXT NOT NULL,
+        auth TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS resource_links (
+        id TEXT PRIMARY KEY,
+        connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+        resource TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS resource_connection ON resource_links(connection_id);
+
       CREATE TABLE IF NOT EXISTS ssh_forwards (
         id TEXT PRIMARY KEY,
         connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,

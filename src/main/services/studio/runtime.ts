@@ -29,6 +29,8 @@ const next = (cron: string) => CronExpressionParser.parse(cron).next().getTime()
 const tables = [
   'environments',
   'connections',
+  'nacos_profiles',
+  'resource_links',
   'ai_providers',
   'api_collections',
   'api_items',
@@ -101,6 +103,16 @@ export class StudioRuntime {
   private library() {
     const raw = this.ctx.settings.getSettingRaw<string>('studio.library', '')
     return raw ? (JSON.parse(this.ctx.secure.decrypt(raw)) as { library: Library; revision: number }) : { library: initialLibrary, revision: 0 }
+  }
+  addProjectConnections(projectId: string, ids: Set<string>) {
+    const { library, revision } = this.library()
+    const project = library.projects.find(p => p.id === projectId)
+    if (!project) throw Error('项目已删除，请刷新后再导入')
+    const connections = new Set(project.connections)
+    for (const id of ids) connections.add(id)
+    if (connections.size === project.connections.length) return
+    project.connections = Array.from(connections)
+    this.store(library, revision)
   }
   private store(library: Library, revision: number) {
     const data = JSON.stringify({ library, revision: revision + 1 })
@@ -207,7 +219,7 @@ export class StudioRuntime {
           for (const table of tables) {
             counts[table] = 0
             const fields = ctx.db.all<{ name: string }>('PRAGMA table_info(' + table + ')').map((c) => c.name)
-            for (const row of data.rows[table]) {
+            for (const row of data.rows[table] ?? []) {
               const cols = fields.filter((f) => Object.hasOwn(row, f))
               if (!cols.includes('id')) throw Error('无效的备份记录')
               const names = cols.map((c) => '"' + c + '"').join(',')

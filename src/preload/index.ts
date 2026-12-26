@@ -1,3 +1,4 @@
+import type { Profile, ResourceLink, ImportBatch, Query, NacosResult } from '@shared/resources'
 import { webUtils, contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { KafkaCluster, KafkaGroup, KafkaGroupDetail, KafkaPartition, KafkaProgress, KafkaQuery, KafkaReceipt, KafkaSend, KafkaStop } from '../shared/kafka'
 import type {
@@ -62,6 +63,16 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 }
 
 const api = {
+  resources: {
+    profiles: () => invoke<Profile[]>('resources:profiles'),
+    save: (p: Profile, credential: string, clear: boolean) => invoke<Profile>('resources:save', p, credential, clear),
+    remove: (id: string) => invoke<void>('resources:delete', id),
+    request: (query: Query) => invoke<NacosResult>('resources:request', query),
+    links: () => invoke<ResourceLink[]>('resources:links'),
+    unlink: (id: string) => invoke<void>('resources:unlink', id),
+    import: (batch: ImportBatch) => invoke<{created:number; added:number; ids:string[]}>('resources:import', batch),
+    onChange: (cb: () => void) => subscribe('resources:changed', cb)
+  },
   diagram: {
     list: () => invoke<import('../shared/diagram').Entry[]>('diagram:list'),
     read: (id: string, revision?: number) => invoke<import('../shared/diagram').Page | null>('diagram:read', id, revision),

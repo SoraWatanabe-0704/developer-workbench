@@ -112,6 +112,13 @@ async function verifySshFont(win) {
       const session = accept()
       session.on('pty', (approve, _, size) => { sizes.push(size.rows); approve() })
       session.on('window-change', (approve, _, size) => { sizes.push(size.rows); approve?.() })
+      session.on('exec', (acceptExec, rejectExec, info) => {
+        if (info.command !== 'nginx -T') return rejectExec()
+        const channel = acceptExec()
+        channel.write('# configuration file /etc/nginx/nginx.conf:\nhttp { upstream app { server api:8080; } server { server_name app.internal; location /api { proxy_pass http://app; } } }\n')
+        channel.exit(0)
+        channel.end()
+      })
       session.on('shell', approve => {
         shellCount++
         const channel = approve()
@@ -161,6 +168,7 @@ async function verifySshFont(win) {
     assert.equal(received.join(''), 'pingpong')
     await js(win,"window.api.settings.update({terminalOptions:{}})")
     console.log('Electron passed: SSH resize, scrollback, window isolation, auto reconnect without command replay')
+    await verifyRemoteNginx(win, id)
     await verifyForwards(term, id, () => peer.end())
     const hops = []
     for (const name of ['Gateway A', 'Gateway B']) {
@@ -1039,7 +1047,7 @@ async function verifyPersonal(win) {
     await run({type:'schedule',schedule:s})
     assert.ok((await run({type:'status'})).schedules[0].next>Date.now())
     await run({type:'unschedule',id:'test'})
-    for(const key of ['projects','clips','notes','compare','mock','scenarios','proxy','openapi','es','redis','rabbit','rocket','logs','monitor','batch','docker','service','nacos','git','tasks','schedule','backup','ai']){
+    for(const key of ['projects','clips','notes','compare','mock','scenarios','proxy','openapi','es','redis','rabbit','rocket','logs','monitor','batch','docker','service','nacos','resources','nginx','git','tasks','schedule','backup','ai']){
       await click(child,'[data-studio-page="'+key+'"]')
       await visible(child,'.studio[data-page="'+key+'"]')
       assert.equal(await js(child,"!!document.querySelector('.studio h1')"),true)
@@ -1368,6 +1376,92 @@ async function verifyDiagrams(win, connectionId) {
   }
 }
 
+async function verifyRemoteNginx(win, id) {
+  const child = await openWindow(win, {tabs:[{type:'studio',title:'Nginx',params:{path:'nginx',title:id}}]})
+  const {dialog} = require('electron')
+  const original = dialog.showMessageBox
+  let checked = false
+  try {
+    dialog.showMessageBox = async (parent, opts) => {
+      checked = parent === child && opts?.detail?.split('\n').at(-1) === 'nginx -T'
+      return {response: checked ? 1 : 0}
+    }
+    await click(child, '.studio[data-page=nginx] fieldset .action')
+    await until(()=>js(child,'document.querySelector(".service-link")?.innerText.includes("api:8080")'), 'SSH Nginx route')
+    assert.ok(checked)
+    assert.ok(await js(child,'document.querySelector(".service-link").innerText.includes("app.internal /api")'))
+    console.log('Electron passed: approved Nginx read via SSH with proxy and upstream resolution')
+  } finally {
+    dialog.showMessageBox = original
+    child.destroy()
+  }
+}
+
+async function verifyResources(win) {
+  const server = require('node:http').createServer((req, res) => {
+    if (req.headers.authorization !== 'Bearer fixture' || req.method !== 'GET') return res.writeHead(401).end()
+    const params = new URL(req.url, 'http://localhost').searchParams
+    const pageItems = ['auth', 'system'].map(name => ({ dataId: name + '.yaml', group: 'DEFAULT_GROUP' }))
+    if (params.has('search')) return res.end(JSON.stringify({pageItems}))
+    const name = params.get('dataId').split('.')[0]
+    res.end('spring:\n  application:\n    name: ' + name + '-service\n  datasource:\n    username: shared\n    password: secret-fixture\n    url: jdbc:mysql://db.internal:3306/' + name)
+  })
+  server.listen(0,'127.0.0.1')
+  await require('node:events').once(server,'listening')
+  const base = { id:'', name:'Nacos · Demo', url:'http://127.0.0.1:' + server.address().port + '/nacos', api:'v1', project:'', environmentId:null, namespace:'', sshId:'' }
+  const p = await js(win, 'window.api.resources.save(' + JSON.stringify(base) + ',"Bearer fixture",false)')
+  const child = await openWindow(win)
+  const call = (method, ...args) => js(child, 'window.api.resources.' + method + '(' + args.map(x=>JSON.stringify(x)).join(',') + ')')
+  try {
+    assert.equal(JSON.stringify(await call('profiles')).includes('Bearer'),false)
+    await click(child,'[data-module=studio]')
+    await click(child,'[data-studio-page=nacos]')
+    await click(child,'.studio[data-page=nacos] fieldset .action')
+    await visible(child,'.service-scroll .service-link')
+    await js(child,'document.querySelectorAll(".service-link input").forEach(el=>el.click())')
+    await click(child,'.studio fieldset .row:nth-child(2) button:last-child')
+    await visible(child,'.service-preview')
+    assert.deepEqual(await js(child,'[document.querySelectorAll(".service-group").length,document.querySelectorAll(".service-candidate").length]'),[1,2])
+    if (process.env.WB_PREVIEW_DIR) {
+      await preview(child,'service-import-zh')
+      await js(child,"window.api.settings.update({locale:'en-US'})")
+      await preview(child,'service-import-en')
+      await js(child,"window.api.settings.update({locale:'zh-CN'})")
+    }
+    await click(child,'.service-preview .action')
+    await visible(child,'.studio[data-page=resources] .service-link')
+    const links = await call('links')
+    assert.equal(links.length,2)
+    const id = links[0].connectionId
+    assert.equal(links[1].connectionId,id)
+    assert.equal(JSON.stringify(links).includes('secret-fixture'),false)
+    const batch={project:'',environmentId:null,groups:[{existingId:id,resources:links}]}
+    assert.deepEqual(await call('import',batch),{ids:[id],created:0,added:0})
+    const count=await js(child,'window.api.connections.list().then(x=>x.length)')
+    await assert.rejects(call('import',{...batch,groups:[{resources:[{...links[0],username:'other'}]},{resources:[{...links[1],username:''}]}]}))
+    assert.equal(await js(child,'window.api.connections.list().then(x=>x.length)'),count)
+    await click(child,'.studio[data-page=resources] > .row button:nth-of-type(2)')
+    await until(()=>js(child,'window.api.diagram.list().then(items=>items.length>0)'), 'dependency diagram')
+    const graph = await js(child,'window.api.diagram.list().then(items=>window.api.diagram.read(items[0].id))')
+    assert.equal(graph.nodes.length,5)
+    assert.equal(graph.edges.length,4)
+    assert.deepEqual(graph.nodes.filter(n=>n.link?.database).map(n=>n.link.database).sort(),['auth','system'])
+    await js(child,'window.api.diagram.remove('+JSON.stringify(graph.id)+','+graph.revision+')')
+    await call('unlink',links[0].id)
+    assert.equal((await call('links')).length,1)
+    await js(child,'window.api.connections.remove('+JSON.stringify(id)+')')
+    assert.equal((await call('links')).length,0)
+    console.log('Electron passed: Nacos group scan, shared instance, idempotent import, rollback and unlink')
+  } catch (err) {
+    console.error(await js(child,'document.body.innerText.slice(-850)'))
+    throw err
+  } finally {
+    child.destroy()
+    await js(win,'window.api.resources.remove('+JSON.stringify(p.id)+')')
+    server.close()
+  }
+}
+
 async function verify(win) {
   await visible(win, '.home-start')
   await click(win, '.dialog-surface button[title="关闭"]')
@@ -1424,6 +1518,7 @@ async function verify(win) {
   await visible(large, '.data-grid tr[aria-rowindex="5001"]')
   assert.equal(await js(large, "document.querySelector('.data-grid tr[aria-rowindex=\"5001\"] td').textContent"), '5000')
   assert.deepEqual(await js(win, 'window.api.session.load()'), snapshot)
+  await verifyResources(win)
   await verifyDiagrams(win,connectionId)
   await verifyShortEdges(win)
   await verifyCancelledEdge(win)

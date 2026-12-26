@@ -6,10 +6,12 @@ import { expand, mask, type Rule } from '@shared/studio'
 import { api } from '../lib/utils'
 import { useApp } from '../store/appStore'
 import { useField, aiDraft, download, error, inspect, pretty, run, studio, useScope, useStudio } from './state'
-import { read, delta } from './transforms'
+import { read } from './transforms'
 import { useAction } from './Manage'
 import { tr } from '../lib/dbText'
-const seed: Rule[] = [{ method: 'GET', path: '/ping', status: 200, delay: 50, query: {}, body: { ok: true, id: '{{uuid}}', time: '{{now}}' } }]
+const seed: Rule[] = [
+  { method: 'GET', path: '/ping', status: 200, delay: 50, query: {}, body: { ok: true, id: '{{uuid}}', time: '{{now}}' } }
+]
 interface Step {
   id: string
   name: string
@@ -93,7 +95,9 @@ export function Http({ page, tabId }: { page: string; tabId: string }) {
     const report = []
     for (const [index, s] of steps.entries()) {
       if (stop.current) break
-      const request = JSON.parse(JSON.stringify(order[index].data, (_, v) => (typeof v === 'string' ? expand(v, vars) : v))) as ApiRequestConfig
+      const request = JSON.parse(
+        JSON.stringify(order[index].data, (_, v) => (typeof v === 'string' ? expand(v, vars) : v))
+      ) as ApiRequestConfig
       const r = await api.api.send({
         request,
         collectionId: col,
@@ -235,34 +239,19 @@ const routes: Record<string, Record<string, string>> = {
     Topics: '/topic/list.query',
     Consumers: '/consumer/groupList.query',
     Brokers: '/cluster/brokerServerList.query'
-  },
-  nacos: {
-    Namespaces: '/v1/console/namespaces',
-    Config: '/v1/cs/configs',
-    History: '/v1/cs/history',
-    Services: '/v1/ns/service/list',
-    Instances: '/v1/ns/instance/list'
   }
 }
 export function Middleware({ page }: { page: string }) {
-  const nacos = page === 'nacos',
-    rabbit = page === 'rabbit'
-  const [url, base] = useState(nacos ? 'http://127.0.0.1:8848/nacos' : rabbit ? 'http://127.0.0.1:15672' : 'http://127.0.0.1:8080')
+  const rabbit = page === 'rabbit'
+  const [url, base] = useState(rabbit ? 'http://127.0.0.1:15672' : 'http://127.0.0.1:8080')
   const [auth, token] = useState(''),
-    [ns, namespace] = useState(''),
-    [group, setGroup] = useState('DEFAULT_GROUP'),
     [key, name] = useState(''),
-    [draft, set] = useState(''),
-    [old, original] = useState(''),
     [q, search] = useState('')
   const { out, go, busy } = useAction()
-  const [source, sourceOf] = useState('')
   const [rows, table] = useState<Record<string, string>[]>([])
   const [vhost, host] = useState('/')
   const columns = [...new Set(rows.flatMap((r) => Object.keys(r)))].slice(0, 10)
-  const [visible, reveal] = useState(false)
-  const params = () => ({ tenant: ns, group, dataId: key })
-  const request = async (kind: string, publish = false) => {
+  const request = async (kind: string) => {
     table([])
     const path =
       kind === 'Queue'
@@ -270,50 +259,12 @@ export function Middleware({ page }: { page: string }) {
         : kind === 'TopicStats'
           ? '/topic/stats.query'
           : routes[page][kind]
-    const query =
-      kind === 'TopicStats'
-        ? { topic: key }
-        : kind === 'Services'
-          ? { pageNo: '1', pageSize: '100', namespaceId: ns, groupName: group }
-          : kind === 'Instances'
-            ? { namespaceId: ns, groupName: group, serviceName: key }
-            : kind === 'History'
-              ? { ...params(), pageNo: '1', pageSize: '50', search: 'accurate' }
-              : kind === 'Config'
-                ? params()
-                : {}
-    const dest = url.replace(/\/$/, '') + path
-    const post = async (write: boolean) =>
-      run({
-        type: 'request',
-        url: dest + (write ? '' : '?' + new URLSearchParams(query as Record<string, string>)),
-        method: write ? 'POST' : 'GET',
-        headers: { ...(auth ? { Authorization: auth } : {}), ...(write ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
-        body: write ? new URLSearchParams({ ...params(), content: draft }).toString() : undefined
-      })
-    if (publish) {
-      if (source !== dest + pretty(params()) || !key || old === draft) throw Error('请读取当前配置后修改')
-      if (
-        !(await useApp.getState().confirm({
-          title: '发布 Nacos 配置？',
-          message: dest + ' ' + ns + ' ' + group,
-          requireText: key,
-          details: [mask(delta(old, draft)).slice(0, 3000)]
-        }))
-      )
-        return
-      if ((await post(false)) !== old) throw Error('远端已变化，请重新读取')
-      if ((await post(true)).trim() !== 'true') throw Error('发布失败')
-      original(draft)
-      return 'OK'
-    }
-    const data = await post(false)
-    if (kind === 'Config') {
-      set(data)
-      original(data)
-      sourceOf(dest + pretty(params()))
-      return mask(data)
-    }
+    const data = await run({
+      type: 'request',
+      url: url.replace(/\/$/, '') + path + (kind === 'TopicStats' ? '?' + new URLSearchParams({ topic: key }) : ''),
+      method: 'GET',
+      headers: auth ? { Authorization: auth } : {}
+    })
     try {
       const v = JSON.parse(data)
       const list = Array.isArray(v) ? v : Array.isArray(v?.data) ? v.data : v?.data?.topicList || v?.pageItems || v?.hosts
@@ -349,26 +300,17 @@ export function Middleware({ page }: { page: string }) {
   }
   return (
     <>
-      <b>{nacos ? 'Nacos v1' : rabbit ? 'RabbitMQ Management' : 'RocketMQ Dashboard'} · HTTP</b>
+      <b>{rabbit ? 'RabbitMQ Management' : 'RocketMQ Dashboard'} · HTTP</b>
       <div className="row">
         <input
           value={url}
           onChange={(e) => {
             base(e.target.value)
             token('')
-            sourceOf('')
           }}
         />
         <input type="password" value={auth} onChange={(e) => token(e.target.value)} placeholder="Authorization · Basic / Bearer" />
       </div>
-      {nacos && (
-        <div className="row">
-          <input value={ns} placeholder="Namespace" onChange={(e) => namespace(e.target.value)} />
-          <input value={group} onChange={(e) => setGroup(e.target.value)} />
-          <input value={key} placeholder="Data ID / Service" onChange={(e) => name(e.target.value)} />
-          <button onClick={() => studio('notes', pretty({ url, ns, group, key }))}>★</button>
-        </div>
-      )}
       <div className="row">
         {Object.keys(routes[page]).map((k) => (
           <button key={k} disabled={busy} onClick={() => void go(() => request(k))}>
@@ -376,28 +318,19 @@ export function Middleware({ page }: { page: string }) {
           </button>
         ))}
       </div>
-      {!nacos && (
-        <div className="row">
-          {rabbit && <input value={vhost} onChange={(e) => host(e.target.value)} placeholder="vhost" />}
-          <input placeholder={rabbit ? 'Queue' : 'Topic'} value={key} onChange={(e) => name(e.target.value)} />
-          <button disabled={!key || busy} onClick={() => void go(() => request(rabbit ? 'Queue' : 'TopicStats'))}>
-            详情
-          </button>
-        </div>
-      )}
-      {source && (
-        <section>
-          <button onClick={() => reveal(!visible)}>{visible ? '隐藏' : '显示原文并编辑'}</button>
-          {visible && <textarea value={draft} onChange={(e) => set(e.target.value)} />}
-          <button disabled={!visible || busy || old === draft} onClick={() => void go(() => request('Config', true))}>
-            发布
-          </button>
-        </section>
-      )}
+      <div className="row">
+        {rabbit && <input value={vhost} onChange={(e) => host(e.target.value)} placeholder="vhost" />}
+        <input placeholder={rabbit ? 'Queue' : 'Topic'} value={key} onChange={(e) => name(e.target.value)} />
+        <button disabled={!key || busy} onClick={() => void go(() => request(rabbit ? 'Queue' : 'TopicStats'))}>
+          详情
+        </button>
+      </div>
       <div className="row">
         <input value={q} placeholder="Filter" onChange={(e) => search(e.target.value)} />
         <button onClick={() => inspect(out)}>JSON</button>
-        <AiAction size="xs" onClick={() => aiDraft(out)}>{aiText('AI.ask')}</AiAction>
+        <AiAction size="xs" onClick={() => aiDraft(out)}>
+          {aiText('AI.ask')}
+        </AiAction>
       </div>
       {!!rows.length && (
         <section>

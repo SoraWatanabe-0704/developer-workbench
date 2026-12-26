@@ -1,4 +1,6 @@
-import {useScope} from '../../studio/state'
+import { useLinks } from '../../studio/services/useLinks'
+import type { ResourceLink } from '@shared/resources'
+import {studio, useScope} from '../../studio/state'
 import { tr } from '../../lib/dbText'
 import { uiText } from '../../lib/i18n'
 import { loadObjects } from '../../lib/tableIndex'
@@ -275,7 +277,7 @@ function DbObjectsList({ connId, database, schema }: { connId: string; database?
   )
 }
 
-function DbDatabaseNode({ conn, database }: { conn: Connection; database: string }): React.JSX.Element {
+function DbDatabaseNode({ conn, database, links }: { links: ResourceLink[]; conn: Connection; database: string }): React.JSX.Element {
   const [expanded, setExpanded] = useState(false)
   const openTab = useApp((s) => s.openTab)
   const activeTabId = useApp((s) => s.activeTabId)
@@ -301,6 +303,12 @@ function DbDatabaseNode({ conn, database }: { conn: Connection; database: string
     <div>
       <TreeItem
         label={database}
+        badge={links.length > 0 && (
+          <button className="rounded bg-primary/10 px-1.5 text-[11px] text-primary" title={links.map(l => l.service).join(', ')}
+            onClick={e => { e.stopPropagation(); studio('resources', undefined, JSON.stringify([conn.id, database])) }}>
+            {new Set(links.map(l => l.service)).size} {tr('服务', 'services')}
+          </button>
+        )}
         depth={1}
         active={active}
         icon={
@@ -324,7 +332,7 @@ function DbDatabaseNode({ conn, database }: { conn: Connection; database: string
   )
 }
 
-function DbConnItem({ conn, onEdit }: { conn: Connection; onEdit: () => void }): React.JSX.Element {
+function DbConnItem({ conn, onEdit, links }: { links: ResourceLink[]; conn: Connection; onEdit: () => void }): React.JSX.Element {
   const openTab = useApp((s) => s.openTab)
   const toast = useApp((s) => s.toast)
   const activeTabId = useApp((s) => s.activeTabId)
@@ -439,7 +447,7 @@ function DbConnItem({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
           {dbs && conn.kind === 'sqlite' && <DbObjectsList connId={conn.id} />}
           {dbs &&
             conn.kind !== 'sqlite' &&
-            dbs.map((d) => <DbDatabaseNode key={d} conn={conn} database={d} />)}
+            dbs.map((d) => <DbDatabaseNode links={links.filter(l => l.database === d)} key={d} conn={conn} database={d} />)}
           {dbs && conn.kind !== 'sqlite' && dbs.length === 0 && <div className="py-1 pl-8 text-[12px] text-muted-foreground">{uiText('DbSidebar.NoDatabasesAvailable')}</div>}
         </div>
       )}
@@ -449,6 +457,7 @@ function DbConnItem({ conn, onEdit }: { conn: Connection; onEdit: () => void }):
 }
 
 export function DatabaseSidebar(): React.JSX.Element {
+  const links = useLinks()
   const connections = useScope().connections
   const [modal, setModal] = useState<{ open: boolean; kind?: Connection['kind']; editId?: string | null }>({ open: false })
   const [compareOpen, setCompareOpen] = useState(false)
@@ -479,7 +488,7 @@ export function DatabaseSidebar(): React.JSX.Element {
             action={<button className="text-[12.5px] font-medium text-primary hover:underline" onClick={() => setModal({ open: true, kind: 'mysql', editId: null })}>{uiText('Common.NewConnection')}</button>}
           />
         ) : (
-          list.map((c) => <DbConnItem key={c.id} conn={c} onEdit={() => setModal({ open: true, editId: c.id })} />)
+          list.map((c) => <DbConnItem links={links.filter(l => l.connectionId === c.id)} key={c.id} conn={c} onEdit={() => setModal({ open: true, editId: c.id })} />)
         )}
       </div>
       <ConnectionModal
@@ -569,7 +578,7 @@ export function ServersSidebar(): React.JSX.Element {
             {list.map((c) => (
               <div key={c.id} data-ssh-row={c.id} onContextMenu={e => {
                 e.preventDefault()
-                setMenu({ id: c.id, x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 60) })
+                setMenu({ id: c.id, x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 96) })
               }}>
                 <SshConnRow conn={c} onEdit={() => setModal({ open: true, editId: c.id })} />
               </div>
@@ -580,6 +589,9 @@ export function ServersSidebar(): React.JSX.Element {
       </div>
       <ConnectionModal open={modal.open} initialKind="ssh" kinds={['ssh']} editId={modal.editId} onClose={() => setModal({ open: false })} />
       {menu && <Menu open onClose={() => setMenu(undefined)} style={{ top: menu.y, left: menu.x, zIndex: 100 }}>
+        <button className="flex w-full items-center gap-2 rounded px-3 py-2 text-xs hover:bg-muted" onClick={() => { studio('nginx', undefined, menu.id); setMenu(undefined) }}>
+          <Server size={14} />Nginx
+        </button>
         <button data-forward-quick className="flex w-full items-center gap-2 rounded px-3 py-2 text-xs hover:bg-muted" onClick={() => openForwards(menu.id)}>
           <ArrowRightLeft size={14} />{uiText('SshExtras.NewForwardingRule')}
         </button>

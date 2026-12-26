@@ -8,7 +8,7 @@ import { tr } from '../lib/dbText'
 export const groups = [
   ['工作空间', 'Workspace', 'tools', 'projects', 'clips', 'notes', 'compare'],
   ['调试', 'Debug', 'mock', 'scenarios', 'proxy', 'openapi', 'es', 'redis', 'rabbit', 'rocket'],
-  ['运维', 'Operations', 'logs', 'monitor', 'batch', 'docker', 'service', 'nacos', 'git'],
+  ['运维', 'Operations', 'logs', 'monitor', 'batch', 'docker', 'service', 'nacos', 'resources', 'nginx', 'git'],
   ['管理', 'Manage', 'tasks', 'schedule', 'backup', 'ai']
 ] as const
 export const pages: Record<string, [string, string]> = {
@@ -30,6 +30,8 @@ export const pages: Record<string, [string, string]> = {
   batch: ['批量 SSH', 'Batch SSH'],
   docker: ['Docker', 'Docker'],
   service: ['本地服务', 'Services'],
+  nginx: ['远程 Nginx', 'Remote Nginx'],
+  resources: ['服务关联', 'Service links'],
   nacos: ['Nacos', 'Nacos'],
   git: ['本地 Git', 'Local Git'],
   tasks: ['后台任务', 'Tasks'],

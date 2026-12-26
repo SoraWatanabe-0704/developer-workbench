@@ -1,3 +1,5 @@
+import { studio } from '../studio/state'
+import { tr } from '../lib/dbText'
 import { uiText } from '../lib/i18n'
 import { useMemo, useState } from 'react'
 import { Copy, Download, Eye, EyeOff, Pencil, PlugZap, Plus, Search, Star, Trash2, Upload } from 'lucide-react'
@@ -152,6 +154,8 @@ export function Connections(): React.JSX.Element {
           </Select>
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <Button variant="ghost" size="sm" onClick={() => studio('nacos')}>Nacos</Button>
+          <Button variant="ghost" size="sm" onClick={() => studio('resources')}>{tr('服务关联', 'Service links')}</Button>
           <Button variant="ghost" size="sm" icon={<Download size={13} />} onClick={() => setIoOpen(true)}>
             {uiText('Connections.ExportImport')}</Button>
           <Button variant="primary" size="sm" icon={<Plus size={13} />} onClick={() => setModal({ open: true, kind: 'mysql' })}>

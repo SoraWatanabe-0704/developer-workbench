@@ -1,5 +1,6 @@
 import type { AppContext } from '../appContext'
 import { DiagramStore } from '../services/diagrams'
+import { registerResources } from './resources'
 import { StudioRuntime } from '../services/studio/runtime'
 import type { Register, ApprovalFor } from './registration'
 
@@ -19,5 +20,6 @@ export function registerWorkspace(ctx: AppContext, h: Register, approvalFor: App
     return true
   })
   const studio = new StudioRuntime(ctx)
+  registerResources(ctx, h, studio)
   h('studio:run', (event, action: import('../../shared/studio').Action) => studio.run(action, approvalFor(event)))
 }
