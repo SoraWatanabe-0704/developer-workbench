@@ -1,3 +1,4 @@
+import { LocalSnapshots } from './LocalSnapshots'
 import { uiText } from '../../lib/i18n'
 import { useState } from 'react'
 import { AlertTriangle, CheckCircle2, Download, Upload } from 'lucide-react'
@@ -119,6 +120,7 @@ export function BackupSection(): React.JSX.Element {
     <div>
       <SectionTitle title={uiText('Common.DataBackup')} desc={uiText('Settings.BackUpOrRestoreConnectionsEnvironments')} />
 
+      <LocalSnapshots />
       <Card>
         <div className="mb-3 text-[13px] font-semibold">{uiText('Common.Export')}</div>
         <label className="mb-3 flex items-start gap-2 rounded-lg border border-border bg-panel p-3 text-[12px] leading-relaxed text-muted-foreground">

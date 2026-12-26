@@ -1,5 +1,5 @@
 import { openDiagram } from '../diagram/open'
-import {useScope,useStudio,studio,title,pages,known} from '../studio/state'
+import {useScope,useStudio,studio,groupTitle,title,pages,known} from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { indexedTables, loadObjects } from '../lib/tableIndex'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -205,7 +205,7 @@ export function CommandPalette(): React.JSX.Element | null {
 
   const results = useMemo((): PaletteItem[] => {
     const extras:PaletteItem[]=[
-      ...Object.keys(pages).map(key=>({id:'!'+key,title:title(key),subtitle:key,group:'Tools',run:()=>studio(key)})),
+      ...Object.keys(pages).map(key=>({id:'!'+key,title:title(key),subtitle:groupTitle(key)+' · '+key,group:'Tools',run:()=>studio(key)})),
       ...clips.filter(c=>!p||!c.project||c.project===p.id).map(c=>({id:'~'+c.id,title:c.name,subtitle:c.tags,group:c.kind,run:()=>studio(c.kind==='Markdown'?'notes':'clips',undefined,c.id)})),
       ...[...known].filter(([,v])=>connections.some(c=>c.id===v.tab.params.connectionId)).map(([id,v])=>({id,title:v.title,subtitle:v.tab.title,group:id[0],run:()=>openTab(v.tab)}))
     ]

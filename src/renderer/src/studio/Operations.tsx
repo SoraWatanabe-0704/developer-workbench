@@ -5,7 +5,7 @@ import type { WorkspaceTab } from '@shared/types'
 import { mask } from '@shared/studio'
 import { useApp } from '../store/appStore'
 import { api } from '../lib/utils'
-import { aiDraft, download, inspect, pretty, studio, useScope, useStudio, error } from './state'
+import { aiDraft, download, inspect, pretty, studio, useScope, useField, useDraft, error } from './state'
 import { useAction } from './Manage'
 import Runner from './worker?worker'
 const linux =
@@ -17,24 +17,27 @@ export function Operations({ tab }: { tab: WorkspaceTab }) {
     batch = page === 'batch',
     redis = page === 'redis'
   const { connections } = useScope()
-  const { drafts } = useStudio()
+  const draft = useDraft(tab)
   const all = useApp((s) => s.connections)
   const kind = es ? 'elasticsearch' : redis ? 'redis' : 'ssh'
-  const [id, choose] = useState(tab.params.title || connections.find((c) => c.kind === kind)?.id || '')
-  const [other, target] = useState(''),
-    [group, setGroup] = useState(''),
-    [ttl, expire] = useState(3600)
-  const [picked, pick] = useState<string[]>([])
-  const [text, set] = useState(drafts[tab.id] ?? (batch ? 'uptime' : es ? 'logs-*' : '')),
-    [q, query] = useState(''),
-    [level, filter] = useState(''),
-    [mins, range] = useState(15)
-  const [regex, pattern] = useState(''),
+  const [id, choose] = useField(
+    'connection',
+    all.find((c) => c.id === tab.params.title && c.kind === kind)?.id || connections.find((c) => c.kind === kind)?.id || ''
+  )
+  const [other, target] = useField('other', ''),
+    [group, setGroup] = useField('group', ''),
+    [ttl, expire] = useField('ttl', 3600)
+  const [picked, pick] = useField<string[]>('picked', [])
+  const [text, set] = useField('text', draft?.text ?? (batch ? 'uptime' : es ? 'logs-*' : '')),
+    [q, query] = useField('q', ''),
+    [level, filter] = useField('level', ''),
+    [mins, range] = useField('mins', 15)
+  const [regex, pattern] = useField('regex', ''),
     [matched, hits] = useState(''),
     [follow, watch] = useState(false)
-  const [samples, sample] = useState<number[]>([]),
-    [threshold, alert] = useState(85)
-  const { go, busy, out, set: show } = useAction()
+  const [samples, sample] = useField<number[]>('samples', []),
+    [threshold, alert] = useField('threshold', 85)
+  const { go, busy, out, set: show } = useAction(true)
   const stop = useRef(false)
   useEffect(
     () => () => {
@@ -177,7 +180,8 @@ export function Operations({ tab }: { tab: WorkspaceTab }) {
     if (!key) throw Error('请输入 Key')
     const source = all.find((c) => c.id === id),
       dest = all.find((c) => c.id === other)
-    const prod = (cid?: string | null) => useApp.getState().environments.some((e) => e.id === cid && (e.isProduction || e.type === 'production'))
+    const prod = (cid?: string | null) =>
+      useApp.getState().environments.some((e) => e.id === cid && (e.isProduction || e.type === 'production'))
     if (action === 'TTL') {
       if (!Number.isInteger(ttl) || ttl < 1 || lines.length > 100) throw Error('TTL 需为正整数，最多 100 个 Key')
       if (
@@ -202,8 +206,7 @@ export function Operations({ tab }: { tab: WorkspaceTab }) {
       const src = await api.redis.getKey(id, key)
       if (action === 'Compare') {
         const dst = await api.redis.getKey(other, key)
-        useStudio.setState({ compare: pretty(dst.value) })
-        studio('compare', pretty(src.value))
+        studio('compare', pretty(src.value), undefined, { right: pretty(dst.value) })
         return
       }
       if (prod(dest.environmentId) || src.value.kind !== 'string' || src.truncated || src.ttl === 0)
@@ -214,7 +217,11 @@ export function Operations({ tab }: { tab: WorkspaceTab }) {
     if (!/^[\w:./-]+$/.test(key) || (action === 'Create group' && !/^[\w.-]+$/.test(group))) throw Error('请输入有效 Key / 消费组')
     if (action === 'Create group' && !(await confirm({ title: '创建 Stream 消费组？', message: key + ' → ' + group }))) return
     const command =
-      action === 'Groups' ? 'XINFO GROUPS ' + key : action === 'Memory' ? 'MEMORY USAGE ' + key : 'XGROUP CREATE ' + key + ' ' + group + ' $'
+      action === 'Groups'
+        ? 'XINFO GROUPS ' + key
+        : action === 'Memory'
+          ? 'MEMORY USAGE ' + key
+          : 'XGROUP CREATE ' + key + ' ' + group + ' $'
     const res = await api.redis.executeCommand(id, command, true)
     return mask(res.formatted || res.error || '')
   }
@@ -327,7 +334,9 @@ export function Operations({ tab }: { tab: WorkspaceTab }) {
         <input placeholder="Regex" value={regex} onChange={(e) => pattern(e.target.value)} />
         <button onClick={() => download('logs.txt', visible)}>↓</button>
         <button onClick={() => inspect(visible)}>JSON</button>
-        <AiAction size="xs" onClick={() => aiDraft('分析以下输出\n' + visible)}>{aiText('AI.output')}</AiAction>
+        <AiAction size="xs" onClick={() => aiDraft('分析以下输出\n' + visible)}>
+          {aiText('AI.output')}
+        </AiAction>
       </div>
       {matched && <pre>{matched}</pre>}
       <pre ref={output}>{visible}</pre>

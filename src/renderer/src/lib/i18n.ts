@@ -49,7 +49,7 @@ export function uiText(key: keyof typeof zh, ...values: unknown[]): string {
 const messages: Record<Locale, Record<string, string>> = {
   'zh-CN': {
     'nav.diagram': '绘图设计',
-    'nav.studio': '开发工具箱',
+    'nav.studio': '开发中心',
     'nav.dashboard': '首页',
     'nav.database': '数据库',
     'nav.servers': '服务器',
@@ -107,7 +107,7 @@ const messages: Record<Locale, Record<string, string>> = {
   },
   'zh-TW': {
     'nav.diagram': '繪圖設計',
-    'nav.studio': '開發工具箱',
+    'nav.studio': '開發中心',
     'nav.dashboard': '首頁',
     'nav.database': '資料庫',
     'nav.servers': '伺服器',
@@ -165,7 +165,7 @@ const messages: Record<Locale, Record<string, string>> = {
   },
   'en-US': {
     'nav.diagram': 'Diagrams',
-    'nav.studio': 'Toolbox',
+    'nav.studio': 'Developer center',
     'nav.dashboard': 'Home',
     'nav.database': 'Databases',
     'nav.servers': 'Servers',
@@ -223,7 +223,7 @@ const messages: Record<Locale, Record<string, string>> = {
   },
   'ja-JP': {
     'nav.diagram': '図面デザイン',
-    'nav.studio': '開発ツールボックス',
+    'nav.studio': '開発センター',
     'nav.dashboard': 'ホーム',
     'nav.database': 'データベース',
     'nav.servers': 'サーバー',

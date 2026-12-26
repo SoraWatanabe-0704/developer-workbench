@@ -5,6 +5,7 @@ directories:
   buildResources: build
   output: release
 afterPack: scripts/afterPack.js
+afterSign: scripts/verify-mac.cjs
 files:
   - out/**
   - resources/**
@@ -19,6 +20,9 @@ npmRebuild: true
 win:
   target:
     - nsis
+  signtoolOptions:
+    signingHashAlgorithms: [sha256]
+    rfc3161TimeStampServer: http://timestamp.digicert.com
   artifactName: ${productName}-${version}-setup.${ext}
 nsis:
   oneClick: false
@@ -30,7 +34,14 @@ mac:
     - zip
   category: public.app-category.developer-tools
   artifactName: ${productName}-${version}-${arch}.${ext}
-  hardenedRuntime: false
+  # Local builds use an ad-hoc identity. release:mac overrides this with the team's Developer ID.
+  identity: '-'
+  type: distribution
+  hardenedRuntime: true
+  entitlements: build/local-mac.plist
+  entitlementsInherit: build/local-mac.plist
+  notarize: false
+  strictVerify: true
   gatekeeperAssess: false
 linux:
   target:

@@ -9,7 +9,7 @@ import { api } from '../lib/utils'
 import { tr } from '../lib/dbText'
 import { useApp } from '../store/appStore'
 import { read, json, toolNames } from './transforms'
-import { useField, aiDraft, download, error, pretty, run, save, studio, useStudio } from './state'
+import { useDraft, useField, aiDraft, download, error, pretty, run, save, studio, useStudio } from './state'
 import Runner from './worker?worker'
 function tree(v: unknown, path: string, q: string, level = 0): React.ReactNode {
   const leaf = typeof v !== 'object' || v === null || isLosslessNumber(v)
@@ -43,7 +43,7 @@ function tree(v: unknown, path: string, q: string, level = 0): React.ReactNode {
     </details>
   )
 }
-function Viewer({ out, plain }: { out: string; plain: boolean }) {
+function Viewer({ out, plain, compare = true }: { out: string; plain: boolean; compare?: boolean }) {
   const [mode, setMode] = useState('Code'),
     [q, query] = useState('')
   const data = useMemo(() => {
@@ -70,8 +70,14 @@ function Viewer({ out, plain }: { out: string; plain: boolean }) {
         <input value={q} placeholder={tr('筛选结果', 'Filter')} onChange={(e) => query(e.target.value)} />
         <button onClick={() => void navigator.clipboard.writeText(out)}>{tr('复制', 'Copy')}</button>
         <button onClick={() => download('output.txt', out)}>↓</button>
-        <button onClick={() => studio('compare', out)}>Diff</button>
-        <AiAction size="xs" onClick={() => aiDraft(out)}>{aiText('AI.ask')}</AiAction>
+        {compare && (
+          <button disabled={!out} onClick={() => studio('compare', out)}>
+            Diff
+          </button>
+        )}
+        <AiAction size="xs" onClick={() => aiDraft(out)}>
+          {aiText('AI.ask')}
+        </AiAction>
       </div>
       {plain || data === null || mode === 'Code' || out.length > 120000 ? (
         <pre>
@@ -111,12 +117,13 @@ function Viewer({ out, plain }: { out: string; plain: boolean }) {
 }
 export function Tools({ tab }: { tab: WorkspaceTab }) {
   const diff = tab.params.path === 'compare'
-  const { library, drafts, compare } = useStudio()
+  const library = useStudio((s) => s.library)
+  const draft = useDraft(tab)
   const [kind, select] = useState(diff ? 'diff' : tab.params.title || 'JSON')
-  const [text, set] = useField(tab.id, 'text', drafts[tab.id] ?? ''),
-    [opt, option] = useField(tab.id, 'opt', diff ? compare : ''),
-    [out, result] = useField(tab.id, 'result', ''),
-    [qr, setQR] = useState('')
+  const [text, set] = useField('text', draft?.text ?? ''),
+    [opt, option] = useField('opt', diff ? (draft?.right ?? '') : ''),
+    [out, result] = useField('result', ''),
+    [qr, setQR] = useField('qr', '')
   const [msg, fail] = useState(''),
     [busy, wait] = useState(false),
     [q, search] = useState('')
@@ -167,6 +174,7 @@ export function Tools({ tab }: { tab: WorkspaceTab }) {
     }
   }
   const change = (s: string) => {
+    search('')
     select(s)
     result('')
     option('')
@@ -189,42 +197,39 @@ export function Tools({ tab }: { tab: WorkspaceTab }) {
             }}
             onChange={(e) => search(e.target.value)}
           />
-          <select value={kind} onChange={(e) => change(e.target.value)}>
+          <select disabled={busy} aria-label={tr('格式与转换', 'Converters')} value={kind} onChange={(e) => change(e.target.value)}>
             {toolNames
               .filter((x) => x === kind || x.toLowerCase().includes(q.toLowerCase()))
               .map((k) => (
                 <option key={k}>{k}</option>
               ))}
           </select>
-          <button onClick={() => void save((l) => ({ favorites: fav ? l.favorites.filter((x) => x !== kind) : [...l.favorites, kind] }))}>
+          <button
+            title={tr('收藏', 'Favorite')}
+            aria-pressed={fav}
+            onClick={() => void save((l) => ({ favorites: fav ? l.favorites.filter((x) => x !== kind) : [...l.favorites, kind] }))}
+          >
             {fav ? '★' : '☆'}
           </button>
-          {[...new Set([...library.favorites, ...library.recent])].slice(0, 7).map((k) => (
-            <button key={k} onClick={() => change(k)}>
-              {k}
-            </button>
-          ))}
-        </div>
-      )}
-      {!diff && (
-        <div className="row">
-          {(q ? matches : ['JSON', 'SQL', 'Base64', 'JWT', 'Time', 'Cron', 'Regex', 'UUID', 'QR', 'CIDR']).map((k) => (
-            <button
-              key={k}
-              aria-pressed={k === kind}
-              disabled={busy}
-              onClick={() => {
-                change(k)
-                search('')
-              }}
-            >
-              {k}
-            </button>
-          ))}
+          {(q ? matches : [...new Set([...library.favorites, ...library.recent, 'JSON', 'SQL', 'Base64', 'JWT', 'Time', 'Cron'])])
+            .filter((k) => k !== kind && toolNames.includes(k))
+            .slice(0, 6)
+            .map((k) => (
+              <button
+                key={k}
+                aria-pressed={k === kind}
+                disabled={busy}
+                onClick={() => {
+                  change(k)
+                  search('')
+                }}
+              >
+                {k}
+              </button>
+            ))}
         </div>
       )}
       <div className="row">
-        <b>{kind}</b>
         {!diff && ['Regex', 'JSON', 'Time', 'Cron'].includes(kind) && (
           <input
             value={opt}
@@ -235,6 +240,29 @@ export function Tools({ tab }: { tab: WorkspaceTab }) {
         <button className="action" disabled={busy} onClick={() => void execute()}>
           {busy ? '…' : tr('运行', 'Run')}
         </button>
+        {kind === 'JSON' && (
+          <button
+            onClick={() => {
+              try {
+                set(
+                  json(
+                    parse(text, (_, v) => {
+                      if (typeof v === 'string' && /^\s*[\[{]/.test(v))
+                        try {
+                          return read(v)
+                        } catch {}
+                      return v
+                    })
+                  )
+                )
+              } catch (e) {
+                error(e)
+              }
+            }}
+          >
+            {tr('展开嵌套字符串', 'Expand JSON strings')}
+          </button>
+        )}
         <button onClick={() => toggle(!hide)}>{hide ? tr('显示原文', 'Reveal') : tr('脱敏', 'Mask')}</button>
         <button
           onClick={() => {
@@ -246,11 +274,24 @@ export function Tools({ tab }: { tab: WorkspaceTab }) {
           ↶ {tr('作为输入', 'Reuse')}
         </button>
         <button onClick={() => studio('clips', text)}>{tr('存为片段', 'Snippet')}</button>
+        <label className="inline-flex items-center gap-1.5">
+          <input
+            type="checkbox"
+            checked={library.mask}
+            onChange={(e) => {
+              const value = e.target.checked
+              toggle(value)
+              void save(() => ({ mask: value })).catch(error)
+            }}
+          />
+          {tr('默认脱敏', 'Mask by default')}
+        </label>
         {diff && (
           <button
             onClick={() => {
               set(opt)
               option(text)
+              result('')
             }}
           >
             ⇄
@@ -273,50 +314,13 @@ export function Tools({ tab }: { tab: WorkspaceTab }) {
           onChange={(e) => set(e.target.value)}
         />
         {diff ? (
-          <textarea
-            placeholder="B"
-            value={opt}
-            onChange={(e) => {
-              option(e.target.value)
-              useStudio.setState({ compare: e.target.value })
-            }}
-          />
+          <textarea placeholder="B" value={opt} onChange={(e) => option(e.target.value)} />
         ) : (
           <section>{qr ? <img src={qr} /> : <Viewer out={hide ? mask(out) : out} plain={kind !== 'JSON'} />}</section>
         )}
       </div>
-      {diff && <Viewer out={hide ? mask(out) : out} plain />}
+      {diff && <Viewer out={hide ? mask(out) : out} plain compare={false} />}
       {msg && <pre className="text-destructive">{msg}</pre>}
-      {kind === 'JSON' && (
-        <div className="row">
-          {['JSON → Java', 'JSON → TS', 'JSON → YAML'].map((k) => (
-            <button key={k} onClick={() => change(k)}>
-              {k}
-            </button>
-          ))}
-          <button
-            onClick={() => {
-              try {
-                set(
-                  json(
-                    parse(text, (_, v) => {
-                      if (typeof v === 'string' && /^\s*[\[{]/.test(v))
-                        try {
-                          return read(v)
-                        } catch {}
-                      return v
-                    })
-                  )
-                )
-              } catch (e) {
-                error(e)
-              }
-            }}
-          >
-            {tr('展开嵌套字符串', 'Expand JSON strings')}
-          </button>
-        </div>
-      )}
     </>
   )
 }

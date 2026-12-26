@@ -131,7 +131,7 @@ ORDER BY order_count DESC;
 
 ## 绘图设计
 
-从左侧导航栏或开发工具箱打开 **绘图设计**，选择 **模板 → 微服务架构**。画布会展示 API 网关、用户服务、订单服务与 Redis、MySQL、Kafka 之间的连接。
+从左侧导航栏打开 **绘图设计**，也可以在开发中心搜索「绘图」，选择 **模板 → 微服务架构**。画布会展示 API 网关、用户服务、订单服务与 Redis、MySQL、Kafka 之间的连接。
 
 ![微服务架构模板，左侧是图形与组件，右侧画布展示服务及其连接](docs/screenshots/architecture-zh.png)
 
@@ -178,10 +178,23 @@ ORDER BY order_count DESC;
 
 点击左侧扳手图标，或按 `Mod+Shift+U`。在「设置 → 快捷键」中可以选择允许后台唤起。双击 Shift 打开搜索，使用 `@` 查连接、`#` 查表、`:` 查字段、`/` 查 API、`$` 查 Redis、`◉` 查 Kafka、`!` 查工具、`~` 查片段、`>` 查命令。资源建议使用本地记录和已浏览的缓存，加载未访问过的表需要主动选择连接。
 
+开发中心分为工作空间、调试与数据、服务与运维。点击侧栏分组会回到上次使用的视图，点击页头按钮可在同一个标签内切换。也可以在侧栏按原工具名搜索，例如「场景测试」或「批量 SSH」。
+
+| 入口 | 包含的功能 |
+| --- | --- |
+| 开发工具箱 | 格式与转换、数据对比 |
+| 片段与笔记 | 统一搜索，按全部、片段或笔记筛选 |
+| 接口调试 | Mock 服务、HTTP 调试代理、场景测试、接口文档 |
+| 数据诊断、消息队列 | 数据诊断支持 Redis 和 ES，消息队列支持 RabbitMQ 和 RocketMQ |
+| 服务器运维、容器与进程 | 前者提供实时日志、服务器监控和批量 SSH，后者管理 Docker 与本地服务 |
+| 任务中心 | 后台任务、定时任务 |
+
+在「设置 → AI」调整模块模型、Token 和费用预算，在「设置 → 数据与备份」管理本机快照、手动导入导出和应用更新。原来的「模型与预算」「备份与更新」仍可通过搜索打开。
+
 - **项目与环境**。在「我的项目」关联连接和 API 集合，填写字符串变量、AI 草稿上下文、布局及环境映射。底部切换器影响新操作，已打开的标签继续使用原连接。项目筛选方便组织资源，实际权限取决于连接和目标服务。标签栏支持拖动排序、颜色标记、固定、跨模块分屏及 `Mod+Shift+T` 恢复关闭的标签。
 - **工具箱**。选中文本按 `Mod+Shift+J`，或按住 Alt 双击数据网格单元格，送到 JSON 工具。支持保留长整数的格式化、树和表格、复制路径、JSONPath 路径选择、展开字符串、Java 与 TypeScript 字段草稿、编码、时间、Cron、正则、二维码和文本对比。JWT 仅解码。DNS 需要联网。脱敏针对常见字段，导出或发送给 AI 前请检查原文。
 - **片段与笔记**。用 `{{name}}` 引用变量，`{{uuid}}` 和 `{{now}}` 生成动态值。支持标签、收藏、历史版本、JSON 导入导出。片段插入编辑器，Shell 复制到剪贴板。片段文件以明文导出。AI 草稿需自行核对并发送。模型路由应用于普通对话，美元预算依赖已配置的模型价格。
-- **HTTP**。从 API 集合生成 Mock 规则，或直接启动后请求 `http://127.0.0.1:9081/ping`。规则支持 `method`、`path`、`query`、`contains`、`delay`、`status` 和 JSON `body`。调试代理向指定目标转发未匹配的 HTTP 请求，包括 Authorization 头。两者仅监听本机，任务中心可停止。场景按数组顺序执行，使用 `"extract":{"id":"$.data.id"}` 和 `{{id}}` 串联请求，状态或断言失败即停止。「接口文档」可搜索集合、打开请求和导出 OpenAPI。
+- **接口调试**。从 API 集合生成 Mock 规则，或直接启动后请求 `http://127.0.0.1:9081/ping`。规则支持 `method`、`path`、`query`、`contains`、`delay`、`status` 和 JSON `body`。调试代理向指定目标转发未匹配的 HTTP 请求，包括 Authorization 头。两者仅监听本机，任务中心可停止。场景按数组顺序执行，使用 `"extract":{"id":"$.data.id"}` 和 `{{id}}` 串联请求，状态或断言失败即停止。「接口文档」可搜索集合、打开请求和导出 OpenAPI。
 - **排障与运维**。SFTP 选中文件后点 Tail 跟随日志，最多同时读取 8 个路径。服务器监控通过 SSH 手动采样 Linux 指标。批量 SSH 逐台确认。ES 日志搜索使用 `@timestamp`。Redis 支持前缀浏览、收藏、修改前对比、原子旧值校验、批量 TTL 和 Stream 消费组查看与创建。跨连接复制仅支持 String，拒绝生产目标和已有 Key。
 - **本地服务与计划**。本地进程使用绝对工作目录、可执行文件和参数数组，启动前检查依赖和端口。任务中心可查看日志和停止进程。Git 使用本地命令行只读查看，Docker 需要本地或 SSH 目标的 Docker CLI。定时任务仅在应用运行时执行，支持五段 Cron 的加密快照、端口检查、更新检查，并可查看现有 SQL 计划。
 - **恢复与更新**。快照保存到用户数据目录下的 `snapshots`，保留最近 10 份，包含连接凭证和个人库，依赖原设备密钥。恢复时按 ID 补回缺失记录，替换个人库及设置，保留现有主机信任记录。手动导出文件与自动快照的内容不同。打包版可用 `WORKBENCH_UPDATE_URL` 配置可信 HTTPS generic 发布源，需配套平台更新元数据和安装包。安装更新前会确认重启。
@@ -375,12 +388,19 @@ npm start
 
 | 命令 | 产物 |
 | --- | --- |
-| `npm run dist` | 当前平台的安装包，输出到 `release/` |
+| `npm run dist` | 当前平台的本地测试包 |
 | `npm run dist:win` | Windows NSIS 安装程序 |
-| `npm run dist:mac` | macOS DMG 和 ZIP |
+| `npm run dist:mac` | macOS 本机临时签名的应用、DMG 和 ZIP，位于 `release/local/` |
+| `npm run release:mac` | Developer ID 签名、Apple 公证及票据验证 |
+| `npm run release:win` | Windows Authenticode 签名、时间戳及发布者验证 |
 | `npm run dist:linux` | Linux AppImage |
 
-原生模块和代码签名依赖目标平台，建议在对应操作系统或 CI 运行器中打包。正式分发前请配置签名，macOS 还需公证。详见 [electron-builder.yml](electron-builder.yml)。
+### 正式分发
+
+在对应系统上运行 `release:mac` 或 `release:win`，仅分发命令成功后生成的 `release/signed/` 产物。签名和公证凭据通过系统钥匙串、证书存储或进程环境变量提供。请勿将私钥、密码或证书文件提交到仓库。
+
+- **macOS** 在钥匙串中安装带私钥的 [Developer ID Application 证书](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)，设置 `APPLE_TEAM_ID`。可运行 `xcrun notarytool store-credentials workbench` 按提示保存公证凭据，再设置 `APPLE_KEYCHAIN_PROFILE=workbench`。也支持 App Store Connect 的 `APPLE_API_KEY`、`APPLE_API_KEY_ID` 和 `APPLE_API_ISSUER`。构建会向 Apple 提交应用和 DMG 进行[公证](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)，ZIP 包含附有公证票据的应用。
+- **Windows** 设置 `WIN_CSC_SUBJECT_NAME` 选择 Windows 证书存储中的代码签名证书。若证书提供商允许使用 PFX，可设置 `WIN_CSC_LINK` 和 `WIN_CSC_KEY_PASSWORD`。构建会检查应用和 NSIS 安装程序的签名、时间戳及签名者是否一致。[SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) 仍可能对新文件显示信誉提示。
 
 ### 代码目录
 
@@ -405,7 +425,7 @@ npm start
 
 **macOS 提示应用已损坏或无法打开怎么办？**
 
-先核实安装包来源和完整性。对于自己构建的应用，检查打包与签名日志，必要时在本机重新打包。分发给其他用户时请使用已签名和公证的版本。
+自己构建时，运行 `npm run dist:mac`，退出旧版本，从 `release/local/mac-arm64/`（Intel 为 `release/local/mac/`）打开新应用。构建会执行 `codesign --verify --deep --strict`。从外部下载的包若提示损坏，请核实来源并重新获取签名、公证过的版本。
 
 ## 项目文档与许可
 

@@ -25,7 +25,7 @@ import { useT } from '../lib/i18n'
 
 const ITEMS: { key: ModuleKey; i18n: string; fallback: string; icon: React.ReactNode }[] = [
   { key: 'dashboard', i18n: 'nav.dashboard', fallback: '首页', icon: <LayoutDashboard size={18} /> },
-  { key: 'studio', i18n: 'nav.studio', fallback: '开发工具箱', icon: <Wrench size={18} /> },
+  { key: 'studio', i18n: 'nav.studio', fallback: '开发中心', icon: <Wrench size={18} /> },
   { key: 'diagram', i18n: 'nav.diagram', fallback: '绘图设计', icon: <Shapes size={18} /> },
   { key: 'database', i18n: 'nav.database', fallback: '数据库', icon: <Database size={18} /> },
   { key: 'servers', i18n: 'nav.servers', fallback: '服务器', icon: <Server size={18} /> },

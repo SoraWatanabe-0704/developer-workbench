@@ -8,3 +8,7 @@ dist/
 coverage/
 smoke/
 package-mac-arm64.sh
+*.p12
+*.pfx
+*.p8
+electron-builder.env

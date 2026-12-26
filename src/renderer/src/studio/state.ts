@@ -1,44 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
 import { initialLibrary, mask, type Library, type Project } from '@shared/studio'
 import type { Connection, WorkspaceTab } from '@shared/types'
 import { api, errMsg } from '../lib/utils'
 import { useApp } from '../store/appStore'
 import { tr } from '../lib/dbText'
-export const groups = [
-  ['工作空间', 'Workspace', 'tools', 'projects', 'clips', 'notes', 'compare'],
-  ['调试', 'Debug', 'mock', 'scenarios', 'proxy', 'openapi', 'es', 'redis', 'rabbit', 'rocket'],
-  ['运维', 'Operations', 'logs', 'monitor', 'batch', 'docker', 'service', 'nacos', 'resources', 'nginx', 'git'],
-  ['管理', 'Manage', 'tasks', 'schedule', 'backup', 'ai']
-] as const
-export const pages: Record<string, [string, string]> = {
-  tools: ['开发工具箱', 'Toolbox'],
-  projects: ['我的项目', 'Projects'],
-  clips: ['片段库', 'Snippets'],
-  notes: ['开发笔记', 'Notes'],
-  compare: ['数据对比', 'Compare'],
-  mock: ['Mock 服务', 'Mock server'],
-  scenarios: ['场景测试', 'Scenarios'],
-  proxy: ['HTTP 调试代理', 'HTTP proxy'],
-  openapi: ['接口文档', 'OpenAPI'],
-  es: ['ES 日志', 'ES logs'],
-  redis: ['Redis 工具', 'Redis tools'],
-  rabbit: ['RabbitMQ', 'RabbitMQ'],
-  rocket: ['RocketMQ', 'RocketMQ'],
-  logs: ['实时日志', 'Live logs'],
-  monitor: ['服务器监控', 'Monitoring'],
-  batch: ['批量 SSH', 'Batch SSH'],
-  docker: ['Docker', 'Docker'],
-  service: ['本地服务', 'Services'],
-  nginx: ['远程 Nginx', 'Remote Nginx'],
-  resources: ['服务关联', 'Service links'],
-  nacos: ['Nacos', 'Nacos'],
-  git: ['本地 Git', 'Local Git'],
-  tasks: ['后台任务', 'Tasks'],
-  schedule: ['定时任务', 'Schedules'],
-  backup: ['备份与更新', 'Recovery'],
-  ai: ['模型与预算', 'AI routing']
-}
+import { openDiagram } from '../diagram/open'
+import { destinations, pages, rootLabel, rootOf } from './navigation'
+export { pages } from './navigation'
+export const groupTitle = (page: string) => tr(...rootLabel(page))
 export const title = (key: string) => tr(...(pages[key] || pages.tools))
 export const run = api.studio.run
 export function error(e: unknown) {
@@ -53,8 +23,7 @@ interface State {
   split: string
   vertical: boolean
   max: boolean
-  drafts: Record<string, string>
-  compare: string
+  drafts: Record<string, { page: string; text: string; right?: string }>
   ready: boolean
 }
 export const useStudio = create<State>(() => ({
@@ -67,7 +36,6 @@ export const useStudio = create<State>(() => ({
   vertical: false,
   max: false,
   drafts: {},
-  compare: '',
   ready: false
 }))
 export const project = () => useStudio.getState().library.projects.find((p) => p.id === useStudio.getState().current)
@@ -92,15 +60,54 @@ export function save(change: (lib: Library) => Partial<Library>) {
   })
   return result
 }
-export function studio(key = 'tools', text?: string, path?: string) {
+export function changeView(tab: WorkspaceTab, page: string) {
+  if (tab.params.path === page || rootOf(tab.params.path || 'tools') !== rootOf(page)) return
+  useApp
+    .getState()
+    .updateTab(tab.id, {
+      ...(tab.title === title(tab.params.path || 'tools') ? { title: title(page) } : {}),
+      params: { ...tab.params, path: page }
+    })
+}
+
+export function useDraft(tab: WorkspaceTab) {
+  const draft = useStudio((s) => s.drafts[tab.id])
+  return draft?.page === tab.params.path ? draft : undefined
+}
+
+// Rail entries resume the previous view. Explicit links select the requested mode.
+// Do not reuse a seeded editor for an unrelated tool invocation.
+export function studio(key = 'tools', text?: string, path?: string, options?: { resume?: boolean; right?: string; fresh?: boolean }) {
   const st = useApp.getState()
-  const existing = st.tabs.find((t) => t.type === 'studio' && t.params.path === key && t.params.title === path)
-  if (existing && text === undefined) {
-    st.setActiveTab(existing.id)
-    return existing.id
+  if (key === 'diagram') return openDiagram()
+  if (destinations[key]) {
+    st.setSettingsPath(destinations[key])
+    st.setActiveModule('settings')
+    return
   }
-  const id = st.openTab({ type: 'studio', title: title(key), params: { path: key, title: path } })
-  if (text !== undefined) useStudio.setState((s) => ({ drafts: { ...s.drafts, [id]: text } }))
+  if (text === undefined && !options?.fresh) {
+    const drafts = useStudio.getState().drafts
+    const candidates = st.tabs.filter(
+      (t) =>
+        t.type === 'studio' &&
+        !drafts[t.id] &&
+        (path !== undefined
+          ? t.params.path === key && t.params.title === path
+          : rootOf(t.params.path || 'tools') === rootOf(key) && (!t.params.title || rootOf(key) === 'tools'))
+    )
+    const existing = candidates.find((t) => t.id === st.activeTabId) ?? candidates.find((t) => t.params.path === key) ?? candidates[0]
+    if (existing) {
+      if (!options?.resume) changeView(existing, key)
+      st.setActiveTab(existing.id)
+      return existing.id
+    }
+  }
+  const id = st.openTab({
+    type: 'studio',
+    title: text !== undefined || path !== undefined ? title(key) : groupTitle(key),
+    params: { path: key, title: path }
+  })
+  if (text !== undefined) useStudio.setState((s) => ({ drafts: { ...s.drafts, [id]: { page: key, text, right: options?.right } } }))
   return id
 }
 export function reopen() {
@@ -167,16 +174,20 @@ export function splitTab(t: WorkspaceTab, vertical: boolean) {
   useStudio.setState({ split: t.id, vertical, max: false })
 }
 // Editor drafts stay in memory until the tab closes. Never write tool input to session storage.
+export const ViewContext = createContext({ tabId: '', page: '' })
 const fields = new Map<string, Map<string, unknown>>()
-export function useField<T>(id: string, key: string, initial: T | (() => T)) {
+export function useField<T>(name: string, initial: T | (() => T), remember = true) {
+  const { tabId: id, page } = useContext(ViewContext)
+  const key = page + ':' + name
   const pair = useState<T>(() =>
-    fields.get(id)?.has(key) ? (fields.get(id)!.get(key) as T) : initial instanceof Function ? initial() : initial
+    remember && fields.get(id)?.has(key) ? (fields.get(id)!.get(key) as T) : initial instanceof Function ? initial() : initial
   )
   const value = pair[0]
   useEffect(() => {
+    if (!remember || !id) return
     if (!fields.has(id)) fields.set(id, new Map())
     fields.get(id)!.set(key, value)
-  }, [id, key, value])
+  }, [id, key, value, remember])
   return pair
 }
 useApp.subscribe((state, prev) => {

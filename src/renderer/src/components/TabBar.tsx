@@ -204,7 +204,7 @@ export function TabBar(): React.JSX.Element {
         <button
           type="button"
           title={activeModule==="diagram"?"New diagram":activeModule==="studio"?"Toolbox":activeModule === "kafka" ? "Kafka" : activeModule === "database" ? uiText('Common.NewSqlEditor') : uiText('TabBar.NewTerminalTab')}
-          onClick={() => activeModule==='diagram'?openDiagram():activeModule==='studio'?studio():activeModule === 'kafka'
+          onClick={() => activeModule==='diagram'?openDiagram():activeModule==='studio'?studio('tools',undefined,undefined,{fresh:true}):activeModule === 'kafka'
             ? useApp.getState().openTab({ type: 'kafka', title: 'Kafka', params: { connectionId: moduleTabs.find(t => t.id === activeTabId)?.params.connectionId } })
             : activeModule === 'database'
             ? useApp.getState().openTab({ type: 'sql', title: uiText('Common.SqlEditor'), params: {} })

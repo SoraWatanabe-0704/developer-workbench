@@ -1,38 +1,114 @@
-import { openDiagram } from '../diagram/open'
-import { useMemo, useState } from 'react'
-import { Activity, Columns2, Rows2, Search, Maximize2 } from 'lucide-react'
+import { useState } from 'react'
+import {
+  Activity,
+  Columns2,
+  Rows2,
+  Search,
+  Maximize2,
+  X,
+  Braces,
+  Folders,
+  NotebookText,
+  GitBranch,
+  Cable,
+  Database,
+  MessagesSquare,
+  Server,
+  Boxes,
+  Network,
+  Route,
+  Workflow,
+  ListChecks,
+  Settings,
+  Shapes,
+  ArrowUpRight,
+  type LucideIcon
+} from 'lucide-react'
 import { useApp } from '../store/appStore'
-import { error, groups, studio, switchScope, title, useStudio } from './state'
+import { error, groupTitle, studio, switchScope, title, useStudio } from './state'
+import { rootOf, searchStudio, sections, destinations } from './navigation'
 import { tr } from '../lib/dbText'
 import './studio.css'
+
+const icons: Record<string, LucideIcon> = {
+  tools: Braces,
+  projects: Folders,
+  clips: NotebookText,
+  git: GitBranch,
+  mock: Cable,
+  redis: Database,
+  rabbit: MessagesSquare,
+  logs: Server,
+  docker: Boxes,
+  nginx: Route,
+  nacos: Network,
+  resources: Workflow,
+  tasks: ListChecks,
+  diagram: Shapes
+}
 export function StudioRail() {
   const current = useApp((s) => s.tabs.find((t) => t.id === s.activeTabId)?.params.path)
   const [q, set] = useState('')
+  const results = q.trim() ? searchStudio(q, tr) : null
+  function go(key: string) {
+    studio(key, undefined, undefined, { resume: !results })
+    set('')
+  }
+  const item = (key: string) => {
+    const root = rootOf(key)
+    const Icon = icons[root] || Settings
+    const label =
+      results && (key !== root || !groupTitle(key).toLowerCase().includes(q.trim().toLowerCase())) ? title(key) : groupTitle(key)
+    return (
+      <button
+        data-studio-page={key}
+        title={label}
+        key={key}
+        aria-current={results ? current === key : !!current && rootOf(current) === root}
+        onClick={() => go(key)}
+      >
+        <Icon size={15} />
+        <span>{label}</span>
+        {(destinations[key] || key === 'diagram') && <ArrowUpRight size={13} />}
+      </button>
+    )
+  }
   return (
     <aside className="studio-rail">
       <h2>{tr('开发中心', 'Developer center')}</h2>
-      <label className="flex items-center gap-1 rounded-md border bg-background px-2">
+      <div className="studio-search">
         <Search size={14} />
         <input
           value={q}
           onChange={(e) => set(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return
+            if (e.key === 'Escape') {
+              e.stopPropagation()
+              set('')
+            }
+            if (e.key === 'Enter' && results?.length === 1) go(results[0])
+          }}
           placeholder={tr('查找工具', 'Find tools')}
-          className="h-8 w-full bg-transparent outline-none"
         />
-      </label>
-      {('绘图设计 diagrams visio draw.io'.includes(q.toLowerCase()))&&<section><button data-diagram-launch onClick={()=>openDiagram()}>{tr('绘图设计','Diagrams')}</button></section>}
-      {groups.map(([cn, en, ...ids]) => (
-        <section key={en}>
-          <small>{tr(cn, en)}</small>
-          {ids
-            .filter((k) => (title(k) + k).toLowerCase().includes(q.toLowerCase()))
-            .map((k) => (
-              <button data-studio-page={k} key={k} aria-current={current === k} onClick={() => studio(k)}>
-                {title(k)}
-              </button>
-            ))}
-        </section>
-      ))}
+        {q && (
+          <button aria-label={tr('清空搜索', 'Clear search')} onClick={() => set('')}>
+            <X size={13} />
+          </button>
+        )}
+      </div>
+      <nav>
+        {results ? (
+          <section>{results.length ? results.map(item) : <p>{tr('没有匹配的工具', 'No matching tools')}</p>}</section>
+        ) : (
+          sections.map(({ label, ids }) => (
+            <section key={label[1]}>
+              <small>{tr(...label)}</small>
+              {ids.map(item)}
+            </section>
+          ))
+        )}
+      </nav>
     </aside>
   )
 }

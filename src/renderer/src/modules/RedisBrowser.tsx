@@ -366,7 +366,7 @@ export function RedisBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element 
                     <Textarea data-font-text="redis" data-font-scope="redis" className="field-mono min-h-[160px] flex-1 text-[12.5px]" value={strVal} onChange={(e) => setStrVal(e.target.value)} spellCheck={false} />
                     <div className="flex items-center justify-between">
                       <button onClick={()=>inspect(strVal)}>JSON</button>
-                      <button onClick={()=>{useStudio.setState({compare:strVal});studio('compare',value.kind==='string'?value.value:'')}}>Diff</button>
+                      <button onClick={()=>{studio('compare',value.kind==='string'?value.value:'',undefined,{right:strVal})}}>Diff</button>
                       <span className="text-[11.5px] text-muted-foreground">{strVal.length}  {uiText('RedisBrowser.Characters')} {new Blob([strVal]).size}  {uiText('RedisBrowser.Bytes')}</span>
                       <Button
                         variant="primary"

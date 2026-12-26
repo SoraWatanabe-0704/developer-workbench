@@ -131,7 +131,7 @@ The checker covers simple SQL patterns. Enforce tenant isolation and access cont
 
 ## Diagrams
 
-Open **Diagrams** from the left sidebar or the developer toolbox. Choose **Templates → Microservices** to start with an API gateway, two services, Redis, MySQL, and Kafka.
+Open **Diagrams** from the left sidebar or search for it in the developer center. Choose **Templates → Microservices** to start with an API gateway, two services, Redis, MySQL, and Kafka.
 
 ![Microservices template with the shape palette on the left and editable services and connections on the canvas](docs/screenshots/architecture-en.png)
 
@@ -177,6 +177,21 @@ Files are limited to 8 MiB on import. Each drawing supports up to 600 nodes, 1,6
 ## Personal developer center
 
 Open the wrench icon or press `Mod+Shift+U`. Background activation is optional under Settings → Shortcuts. Press Shift twice to search. Prefix queries with `@` for connections, `#` for tables, `:` for columns, `/` for API requests, `$` for Redis, `◉` for Kafka, `!` for tools, `~` for snippets or `>` for commands. Suggestions use local and previously browsed resources.
+
+Select a group in the sidebar to resume its last view. Use the page header to switch views in the same tab. Search for individual tools such as “Scenarios” or “Batch SSH” to open them directly.
+
+| Group | Views |
+| --- | --- |
+| Toolbox | Converters and Compare |
+| Snippets & notes | One searchable library with filters for all entries, snippets or notes |
+| API debugging | Mock server, HTTP proxy, Scenarios and OpenAPI |
+| Data diagnostics | Redis tools and ES logs |
+| Message queues | RabbitMQ and RocketMQ |
+| Server tools | Live logs, Monitoring and Batch SSH |
+| Containers & processes | Docker and Local services |
+| Task center | Tasks and Schedules |
+
+Use **Settings → AI** to assign models to modules and set token and cost budgets. **Settings → Data & backup** contains local snapshots, manual import and export, and app updates. Searching for “AI routing” or “Recovery” still opens the corresponding settings.
 
 - **Projects** group connections, collections, variables, AI draft context, layout and API environment mappings. Switch scope in the status bar. Open tabs retain their targets. Resource filters do not grant or restrict access. Drag tabs to reorder, mark them with colors, pin, split across modules or reopen with `Mod+Shift+T`.
 - **Toolbox** accepts selected text with `Mod+Shift+J` or a grid cell with Alt + double-click. It supports precision-preserving JSON formatting, tree and table views, path copying, JSONPath selection, nested strings, Java and TypeScript drafts, encodings, time, Cron, regex, QR codes and text diffs. JWT decoding does not verify signatures. DNS uses the network. Review sensitive content before exporting or sending an AI draft.
@@ -374,12 +389,19 @@ The build writes to `out/main`, `out/preload`, and `out/renderer`. `npm start` l
 
 | Command | Output |
 | --- | --- |
-| `npm run dist` | A package for the current platform in `release/` |
+| `npm run dist` | Local test package for the current platform |
 | `npm run dist:win` | Windows NSIS installer |
-| `npm run dist:mac` | macOS DMG and ZIP |
+| `npm run dist:mac` | Ad-hoc signed macOS app, DMG and ZIP in `release/local/` |
+| `npm run release:mac` | Developer ID signing, notarization and ticket verification |
+| `npm run release:win` | Authenticode signing, timestamp and publisher checks |
 | `npm run dist:linux` | Linux AppImage |
 
-Build on the target operating system or a matching CI runner for native modules and code signing. Configure signing before distribution and notarization for macOS. See [electron-builder.yml](electron-builder.yml).
+### Distribution
+
+Run the release command on the target operating system. Distribute files from `release/signed/` only after a successful run. Use the system keychain, certificate store or process environment for credentials. Keep private keys, passwords and certificate files out of Git.
+
+- **macOS** requires a [Developer ID Application certificate](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) with its private key in Keychain and `APPLE_TEAM_ID`. Run `xcrun notarytool store-credentials workbench` and set `APPLE_KEYCHAIN_PROFILE=workbench`, or set `APPLE_API_KEY`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` for App Store Connect. The build submits the app and DMG to Apple for [notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). The ZIP includes the stapled app.
+- **Windows** selects a code signing certificate from the system store using `WIN_CSC_SUBJECT_NAME`. If your provider supports PFX files, set `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` instead. The build verifies the app and NSIS installer signatures, timestamps and matching signer. New downloads may still trigger [SmartScreen reputation warnings](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).
 
 ### Source layout
 
@@ -404,7 +426,7 @@ Check the main process output in your terminal. If it mentions `better-sqlite3`,
 
 **What if macOS reports that the app is damaged or cannot be opened?**
 
-Verify the package source and integrity first. For a local build, inspect the packaging and code signing logs and rebuild on macOS if needed. Distribute a signed and notarized build to other users.
+For a local build, run `npm run dist:mac`, quit the old version and open the new app in `release/local/mac-arm64/` or `release/local/mac/` on Intel. The build runs `codesign --verify --deep --strict`. For downloaded software, check the source and obtain a signed and notarized copy.
 
 ## Project documents and license
 

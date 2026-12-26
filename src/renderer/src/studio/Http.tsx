@@ -5,7 +5,7 @@ import type { ApiCollection, ApiItem, ApiRequestConfig } from '@shared/types'
 import { expand, mask, type Rule } from '@shared/studio'
 import { api } from '../lib/utils'
 import { useApp } from '../store/appStore'
-import { useField, aiDraft, download, error, inspect, pretty, run, studio, useScope, useStudio } from './state'
+import { useField, aiDraft, download, error, inspect, pretty, run, studio, useScope } from './state'
 import { read } from './transforms'
 import { useAction } from './Manage'
 import { tr } from '../lib/dbText'
@@ -18,20 +18,20 @@ interface Step {
   status: number
   extract: Record<string, string>
 }
-export function Http({ page, tabId }: { page: string; tabId: string }) {
+export function Http({ page }: { page: string }) {
   const { p, env: scopeEnv } = useScope()
   const [cols, setCols] = useState<ApiCollection[]>([]),
-    [col, setCol] = useField(tabId, 'col', '')
-  const [items, requests] = useField<ApiItem[]>(tabId, 'items', [])
+    [col, setCol] = useField('col', '')
+  const [items, requests] = useField<ApiItem[]>('items', [])
   const proxy = page === 'proxy',
     server = proxy || page === 'mock',
     docs = page === 'openapi'
-  const [text, set] = useField(tabId, 'text', server ? pretty(proxy ? [] : seed) : ''),
-    [port, listen] = useField(tabId, 'port', proxy ? 9080 : 9081),
-    [url, base] = useField(tabId, 'url', '')
-  const [id, track] = useField(tabId, 'job', ''),
-    [q, search] = useState('')
-  const { out, go, busy, set: show } = useAction()
+  const [text, set] = useField('text', server ? pretty(proxy ? [] : seed) : ''),
+    [port, listen] = useField('port', proxy ? 9080 : 9081),
+    [url, base] = useField('url', '')
+  const [id, track] = useField('job', ''),
+    [q, search] = useField('q', '')
+  const { out, go, busy, set: show } = useAction(true)
   const stop = useRef(false)
   useEffect(
     () => () => {
@@ -44,13 +44,20 @@ export function Http({ page, tabId }: { page: string; tabId: string }) {
   }, [])
   useEffect(() => {
     if (!id) return
+    let alive = true
     const refresh = async () => {
       const data = await run<import('@shared/studio').Snapshot>({ type: 'status' })
+      if (!alive) return
       if (!data.jobs.find((j) => j.id === id)?.stop) track('')
-      show(await run({ type: 'read', id }))
+      const value = await run({ type: 'read', id })
+      if (alive) show(value)
     }
+    void refresh().catch(error)
     const timer = setInterval(() => void refresh().catch(error), 1500)
-    return () => clearInterval(timer)
+    return () => {
+      alive = false
+      clearInterval(timer)
+    }
   }, [id])
   async function load(cid: string) {
     const rows = (await api.api.listItems(cid)).filter((r) => r.type === 'request')
@@ -243,13 +250,13 @@ const routes: Record<string, Record<string, string>> = {
 }
 export function Middleware({ page }: { page: string }) {
   const rabbit = page === 'rabbit'
-  const [url, base] = useState(rabbit ? 'http://127.0.0.1:15672' : 'http://127.0.0.1:8080')
+  const [url, base] = useField('url', rabbit ? 'http://127.0.0.1:15672' : 'http://127.0.0.1:8080')
   const [auth, token] = useState(''),
-    [key, name] = useState(''),
-    [q, search] = useState('')
-  const { out, go, busy } = useAction()
-  const [rows, table] = useState<Record<string, string>[]>([])
-  const [vhost, host] = useState('/')
+    [key, name] = useField('key', ''),
+    [q, search] = useField('q', '')
+  const { out, go, busy } = useAction(true)
+  const [rows, table] = useField<Record<string, string>[]>('rows', [])
+  const [vhost, host] = useField('vhost', '/')
   const columns = [...new Set(rows.flatMap((r) => Object.keys(r)))].slice(0, 10)
   const request = async (kind: string) => {
     table([])

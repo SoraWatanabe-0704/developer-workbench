@@ -1,41 +1,139 @@
 .studio-rail {
-  width: clamp(154px, 14vw, 228px);
-  overflow: auto;
-  padding: 20px 12px;
+  display: flex;
+  flex-direction: column;
+  width: clamp(176px, 15vw, 224px);
+  flex: none;
+  min-height: 0;
+  padding: 16px 0 0;
   border-right: 1px solid rgb(var(--border));
   background: rgb(var(--sidebar));
-  flex: none;
 }
 .studio-rail h2,
 .studio h1 {
   font-size: 17px;
   font-weight: 650;
   letter-spacing: -0.02em;
-  margin-bottom: 14px;
+}
+.studio-rail h2 {
+  padding-inline: 18px;
+}
+.studio-search {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  margin: 12px 12px 4px;
+  padding: 6px 9px;
+  border: 1px solid rgb(var(--border));
+  border-radius: 8px;
+  color: rgb(var(--muted-foreground));
+  background: rgb(var(--background));
+}
+.studio-search:focus-within {
+  border-color: rgb(var(--primary));
+}
+.studio-search input {
+  flex: 1;
+  min-width: 0;
+  color: rgb(var(--foreground));
+  font-size: 12px;
+  background: transparent;
+  outline: none;
+}
+.studio-rail nav {
+  overflow: auto;
+  min-height: 0;
+  padding: 0 10px 12px;
 }
 .studio-rail section {
-  margin-top: 17px;
+  margin-top: 12px;
 }
 .studio-rail small,
+.studio-rail p,
 .studio small,
 .studio p {
   color: rgb(var(--muted-foreground));
-  line-height: 1.75;
+  line-height: 1.65;
 }
-.studio-rail small {
+.studio-rail small,
+.studio-rail p {
   display: block;
+  padding: 2px 9px 5px;
   font-size: 11px;
-  padding: 2px 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
+  font-weight: 500;
+  letter-spacing: 0.04em;
 }
-.studio-rail button {
-  display: block;
+.studio-rail nav button {
+  display: flex;
+  align-items: center;
   width: 100%;
-  padding: 7px 10px;
+  gap: 9px;
+  padding: 7px 9px;
   text-align: left;
   border-radius: 7px;
   margin-bottom: 2px;
+  font-size: 12.5px;
+}
+.studio-rail nav svg {
+  flex: none;
+  color: rgb(var(--muted-foreground));
+}
+.studio-rail nav span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.studio-rail nav button[aria-current='true'] svg {
+  color: inherit;
+}
+@media (max-height: 760px) {
+  .studio-rail section {
+    margin-top: 6px;
+  }
+  .studio-rail nav button {
+    padding-block: 5px;
+  }
+}
+.studio .studio-modes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  background: rgb(var(--muted) / 0.7);
+  border-radius: 9px;
+  padding: 3px;
+}
+.studio .studio-modes button {
+  background: transparent;
+  color: rgb(var(--muted-foreground));
+  border-color: transparent;
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 5px 10px;
+  flex: auto;
+}
+.studio .studio-modes button:hover {
+  color: rgb(var(--foreground));
+}
+.studio .studio-modes button[aria-pressed='true'] {
+  background: rgb(var(--card));
+  border-color: rgb(var(--border) / 0.7);
+  box-shadow: 0 1px 3px #0000000d;
+  color: rgb(var(--primary));
+}
+.studio .library-grid .studio-modes button {
+  padding: 4px 6px;
+}
+.studio input[type='checkbox'] {
+  min-width: 0;
+  flex: none;
+  accent-color: rgb(var(--primary));
+}
+@container (max-width:540px) {
+  .studio header .studio-modes {
+    width: 100%;
+  }
 }
 .studio-rail button:hover,
 .studio button:hover {
@@ -158,6 +256,19 @@
 .studio[data-page='tools'] .pair > textarea {
   height: 54vh;
 }
+.studio[data-page='tools'] .pair > section {
+  display: flex;
+  flex-direction: column;
+}
+.studio[data-page='tools'] .pair > section > :is(pre, .tree) {
+  flex: 1;
+}
+.studio[data-page='tools'] .pair > section > img {
+  align-self: center;
+}
+.studio .library-grid > section:first-child {
+  max-height: 62vh;
+}
 .studio pre,
 .studio .tree {
   background: rgb(var(--muted) / 0.38);
@@ -202,7 +313,8 @@
   height: 160px;
   margin-top: 10px;
 }
-.studio .service-paste .row, .studio fieldset > .row + .row {
+.studio .service-paste .row,
+.studio fieldset > .row + .row {
   margin-top: 12px;
 }
 .studio .service-scroll {
@@ -235,7 +347,7 @@
 .studio .service-candidate small {
   display: block;
 }
-.studio :is(.service-link,.service-candidate) input[type='checkbox'] {
+.studio :is(.service-link, .service-candidate) input[type='checkbox'] {
   flex: none;
   min-width: 14px;
   accent-color: rgb(var(--primary));
@@ -247,7 +359,7 @@
   .studio .service-candidate {
     grid-template-columns: 16px minmax(0, 1fr);
   }
-  .studio .service-candidate > :nth-child(n+3) {
+  .studio .service-candidate > :nth-child(n + 3) {
     grid-column: 2;
   }
 }

@@ -1047,10 +1047,72 @@ async function verifyPersonal(win) {
     await run({type:'schedule',schedule:s})
     assert.ok((await run({type:'status'})).schedules[0].next>Date.now())
     await run({type:'unschedule',id:'test'})
-    for(const key of ['projects','clips','notes','compare','mock','scenarios','proxy','openapi','es','redis','rabbit','rocket','logs','monitor','batch','docker','service','nacos','resources','nginx','git','tasks','schedule','backup','ai']){
-      await click(child,'[data-studio-page="'+key+'"]')
+    const tabCount=()=>js(child,"document.querySelectorAll('.tab-item').length")
+    const switchView=async key=>{
+      await click(child,'[data-studio-mode="'+key+'"]')
       await visible(child,'.studio[data-page="'+key+'"]')
-      assert.equal(await js(child,"!!document.querySelector('.studio h1')"),true)
+    }
+    const edit=async(selector,value)=>js(child,`(()=>{
+      const el=document.querySelector(${JSON.stringify(selector)})
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,${JSON.stringify(value)})
+      el.dispatchEvent(new Event('input',{bubbles:true}))
+    })()`)
+    assert.equal(await js(child,"document.querySelectorAll('[data-studio-page]').length"),13)
+    await switchView('compare')
+    await edit('.studio textarea[placeholder=B]','right draft')
+    await switchView('tools')
+    assert.match(await js(child,"document.querySelector('.studio textarea').value"),/90071992547409931234/)
+    await switchView('compare')
+    assert.equal(await js(child,"document.querySelector('.studio textarea[placeholder=B]').value"),'right draft')
+    await click(child,'button[title="Toolbox"]')
+    await switchView('compare')
+    assert.equal(await js(child,"document.querySelector('.studio textarea[placeholder=B]').value"),'')
+    await edit('.studio-search input','markdown')
+    await click(child,'[data-studio-page=notes]')
+    await visible(child,'[data-clip-filter=notes][aria-pressed=true]')
+    await edit('.studio textarea','note draft')
+    await click(child,'[data-clip-filter=all]')
+    assert.equal(await js(child,"document.querySelector('.studio textarea').value"),'note draft')
+    await edit('.studio .library-grid input','Test note')
+    await click(child,'.studio .library-grid .action')
+    await until(async()=>(await run({type:'load'})).library.clips.some(c=>c.kind==='Markdown' && c.body==='note draft'),'saved note')
+    await click(child,'[data-clip-filter=clips]')
+    assert.equal(await js(child,"document.querySelectorAll('.studio .library-grid button.truncate').length"),0)
+    await click(child,'[data-clip-filter=all]')
+    await visible(child,'.studio .library-grid button.truncate')
+    await preview(child,'studio-library')
+    for (const [query,key,selector] of [['snapshot','backup','.settings-content details'],['budget','ai','.settings-content details fieldset']]) {
+      await edit('.studio-search input',query)
+      await click(child,'[data-studio-page="'+key+'"]')
+      await visible(child,selector)
+      if (key==='ai') {
+        await click(child,'.settings-content details:has(fieldset) summary')
+        await edit('.settings-content details fieldset input[type=number]','25')
+        await click(child,'.settings-content details fieldset button')
+        await until(async()=>(await run({type:'load'})).library.limit===25,'USD budget persisted from settings')
+      }
+      await click(child,'[data-module=studio]')
+      await visible(child,'.studio-search input')
+    }
+    const groups = {
+      projects:[], clips:[], mock:['proxy','scenarios','openapi'], redis:['es'], rabbit:['rocket'],
+      logs:['monitor','batch'], docker:['service'], nacos:[], resources:[], nginx:[], git:[], tasks:['schedule']
+    }
+    for(const [key,modes] of Object.entries(groups)){
+      await click(child,'[data-studio-page="'+key+'"]')
+      await visible(child,'.studio[data-page="'+(key==='clips'?'notes':key)+'"]')
+      const count=await tabCount()
+      if(key==='mock') await edit('.studio textarea','mock draft')
+      for(const mode of modes){
+        await switchView(mode)
+        assert.equal(await tabCount(),count,'mode stays in its group tab')
+        if(mode==='proxy') assert.equal(await js(child,"document.querySelector('.studio textarea').value"),'[]')
+      }
+      if(key==='mock'){
+        await switchView('mock')
+        assert.equal(await js(child,"document.querySelector('.studio textarea').value"),'mock draft')
+      }
+      assert.equal(await js(child,"document.querySelector('[data-studio-page][aria-current=true]').dataset.studioPage"),key)
     }
     const tabMetrics = () => js(child, `(() => {
       const strip = document.querySelector('.tab-item').parentElement

@@ -1,3 +1,4 @@
+import { ModelRouting } from './ModelRouting'
 import { uiText } from '../../lib/i18n'
 import { useEffect, useState } from 'react'
 import { Bot, RefreshCw, Save, Trash2 } from 'lucide-react'
@@ -128,6 +129,7 @@ export function AiUsageCard(): React.JSX.Element {
           </div>
         </>
       )}
+      <ModelRouting />
     </Card>
   )
 }
