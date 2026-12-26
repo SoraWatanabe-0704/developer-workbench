@@ -116,6 +116,19 @@ Use the environment menu at the top of the API client to define variables such a
 
 Authentication options include Bearer, Basic, API key, and OAuth 2.0 client credentials. Request bodies can contain JSON, form data, files, binary data, or raw text. The script sandbox provides `pm.test` and `pm.expect`. The collection runner executes requests in sequence and summarizes assertions, status codes, and timings.
 
+## Project semantics
+
+Open **SQL editor → Semantics** to maintain definitions for each connection and database. For example, bind “urgent” to a ticket priority field and check for missing tenant parameters, soft-delete filters or composite join keys.
+
+- Review one SQL statement locally without running it. Adopt reusable filters and joins individually, then save.
+- Inspect matching tables, terms and rules before generating SQL. Preview the table name, column names and types before requesting an AI dictionary draft. Accepted suggestions fill blank fields only.
+- Hover over columns for business definitions. JOIN completion can follow a relationship in either direction or suggest an intermediate table.
+- Review schema changes, restore a draft from the last 20 versions or merge compatible definitions from another environment. Large schemas load on demand.
+- Use **Lineage** in a saved API response to map a JSON path to a database column. Save the definitions and generate an editable diagram snapshot from **Lineage & APIs**.
+- With the local MCP server enabled, call the read-only `db_semantics` tool with a connection ID, an optional database and a question.
+
+The checker covers simple SQL patterns. Enforce tenant isolation and access controls in your application and database. See the [ticket example and limits (Chinese)](docs/semantic-layer-roadmap.md).
+
 ## Diagrams
 
 Open **Diagrams** from the left sidebar or the developer toolbox. Choose **Templates → Microservices** to start with an API gateway, two services, Redis, MySQL, and Kafka.

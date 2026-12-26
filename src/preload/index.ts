@@ -184,14 +184,17 @@ const api = {
     explain: (connectionId: string, sql: string, database?: string) => invoke<ExplainResponse>('db:explain', connectionId, sql, database),
     disconnect: (connectionId: string) => invoke<boolean>('db:disconnect', connectionId),
     schemaContext: (connectionId: string, database?: string, question?: string) =>
-      invoke<{ text: string; tableCount: number; dialect: string; semanticTableCount?: number; relationCount?: number }>(
+      invoke<import('@shared/types').SchemaContext>(
         'db:schemaContext',
         connectionId,
         database,
         question
       ),
+    onSemanticChange: (cb:(target:{connectionId:string;database?:string})=>void) => subscribe('db:semanticChanged',cb),
     semanticGet: (connectionId: string, database?: string) =>
       invoke<import('@shared/types').SemanticModel>('db:semanticGet', connectionId, database),
+    semanticHistory: (id:string, database?:string) => invoke<import('@shared/types').SemanticRevision[]>('db:semanticHistory',id,database),
+    semanticRevision: (id:string, database:string|undefined, version:number) => invoke<import('@shared/types').SemanticModel>('db:semanticRevision',id,database,version),
     semanticLoad: (connectionId: string, database?: string) =>
       invoke<import('@shared/types').SemanticModel>('db:semanticLoad', connectionId, database),
     semanticSave: (model: import('@shared/types').SemanticModel) => invoke<import('@shared/types').SemanticModel>('db:semanticSave', model),

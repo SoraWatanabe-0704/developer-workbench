@@ -525,6 +525,11 @@ async function verifyDto(win, connectionId) {
   const requests = []
   let reply
   const server = require('node:http').createServer(async (req, res) => {
+    if(req.url==='/status'){
+      res.setHeader('Content-Type','application/json')
+      res.end(JSON.stringify({ticket:{status:'VALUE_NOT_STORED'}}))
+      return
+    }
     let body = ''
     for await (const chunk of req) body += chunk
     requests.push(JSON.parse(body))
@@ -627,6 +632,132 @@ async function verifyDto(win, connectionId) {
     await click(child,'[data-ai-apply]')
     await until(()=>editor('84'),'apply SQL')
     console.log('Electron passed: AI draft review, cancel, retry and apply for API, Redis, ES and SQL')
+    const saved = await js(win, 'window.api.db.semanticGet(' + JSON.stringify(connectionId) + ')')
+    const model = {
+      ...saved,
+      tables: [
+        { name: 'users', enabled: false, columns: [], indexes: [] },
+        { name: 'orders', columns: [{name:'user_id', enabled:false}], indexes: [] }
+      ],
+      glossary: [{term:'FixtureGMV', definition:'订单金额'}]
+    }
+    const revision = await js(win, 'window.api.db.semanticSave(' + JSON.stringify(model) + ')')
+    try {
+      await load('text2sql', { connectionId }, 'SELECT SUM(total_amount) FROM orders')
+      await visible(child, '[data-sql-question]')
+      const count = requests.length
+      await js(child, `(() => {
+        const input = document.querySelector('[data-sql-question]')
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, 'FixtureGMV')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })()`)
+      await click(child, '[data-schema-preview]')
+      await visible(child, '[data-schema-content]')
+      const previewText = await js(child, "document.querySelector('[data-schema-content]').textContent")
+      assert.match(previewText, /★ FixtureGMV/)
+      assert.doesNotMatch(previewText, /user_id|users/)
+      assert.equal(requests.length, count)
+      await click(child, '.ai-action[data-variant=primary]:enabled')
+      await visible(child, '.monaco-editor')
+      const message = requests.at(-1).messages.find(m => m.role === 'user').content
+      assert.ok(message.includes(previewText))
+      assert.doesNotMatch(message, /user_id|users/)
+      console.log('Electron passed: local question-aware preview and matching filtered Text2SQL prompt')
+      await visible(child, '[data-sem-findings]')
+      const call = (method, ...args) => js(win, 'window.api.db.'+method+'(...'+JSON.stringify(args)+')')
+      await assert.rejects(call('semanticSave',model), /Definitions changed/)
+      assert.equal((await call('semanticSave',revision)).updatedAt,revision.updatedAt)
+      const history = await call('semanticHistory',connectionId)
+      assert.equal(history[0].version,revision.updatedAt)
+      assert.deepEqual((await call('semanticRevision',connectionId,'',revision.updatedAt)).glossary,model.glossary)
+      await load('sql',{connectionId,sql:"SELECT id FROM orders WHERE status = 'paid'"}, JSON.stringify({
+        businessName:'Fixture record',columns:[{name:'id',businessName:'Fixture identifier'}]
+      }))
+      await visible(child,'.monaco-editor')
+      await click(child,'[data-sem-open]')
+      await click(child,'[data-sem-adopt]')
+      await until(()=>js(child,"document.querySelector('[data-sem-findings]').textContent.includes('orders.status')"),'review adopted rule')
+      await click(child,'[data-sem-tab=tables]')
+      await click(child,'[data-sem-table=orders]')
+      await click(child,'[data-sem-draft]')
+      await click(child,'[data-sem-generate]')
+      await click(child,'[data-sem-accept]')
+      const input = JSON.parse(requests.at(-1).messages.find(m=>m.role==='user').content)
+      assert.equal(input.name,'orders')
+      assert.ok(input.columns.every(c=>c.name!=='user_id'&&Object.keys(c).every(k=>['name','dataType'].includes(k))))
+      await click(child,'[data-sem-tab=versions]')
+      await until(()=>js(child,"document.body.innerText.includes('orders.status')"),'draft diff')
+      await click(child,'[data-sem-save]')
+      await until(async()=> (await call('semanticGet',connectionId)).tables.some(t=>t.businessName==='Fixture record'),'draft saved')
+      const updated=await call('semanticGet',connectionId)
+      assert.equal(updated.rules[0].value,'paid')
+      assert.ok((await call('schemaContext',connectionId,'','orders')).evidence.some(x=>x.rules.length===1))
+      await click(child,'[data-sem-open]')
+      await visible(child,'[data-sem-sql]')
+      await click(child,'[data-sem-tab=lineage]')
+      await click(child,'[data-sem-diagram]:enabled')
+      await visible(child,'.dg-host .x6-node')
+      console.log('Electron passed: version guard, rule feedback, AI dictionary draft, field filtering and lineage diagram')
+      const portProbe = require('node:net').createServer()
+      await new Promise(resolve=>portProbe.listen(0,'127.0.0.1',resolve))
+      const localPort = portProbe.address().port
+      await new Promise(resolve=>portProbe.close(resolve))
+      await js(win,'window.api.settings.update({mcpServerEnabled:true,mcpServerPort:'+localPort+'})')
+      try {
+        await until(async()=> (await js(win,'window.api.ai.mcpServerStatus()')).running,'local MCP server')
+        const local=await js(win,'window.api.ai.mcpServerStatus()')
+        const rpc=await fetch(local.url,{method:'POST',headers:{Authorization:'Bearer '+local.token,'Content-Type':'application/json'},
+          body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'db_semantics',arguments:{connectionId,question:'orders'}}})})
+        const result=(await rpc.json()).result
+        assert.equal(result.isError,false)
+        const context=JSON.parse(result.content[0].text)
+        assert.match(context.text,/orders\.status/)
+        assert.doesNotMatch(context.text,/user_id|users/)
+        assert.equal(context.version,(await call('semanticGet',connectionId)).updatedAt)
+      } finally {
+        await js(win,'window.api.settings.update({mcpServerEnabled:false})')
+      }
+      const collection=await js(win,'window.api.api.createCollection({name:"Semantic fixture"})')
+      const item=await js(win,'window.api.api.createItem('+JSON.stringify({
+        collectionId:collection.id,type:'request',name:'Fixture status',
+        data:{method:'GET',url:'http://127.0.0.1:'+server.address().port+'/status'}
+      })+')')
+      await load('api',{requestId:item.id},'')
+      await click(child,'[data-api-send]')
+      await click(child,'[data-sem-map]')
+      const selectOption=async(index,value)=>{
+        await until(()=>js(child,`(() => {
+          const input=document.querySelectorAll('[data-sem-mapping] select')[${index}]
+          if(!input||![...input.options].some(o=>o.value===${JSON.stringify(value)}))return false
+          input.value=${JSON.stringify(value)}
+          input.dispatchEvent(new Event('change',{bubbles:true}))
+          return true
+        })()`),'map '+value)
+      }
+      await selectOption(0,'$.ticket.status')
+      await selectOption(1,connectionId)
+      await selectOption(2,'orders')
+      await selectOption(3,'status')
+      await click(child,'[data-sem-map-save]:enabled')
+      await until(async()=> (await call('semanticGet',connectionId)).apiLinks.some(l=>l.path==='$.ticket.status'&&l.column==='status'),'save mapping')
+      assert.ok(!JSON.stringify(await call('semanticGet',connectionId)).includes('VALUE_NOT_STORED'))
+      console.log('Electron passed: filtered MCP lookup and saved API mapping without response values')
+      await load('sql',{connectionId,sql:'SELECT id FROM orders'},'')
+      await click(child,'[data-sem-open]')
+      await visible(child,'[data-sem-sql]')
+      await click(child,'[data-sem-tab=versions]')
+      await click(child,'[data-sem-version="'+revision.updatedAt+'"]')
+      await click(child,'[data-sem-restore]:enabled')
+      assert.equal((await call('semanticGet',connectionId)).rules.length,1)
+      await click(child,'[data-sem-save]')
+      await until(async()=> (await call('semanticGet',connectionId)).rules.length===0,'restore draft explicitly saved')
+      assert.deepEqual((await call('semanticGet',connectionId)).apiLinks,[])
+      assert.equal((await call('semanticRevision',connectionId,'',updated.updatedAt)).rules.length,1)
+      console.log('Electron passed: explicit semantic version restore preserves history')
+    } finally {
+      const latest=await js(win, 'window.api.db.semanticGet(' + JSON.stringify(connectionId) + ')')
+      await js(win, 'window.api.db.semanticSave(' + JSON.stringify({...saved,updatedAt:latest.updatedAt}) + ')')
+    }
   } catch (error) {
     if (child) console.error(await js(child, 'document.body.innerText.slice(-550)'))
     throw error

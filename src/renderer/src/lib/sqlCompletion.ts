@@ -1,3 +1,5 @@
+import { lookup } from './semanticLookup'
+import { suggestJoins } from '@shared/semantic/joins'
 import { uiText } from './i18n'
 import type { editor, IDisposable, languages, Position } from 'monaco-editor'
 import { sqlScope, ident } from '@shared/sqlTools'
@@ -246,21 +248,29 @@ function registerProvider(): void {
         suggestions.push({ ...item, range } as languages.CompletionItem)
       }
       const { refs } = sqlScope(model.getValue(), model.getOffsetAt(position), ctx.dialect)
-      const relevant = qualifier ? refs.filter((t) => [t.alias.toLowerCase(), t.table.toLowerCase()].includes(qualifier.toLowerCase())) : refs
-      if (qualifier && !relevant.length && ctx.tables.includes(qualifier)) relevant.push({ table: qualifier, alias: qualifier, from: 0, end: 0 })
-      const meta = await Promise.all(relevant.slice(0, 12).map(async (ref) => ({ ref, st: await structure(ctx, ref).catch(() => undefined) })))
+      const relevant = qualifier
+        ? refs.filter((t) => [t.alias.toLowerCase(), t.table.toLowerCase()].includes(qualifier.toLowerCase()))
+        : refs
+      if (qualifier && !relevant.length && ctx.tables.includes(qualifier))
+        relevant.push({ table: qualifier, alias: qualifier, from: 0, end: 0 })
+      const [meta, semantic] = await Promise.all([
+        Promise.all(relevant.slice(0, 12).map(async (ref) => ({ ref, st: await structure(ctx, ref).catch(() => undefined) }))),
+        lookup(ctx.connectionId, ctx.database)
+      ])
+      const definitions = new Map(semantic?.tables.map((t) => [t.name, t]))
       const quote = (v: string) => (/^[a-z_]\w*$/i.test(v) && !(ctx.dialect === 'postgres' && /[A-Z]/.test(v)) ? v : ident(v, ctx.dialect))
       for (const { ref, st } of meta)
         for (const col of st?.columns ?? []) {
           const name = col.name
+          const field = ref.schema || ref.database ? undefined : definitions.get(ref.table)?.columns.find((c) => c.name === name)
           const duplicate = meta.filter((m) => m.st?.columns.some((c) => c.name === name)).length > 1
           const insertText = (duplicate ? quote(ref.alias) + '.' : '') + quote(name)
           add({
             label: duplicate ? insertText : name,
             insertText,
-            filterText: name + ' ' + (col.comment || ''),
+            filterText: [name, col.comment, field?.businessName, ...(field?.synonyms ?? [])].filter(Boolean).join(' '),
             kind: monaco.languages.CompletionItemKind.Field,
-            detail: [col.primaryKey ? 'PK' : '', col.dataType, ref.alias, col.comment].filter(Boolean).join(' · '),
+            detail: [col.primaryKey ? 'PK' : '', col.dataType, ref.alias, field?.businessName, col.comment].filter(Boolean).join(' · '),
             sortText: '0_' + name
           })
         }
@@ -277,14 +287,23 @@ function registerProvider(): void {
       }
       const joining = /\bjoin\s+$/i.test(beforeWord)
       if (joining) {
-        const semantic = await api.db.semanticGet(ctx.connectionId, ctx.database).catch(() => undefined)
+        const occupied = new Set(refs.flatMap((r) => [r.table, r.alias]))
+        const available = new Set(ctx.tables)
         for (const { ref, st } of meta) {
-          const links = [
-            ...(st?.foreignKeys ?? []),
-            ...(semantic?.relations ?? [])
-              .filter((r) => r.enabled !== false && r.leftTable === ref.table)
-              .map((r) => ({ columns: r.leftColumns, refTable: r.rightTable, refColumns: r.rightColumns }))
-          ]
+          if (semantic && st && !ref.schema && !ref.database) {
+            for (const suggestion of suggestJoins(semantic, ref.table, ref.alias, available, occupied, quote)) {
+              const { target, sql, path, detail } = suggestion
+              add({
+                label: sql,
+                insertText: sql,
+                filterText: [target, definitions.get(target)?.businessName, sql].join(' '),
+                detail: path.join(' → ') + ' · ' + detail,
+                sortText: '0' + path.length + target,
+                kind: monaco.languages.CompletionItemKind.Snippet
+              })
+            }
+          }
+          const links = st?.foreignKeys ?? []
           for (const link of links) {
             const t = link.refTable
             if (!link.columns.length || link.columns.length !== link.refColumns.length) continue
@@ -303,7 +322,8 @@ function registerProvider(): void {
           add({
             label: t,
             kind: monaco.languages.CompletionItemKind.Struct,
-            detail: uiText('Feedback.Table'),
+            filterText: [t, definitions.get(t)?.businessName, ...(definitions.get(t)?.synonyms ?? [])].filter(Boolean).join(' '),
+            detail: definitions.get(t)?.businessName || uiText('Feedback.Table'),
             documentation: cols.length ? uiText('Feedback.Columns', cols.join(', ')) : undefined,
             sortText: `${sortBase}_${t.toLowerCase()}`,
             insertText: quote(t)

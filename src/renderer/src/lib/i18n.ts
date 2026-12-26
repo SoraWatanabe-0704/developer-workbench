@@ -1,7 +1,4 @@
 import zh from './locales/zh-CN.json'
-import zhTw from './locales/zh-TW.json'
-import en from './locales/en-US.json'
-import ja from './locales/ja-JP.json'
 import { useCallback } from 'react'
 import { useApp } from '../store/appStore'
 
@@ -15,11 +12,26 @@ export const LOCALE_OPTIONS: { value: Locale; label: string }[] = [
 ]
 
 type Catalog = Record<string, string>
-const catalogs: Record<Locale, Catalog> = {
-  'zh-CN': zh as Catalog,
-  'zh-TW': zhTw as Catalog,
-  'en-US': en as Catalog,
-  'ja-JP': ja as Catalog
+const catalogs: Partial<Record<Locale, Catalog>> = { 'zh-CN': zh }
+const loaders = {
+  'zh-TW': () => import('./locales/zh-TW.json'),
+  'en-US': () => import('./locales/en-US.json'),
+  'ja-JP': () => import('./locales/ja-JP.json')
+}
+const pending = new Map<Locale, Promise<void>>()
+
+// Keep lookups synchronous, including calls outside React. Publish a locale only once its catalog is ready.
+export function prepareLocale(value?: string): Promise<void> | undefined {
+  const locale = normalizeLocale(value)
+  if (locale === 'zh-CN' || catalogs[locale]) return
+  const loading = pending.get(locale)
+  if (loading) return loading
+  const task = loaders[locale]()
+    .then(module => { catalogs[locale] = module.default })
+    .catch(error => { console.warn('Failed to load locale', locale, error) })
+    .finally(() => pending.delete(locale))
+  pending.set(locale, task)
+  return task
 }
 
 function normalizeLocale(locale: string | undefined | null): Locale {
@@ -29,8 +41,8 @@ function normalizeLocale(locale: string | undefined | null): Locale {
 // Positional placeholders are substituted once, so user values remain literal.
 export function uiText(key: keyof typeof zh, ...values: unknown[]): string {
   const locale = normalizeLocale(useApp.getState().settings.locale)
-  const catalog = catalogs[locale] ?? catalogs['zh-CN']
-  const text = catalog[key] ?? catalogs['en-US'][key] ?? (zh as Catalog)[key] ?? String(key)
+  const catalog = catalogs[locale] ?? zh
+  const text = catalog[key] ?? catalogs['en-US']?.[key] ?? (zh as Catalog)[key] ?? String(key)
   return String(text).replace(/\{(\d+)\}/g, (_, i) => String(values[Number(i)] ?? ''))
 }
 

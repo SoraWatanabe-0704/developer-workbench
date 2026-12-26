@@ -128,6 +128,14 @@ export class LocalDatabase {
         PRIMARY KEY (connection_id, database_name)
       );
 
+      CREATE TABLE IF NOT EXISTS semantic_revisions (
+        connection_id TEXT NOT NULL,
+        database_name TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        model TEXT NOT NULL,
+        PRIMARY KEY (connection_id, database_name, version)
+      );
+
       CREATE TABLE IF NOT EXISTS sql_history (
         id TEXT PRIMARY KEY,
         connection_id TEXT,

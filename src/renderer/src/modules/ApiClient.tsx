@@ -1,157 +1,22 @@
+import {tr} from '../lib/dbText'
+import {lazy,Suspense} from 'react'
 import { notesForDraft } from '../lib/aiReview'
 import { AiAction, AiPending, AiChanges, AiResultActions } from '../components/AiAction'
-import {inspect} from '../studio/state'
+import { inspect } from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  Sparkles,
-  Check,
-  Clock,
-  Copy,
-  FileUp,
-  Globe,
-  Loader2,
-  Play,
-  Plus,
-  Radio,
-  Save,
-  Send,
-  Terminal,
-  Trash2,
-  X
-} from 'lucide-react'
-import type {
-  ApiAuth,
-  ApiBodyType,
-  ApiFolderData,
-  ApiFormField,
-  ApiHistoryEntry,
-  ApiRequestConfig,
-  ApiSendResult,
-  ApiVarEnvironment,
-  HttpMethod,
-  KeyValueItem,
-  WorkspaceTab
-} from '@shared/types'
+import { Sparkles, Check, Clock, Copy, Globe, Loader2, Play, Plus, Radio, Save, Send, Terminal, Trash2, X } from 'lucide-react'
+import type { ApiAuth, ApiFolderData, ApiHistoryEntry, ApiRequestConfig, ApiSendResult, ApiVarEnvironment, HttpMethod, KeyValueItem, WorkspaceTab } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { useApiTree } from '../store/apiTreeStore'
 import { api, cn, errMsg, fmtBytes, fmtDuration, fmtTime, uid } from '../lib/utils'
 import { Badge, Button, Empty, Field, IconButton, Input, Modal, Select, Spinner } from '../components/ui'
-import { CodeEditor } from '../components/CodeEditor'
 import { SimpleMarkdown } from '../components/AiPanel'
 import { ApiRunnerModal, ApiStreamPanel, CurlImportModal } from '../components/ApiExtras'
+import { METHODS, methodColor, newKV, normalizeConfig, isSecretName } from './api/requestConfig'
+import { RequestEditor, type ReqTab } from './api/RequestEditor'
 
-const METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
-
-function methodColor(method: string): string {
-  switch (method) {
-    case 'GET': return '#16a34a'
-    case 'POST': return '#d97706'
-    case 'PUT': return '#2563eb'
-    case 'PATCH': return '#7c3aed'
-    case 'DELETE': return '#dc2626'
-    case 'HEAD': return '#0891b2'
-    default: return '#64748b'
-  }
-}
-function newKV(key = '', value = ''): KeyValueItem {
-  return { id: uid('kv_'), key, value, enabled: true }
-}
-function emptyConfig(): ApiRequestConfig {
-  return {
-    method: 'GET',
-    url: '',
-    params: [newKV()],
-    headers: [newKV()],
-    auth: { type: 'inherit' },
-    body: { type: 'none', raw: '', formData: [], urlencoded: [] },
-    scripts: { preRequest: '', test: '' }
-  }
-}
-function normalizeConfig(raw: unknown): ApiRequestConfig {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<ApiRequestConfig>
-  const base = emptyConfig()
-  const fixKv = (arr: unknown): KeyValueItem[] => (Array.isArray(arr) ? (arr as KeyValueItem[]).map((x) => ({ ...x, id: x.id || uid('kv_'), key: x.key ?? '', value: x.value ?? '', enabled: x.enabled !== false })) : [newKV()])
-  return {
-    method: (r.method && METHODS.includes(r.method) ? r.method : 'GET') as HttpMethod,
-    url: r.url ?? '',
-    params: fixKv(r.params),
-    headers: fixKv(r.headers),
-    auth: { ...base.auth, ...(r.auth ?? {}) },
-    body: { ...base.body, ...(r.body ?? {}) },
-    scripts: { ...base.scripts, ...(r.scripts ?? {}) },
-    timeoutMs: r.timeoutMs,
-    followRedirects: r.followRedirects
-  }
-}
-const isSecretName = (k: string): boolean => /token|secret|password|key|authorization|cookie/i.test(k)
-
-// ------------------------------ KeyValue 表格 ------------------------------
-
-interface KVEditorProps {
-  items: KeyValueItem[]
-  onChange: (items: KeyValueItem[]) => void
-  keyPlaceholder?: string
-  valuePlaceholder?: string
-  maskSecret?: boolean
-}
-function KVEditor({ items, onChange, keyPlaceholder = 'Key', valuePlaceholder = 'Value', maskSecret = false }: KVEditorProps): React.JSX.Element {
-  const update = (id: string, patch: Partial<KeyValueItem>): void => {
-    const next = items.map((it) => (it.id === id ? { ...it, ...patch } : it))
-    // 末行有输入时自动追加空行
-    const last = next[next.length - 1]
-    if (last && (last.key || last.value)) next.push(newKV())
-    onChange(next)
-  }
-  const remove = (id: string): void => {
-    const next = items.filter((it) => it.id !== id)
-    onChange(next.length ? next : [newKV()])
-  }
-  return (
-    <div className="overflow-hidden rounded-lg border border-border bg-card">
-      <table className="w-full table-fixed text-[12.5px]">
-        <thead className="bg-panel text-[11px] text-muted-foreground">
-          <tr>
-            <th className="w-[34px] px-2 py-1.5"></th>
-            <th className="w-[32%] px-2 py-1.5 text-left font-medium">{keyPlaceholder}</th>
-            <th className="px-2 py-1.5 text-left font-medium">{valuePlaceholder}</th>
-            <th className="w-[34px] px-1 py-1.5"></th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((it) => (
-            <tr key={it.id} className="border-t border-border">
-              <td className="px-2 py-1 text-center">
-                <input type="checkbox" checked={it.enabled} onChange={(e) => update(it.id, { enabled: e.target.checked })} className="accent-[var(--primary)]" />
-              </td>
-              <td className="px-1 py-1">
-                <input className="h-6 w-full rounded px-1.5 font-mono text-[12px] outline-none focus:bg-muted/60" placeholder={keyPlaceholder} value={it.key} onChange={(e) => update(it.id, { key: e.target.value })} />
-              </td>
-              <td className="px-1 py-1">
-                <input
-                  type={maskSecret && isSecretName(it.key) && !it.secret ? 'password' : 'text'}
-                  className="h-6 w-full rounded px-1.5 font-mono text-[12px] outline-none focus:bg-muted/60"
-                  placeholder={valuePlaceholder}
-                  value={it.value}
-                  onChange={(e) => update(it.id, { value: e.target.value })}
-                />
-              </td>
-              <td className="px-1 py-1 text-center">
-                <button className="text-muted-foreground hover:text-destructive" title={uiText('ApiClient.DeleteRow')} onClick={() => remove(it.id)}>
-                  <X size={12} />
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
-// ------------------------------ 主体 ------------------------------
-
-type ReqTab = 'params' | 'auth' | 'headers' | 'body' | 'scripts'
+const ApiMapping=lazy(()=>import('./semantic/ApiMapping').then(m=>({default:m.ApiMapping})))
 type RespTab = 'body' | 'headers' | 'tests' | 'logs'
 
 // Ignore generated row IDs and keep masked credentials out of the review and clipboard.
@@ -178,12 +43,12 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const requestId = tab.params.requestId ?? ''
   const toast = useApp((s) => s.toast)
   const confirm = useApp((s) => s.confirm)
-  const openTab = useApp((s) => s.openTab)
   const closeTab = useApp((s) => s.closeTab)
   const updateTab = useApp((s) => s.updateTab)
   const bump = useApiTree((s) => s.bump)
   const treeVersion = useApiTree((s) => s.version)
 
+  const [mapping,mapFields]=useState(false)
   const [reqId, setReqId] = useState(requestId)
   const [collectionId, setCollectionId] = useState(tab.params.collectionId ?? '')
   const [name, setName] = useState(tab.title)
@@ -622,12 +487,10 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     )
   }
 
-  const auth = cfg.auth
-  const body = cfg.body
-  const enabledParams = cfg.params.filter((p) => p.enabled && p.key).length
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
+      {mapping&&response&&<Suspense fallback={null}><ApiMapping key={reqId} requestId={reqId} body={response.bodyText} close={()=>mapFields(false)}/></Suspense>}
       {/* 顶部：名称 + 环境 + 历史 + AI */}
       <div className="work-toolbar flex min-h-11 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
         <span className="h-[9px] w-[9px] shrink-0 rounded-full" style={{ background: methodColor(cfg.method) }} />
@@ -707,7 +570,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           }}
         />
         {apiMode === 'http' ? (
-          <Button variant="primary" size="md" icon={sending ? undefined : <Send size={13} />} loading={sending} onClick={() => void send()} title={uiText('ApiClient.CtrlEnter')}>
+          <Button data-api-send variant="primary" size="md" icon={sending ? undefined : <Send size={13} />} loading={sending} onClick={() => void send()} title={uiText('ApiClient.CtrlEnter')}>
             {sending ? uiText('ApiClient.Sending') : uiText('Common.Send')}
           </Button>
         ) : (
@@ -715,250 +578,8 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         )}
       </div>
 
-      {/* 请求区 */}
-      <div className="flex min-h-0 flex-[1.05] flex-col border-b-2 border-border">
-        <div className="flex h-8 shrink-0 items-center gap-0.5 border-b border-border bg-panel/60 px-2">
-          {(
-            [
-              ['params', `Params${enabledParams ? ` (${enabledParams})` : ''}`],
-              ['auth', `Auth · ${auth.type}`],
-              ['headers', `Headers${cfg.headers.filter((h) => h.enabled && h.key).length ? ` (${cfg.headers.filter((h) => h.enabled && h.key).length})` : ''}`],
-              ['body', `Body · ${body.type}`],
-              ['scripts', `Scripts${(cfg.scripts.preRequest || cfg.scripts.test) ? ' ●' : ''}`]
-            ] as [ReqTab, string][]
-          ).map(([k, label]) => (
-            <button key={k} className={cn('h-6 rounded px-2.5 text-[12px] transition-colors', reqTab === k ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')} onClick={() => setReqTab(k)}>
-              {label}
-            </button>
-          ))}
-          <div className="ml-auto flex items-center gap-2 pr-1 text-[11px] text-muted-foreground">
-            <span>{uiText('ApiClient.TimeoutMs')}</span>
-            <input className="h-5 w-[64px] rounded border border-border bg-card px-1 text-[11px] outline-none focus:border-primary" value={cfg.timeoutMs ?? ''} placeholder="30000" onChange={(e) => patch({ timeoutMs: e.target.value ? Number(e.target.value) || undefined : undefined })} />
-            <label className="flex items-center gap-1"><input type="checkbox" className="accent-[var(--primary)]" checked={cfg.followRedirects !== false} onChange={(e) => patch({ followRedirects: e.target.checked })} />{uiText('ApiClient.FollowRedirects')}</label>
-          </div>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          {reqTab === 'params' && (
-            <div className="space-y-2">
-              <div className="text-[11.5px] text-muted-foreground">{uiText('ApiClient.QueryParametersAreAppendedToThe')} {uiText('ApiClient.Variable')}{uiText('ApiClient.EnvironmentCollectionAndGlobalVariables')}</div>
-              <KVEditor items={cfg.params} onChange={(items) => patch({ params: items })} keyPlaceholder={uiText('ApiClient.Parameter')} valuePlaceholder={uiText('ApiClient.ValueEGToken')} maskSecret />
-            </div>
-          )}
-
-          {reqTab === 'auth' && (
-            <div className="max-w-[640px] space-y-3">
-              <Field label={uiText('Common.Authentication')} hint={uiText('ApiClient.InheritAuthenticationFromTheFolderOr')}>
-                <Select value={auth.type} onChange={(e) => patchAuth({ type: e.target.value as ApiAuth['type'] })}>
-                  <option value="inherit">{uiText('ApiClient.InheritFromParent')}</option>
-                  <option value="none">{uiText('ApiClient.NoAuth')}</option>
-                  <option value="bearer">Bearer Token</option>
-                  <option value="basic">Basic Auth</option>
-                  <option value="apikey">API Key</option>
-                  <option value="oauth2">OAuth 2.0</option>
-                </Select>
-              </Field>
-              {auth.type === 'inherit' && <div className="rounded-lg border border-dashed border-border p-3 text-[12px] text-muted-foreground">{uiText('ApiClient.ResolveInheritedAuthenticationWhenSending')}</div>}
-              {auth.type === 'bearer' && (
-                <Field label="Token" hint={uiText('ApiClient.SupportsVariable')}>
-                  <Input mono type="password" value={auth.token ?? ''} onChange={(e) => patchAuth({ token: e.target.value })} placeholder="eyJhbGciOi..." />
-                </Field>
-              )}
-              {auth.type === 'basic' && (
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="Username"><Input mono value={auth.username ?? ''} onChange={(e) => patchAuth({ username: e.target.value })} /></Field>
-                  <Field label="Password"><Input mono type="password" value={auth.password ?? ''} onChange={(e) => patchAuth({ password: e.target.value })} /></Field>
-                </div>
-              )}
-              {auth.type === 'apikey' && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label={uiText('Common.Key')}><Input mono value={auth.apiKeyName ?? ''} onChange={(e) => patchAuth({ apiKeyName: e.target.value })} placeholder="X-API-Key" /></Field>
-                    <Field label="Value"><Input mono type="password" value={auth.apiKeyValue ?? ''} onChange={(e) => patchAuth({ apiKeyValue: e.target.value })} /></Field>
-                  </div>
-                  <Field label={uiText('ApiClient.AddTo')}>
-                    <Select className="w-[200px]" value={auth.apiKeyIn ?? 'header'} onChange={(e) => patchAuth({ apiKeyIn: e.target.value as 'header' | 'query' })}>
-                      <option value="header">{uiText('ApiClient.Header')}</option>
-                      <option value="query">{uiText('ApiClient.Query')}</option>
-                    </Select>
-                  </Field>
-                </div>
-              )}
-              {auth.type === 'oauth2' && (
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="Grant Type">
-                    <Select value={auth.oauth2?.grantType ?? 'client_credentials'} onChange={(e) => patchAuth({ oauth2: { ...auth.oauth2, grantType: e.target.value as 'client_credentials' | 'authorization_code' } })}>
-                      <option value="client_credentials">client_credentials</option>
-                      <option value="authorization_code">authorization_code</option>
-                    </Select>
-                  </Field>
-                  <Field label="Token URL"><Input mono value={auth.oauth2?.tokenUrl ?? ''} onChange={(e) => patchAuth({ oauth2: { ...auth.oauth2, tokenUrl: e.target.value } })} /></Field>
-                  <Field label="Client ID"><Input mono value={auth.oauth2?.clientId ?? ''} onChange={(e) => patchAuth({ oauth2: { ...auth.oauth2, clientId: e.target.value } })} /></Field>
-                  <Field label="Client Secret"><Input mono type="password" value={auth.oauth2?.clientSecret ?? ''} onChange={(e) => patchAuth({ oauth2: { ...auth.oauth2, clientSecret: e.target.value } })} /></Field>
-                  <Field label="Scope"><Input mono value={auth.oauth2?.scope ?? ''} onChange={(e) => patchAuth({ oauth2: { ...auth.oauth2, scope: e.target.value } })} /></Field>
-                  <Field label="Access Token" hint={uiText('ApiClient.LeaveBlankToRequestAClient')}>
-                    <Input mono type="password" value={auth.oauth2?.accessToken ?? ''} onChange={(e) => patchAuth({ oauth2: { ...auth.oauth2, accessToken: e.target.value } })} />
-                  </Field>
-                </div>
-              )}
-            </div>
-          )}
-
-          {reqTab === 'headers' && (
-            <div className="space-y-2">
-              <div className="text-[11.5px] text-muted-foreground">{uiText('ApiClient.HeadersSupport')} {uiText('ApiClient.Variable')}{uiText('ApiClient.SensitiveHeaderValuesAreMasked')}</div>
-              <KVEditor items={cfg.headers} onChange={(items) => patch({ headers: items })} keyPlaceholder={uiText('ApiClient.Header2')} valuePlaceholder={uiText('ApiClient.HeaderValue')} maskSecret />
-            </div>
-          )}
-
-          {reqTab === 'body' && (
-            <div className="flex h-full min-h-[220px] flex-col gap-2">
-              <div className="flex shrink-0 items-center gap-2">
-                <span className="text-[11.5px] text-muted-foreground">{uiText('ApiClient.BodyType')}</span>
-                <div className="flex gap-1">
-                  {(['none', 'json', 'raw', 'form-data', 'urlencoded', 'binary'] as ApiBodyType[]).map((t) => (
-                    <button key={t} className={cn('h-6 rounded px-2 text-[11.5px] font-mono', body.type === t ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground')} onClick={() => patchBody({ type: t })}>
-                      {t}
-                    </button>
-                  ))}
-                </div>
-                {(body.type === 'json' || body.type === 'raw') && (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => {
-                        try {
-                          patchBody({ raw: JSON.stringify(JSON.parse(body.raw || ''), null, 2) })
-                          toast('success', uiText('ApiClient.JsonFormatted'))
-                        } catch (e) {
-                          toast('error', uiText('Common.InvalidJson') + errMsg(e))
-                        }
-                      }}
-                    >
-                      {uiText('ApiClient.FormatJson')}</Button>
-                    <span className="ml-auto text-[11px] text-muted-foreground">{uiText('ApiClient.Supports')} {uiText('ApiClient.Variable')}  {uiText('ApiClient.Substitution')}</span>
-                  </>
-                )}
-              </div>
-              {body.type === 'none' && <div className="rounded-lg border border-dashed border-border p-4 text-[12px] text-muted-foreground">{uiText('ApiClient.NoRequestBody')}</div>}
-              {(body.type === 'json' || body.type === 'raw') && (
-                <div className="min-h-[180px] flex-1 overflow-hidden rounded-lg border border-border">
-                  <CodeEditor
-                    language={body.type === 'json' ? 'json' : 'plaintext'}
-                    value={body.raw ?? ''}
-                    onChange={(v) => patchBody({ raw: v })}
-                    options={{ minimap: { enabled: false }, wordWrap: 'on' }}
-                    onMount={(editor, monaco) => {
-                      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void saveRef.current(true))
-                    }}
-                  />
-                </div>
-              )}
-              {body.type === 'urlencoded' && (
-                <KVEditor items={body.urlencoded?.length ? body.urlencoded : [newKV()]} onChange={(items) => patchBody({ urlencoded: items })} keyPlaceholder={uiText('ApiClient.Field2')} valuePlaceholder={uiText('ApiClient.Value2')} maskSecret />
-              )}
-              {body.type === 'form-data' && (
-                <div className="overflow-hidden rounded-lg border border-border bg-card">
-                  <table className="w-full table-fixed text-[12.5px]">
-                    <thead className="bg-panel text-[11px] text-muted-foreground">
-                      <tr>
-                        <th className="w-[34px] px-2 py-1.5"></th>
-                        <th className="w-[26%] px-2 py-1.5 text-left font-medium">{uiText('ApiClient.Field')}</th>
-                        <th className="w-[86px] px-2 py-1.5 text-left font-medium">{uiText('Common.Type')}</th>
-                        <th className="px-2 py-1.5 text-left font-medium">{uiText('ApiClient.ValueFile')}</th>
-                        <th className="w-[34px] px-1 py-1.5"></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(body.formData ?? []).map((f) => (
-                        <tr key={f.id} className="border-t border-border">
-                          <td className="px-2 py-1 text-center">
-                            <input type="checkbox" className="accent-[var(--primary)]" checked={f.enabled} onChange={(e) => patchBody({ formData: (body.formData ?? []).map((x) => (x.id === f.id ? { ...x, enabled: e.target.checked } : x)) })} />
-                          </td>
-                          <td className="px-1 py-1"><input className="h-6 w-full rounded px-1.5 font-mono text-[12px] outline-none focus:bg-muted/60" placeholder={uiText('ApiClient.Field')} value={f.key} onChange={(e) => patchBody({ formData: (body.formData ?? []).map((x) => (x.id === f.id ? { ...x, key: e.target.value } : x)) })} /></td>
-                          <td className="px-1 py-1">
-                            <Select className="h-6 py-0 text-[11.5px]" value={f.kind ?? 'text'} onChange={(e) => patchBody({ formData: (body.formData ?? []).map((x) => (x.id === f.id ? { ...x, kind: e.target.value as 'text' | 'file' } : x)) })}>
-                              <option value="text">text</option>
-                              <option value="file">file</option>
-                            </Select>
-                          </td>
-                          <td className="px-1 py-1">
-                            {(f.kind ?? 'text') === 'file' ? (
-                              <div className="flex items-center gap-1">
-                                <input className="h-6 min-w-0 flex-1 rounded px-1.5 font-mono text-[11.5px] outline-none focus:bg-muted/60" placeholder={uiText('ApiClient.LocalPath')} value={f.filePath ?? ''} onChange={(e) => patchBody({ formData: (body.formData ?? []).map((x) => (x.id === f.id ? { ...x, filePath: e.target.value } : x)) })} />
-                                <Button
-                                  size="xs"
-                                  variant="outline"
-                                  onClick={async () => {
-                                    const p = await api.dialog.pickFile()
-                                    if (p) patchBody({ formData: (body.formData ?? []).map((x) => (x.id === f.id ? { ...x, filePath: p } : x)) })
-                                  }}
-                                >
-                                  <FileUp size={11} />  {uiText('Common.Select')}</Button>
-                              </div>
-                            ) : (
-                              <input className="h-6 w-full rounded px-1.5 font-mono text-[12px] outline-none focus:bg-muted/60" placeholder={uiText('Common.Value')} value={f.value} onChange={(e) => patchBody({ formData: (body.formData ?? []).map((x) => (x.id === f.id ? { ...x, value: e.target.value } : x)) })} />
-                            )}
-                          </td>
-                          <td className="px-1 py-1 text-center">
-                            <button className="text-muted-foreground hover:text-destructive" onClick={() => patchBody({ formData: (body.formData ?? []).filter((x) => x.id !== f.id) })}><X size={12} /></button>
-                          </td>
-                        </tr>
-                      ))}
-                      {(body.formData ?? []).length === 0 && <tr><td colSpan={5} className="py-4 text-center text-[12px] text-muted-foreground">{uiText('ApiClient.NoFieldsYet')}</td></tr>}
-                    </tbody>
-                  </table>
-                  <div className="border-t border-border p-1.5">
-                    <Button size="xs" variant="ghost" icon={<Plus size={11} />} onClick={() => patchBody({ formData: [...(body.formData ?? []), { ...newKV(), kind: 'text' } as ApiFormField] })}>
-                      {uiText('ApiClient.AddField')}</Button>
-                  </div>
-                </div>
-              )}
-              {body.type === 'binary' && (
-                <div className="flex items-center gap-2">
-                  <Input mono className="flex-1" placeholder={uiText('ApiClient.BinaryFilePath')} value={body.binaryFilePath ?? ''} onChange={(e) => patchBody({ binaryFilePath: e.target.value })} />
-                  <Button
-                    variant="outline"
-                    size="md"
-                    icon={<FileUp size={13} />}
-                    onClick={async () => {
-                      const p = await api.dialog.pickFile()
-                      if (p) patchBody({ binaryFilePath: p })
-                    }}
-                  >
-                    {uiText('ApiClient.ChooseFile')}</Button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {reqTab === 'scripts' && (
-            <div className="space-y-3">
-              <div className="rounded-lg bg-muted/60 px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
-                {uiText('ApiClient.RunPostmanStyleScriptsInAn')}<code className="font-mono">pm.environment.set / get · pm.globals · pm.variables · pm.response.json() / .code / .status · pm.test / pm.expect · console.log</code>
-              </div>
-              <div>
-                <div className="mb-1 flex items-center justify-between text-[12px] font-semibold">
-                  <span>{uiText('ApiClient.PreRequestScript')}</span>
-                  <span className="text-[11px] font-normal text-muted-foreground">{uiText('ApiClient.UpdateVariablesWithPmEnvironmentSet')}</span>
-                </div>
-                <div className="h-[150px] overflow-hidden rounded-lg border border-border">
-                  <CodeEditor language="javascript" value={cfg.scripts.preRequest ?? ''} onChange={(v) => patchScripts({ preRequest: v })} options={{ minimap: { enabled: false }, lineNumbers: 'on' }} />
-                </div>
-              </div>
-              <div>
-                <div className="mb-1 flex items-center justify-between text-[12px] font-semibold">
-                  <span>{uiText('ApiClient.PostResponseTests')}</span>
-                  <AiAction variant="ghost" size="xs" onClick={() => void aiGenerateTests()}>{uiText('ApiClient.GenerateTests')}</AiAction>
-                </div>
-                <div className="h-[170px] overflow-hidden rounded-lg border border-border">
-                  <CodeEditor language="javascript" value={cfg.scripts.test ?? ''} onChange={(v) => patchScripts({ test: v })} options={{ minimap: { enabled: false }, lineNumbers: 'on' }} />
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+      <RequestEditor reqTab={reqTab} setReqTab={setReqTab} cfg={cfg} patch={patch} patchAuth={patchAuth} patchBody={patchBody}
+        patchScripts={patchScripts} saveRef={saveRef} aiGenerateTests={aiGenerateTests} />
 
       {/* 响应区 */}
       {apiMode !== 'http' ? (
@@ -1002,6 +623,7 @@ export function ApiClient({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                 <>
                   <button className={cn('h-5 rounded px-1.5 text-[11px]', bodyView === 'pretty' ? 'bg-muted font-medium' : 'text-muted-foreground')} onClick={() => setBodyView('pretty')}>Pretty</button>
                   <button className={cn('h-5 rounded px-1.5 text-[11px]', bodyView === 'raw' ? 'bg-muted font-medium' : 'text-muted-foreground')} onClick={() => setBodyView('raw')}>Raw</button>
+                  <Button data-sem-map size="xs" variant="ghost" onClick={()=>mapFields(true)}>{tr('字段溯源','Lineage')}</Button>
                   <button className="px-1 text-xs text-primary" onClick={()=>inspect(response.bodyText)}>JSON ↗</button>
                   <IconButton size="sm" title={uiText('ApiClient.CopyBody')} onClick={copyResponseBody}><Copy size={12} /></IconButton>
                 </>

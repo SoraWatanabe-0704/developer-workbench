@@ -1,3 +1,4 @@
+import {relationsFrom} from '@shared/semantic/review'
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { QueryResult, TableStructure } from '@shared/types'
@@ -232,8 +233,8 @@ export function SqlResult({ c, result: r, selection, onClick, previous, inTx, cl
         const fks = st.foreignKeys
           .filter((f) => f.columns.length === 1)
           .map((f) => ({ column: f.columns[0], table: f.refTable, target: f.refColumns[0] }))
-        const logical = semantic.relations
-          .filter((l) => l.enabled !== false && l.leftTable === source.table && l.leftColumns.length === 1)
+        const logical = (source.schema?[]:relationsFrom(semantic,source.table))
+          .filter(l=>l.leftColumns.length===1)
           .map((l) => ({ column: l.leftColumns[0], table: l.rightTable, target: l.rightColumns[0] }))
         setLinks([...fks, ...logical])
       })

@@ -1,4 +1,4 @@
-import { uiText } from '../lib/i18n'
+import { prepareLocale, uiText } from '../lib/i18n'
 import { create } from 'zustand'
 import type {
   AppSettings,
@@ -36,6 +36,8 @@ export interface ConfirmOptions {
 }
 
 let initializing = false
+let localeRequest = 0
+let settingsRevision = 0
 
 export interface AppInfo {
   isPrimary: boolean
@@ -197,7 +199,10 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       const [info, settings, environments, connections, logs] = await Promise.all([
         api.app.info(),
-        api.settings.get(),
+        api.settings.get().then(async settings => {
+          await prepareLocale(settings.locale)
+          return settings
+        }),
         api.environments.list(),
         api.connections.list(),
         api.logs.list({ limit: 200 })
@@ -273,19 +278,17 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   async updateSettings(patch) {
+    if (patch.locale) {
+      const request = ++localeRequest
+      await prepareLocale(patch.locale)
+      if (request !== localeRequest) return
+    }
     const prev = get().settings
     const next: AppSettings = { ...prev, ...patch, layout: patch.layout ? { ...prev.layout, ...patch.layout } : prev.layout }
     set({ settings: next, themeResolved: resolveTheme(next.theme) })
     try {
       const saved = await api.settings.update(patch)
-      set({
-        settings: {
-          ...next,
-          ...saved,
-          layout: { ...DEFAULT_SETTINGS.layout, ...(saved.layout ?? next.layout) },
-          shortcuts: { ...DEFAULT_SETTINGS.shortcuts, ...(saved.shortcuts ?? next.shortcuts) }
-        }
-      })
+      get().applyExternalSettings(saved)
     } catch (e) {
       if (patch.shortcuts||patch.studioGlobal!==undefined) {
         set({settings:{...get().settings,shortcuts:prev.shortcuts,studioGlobal:prev.studioGlobal}})
@@ -466,7 +469,13 @@ export const useApp = create<AppState>((set, get) => ({
     return get().themeResolved
   },
 
-  applyExternalSettings(settings) {
+  async applyExternalSettings(settings) {
+    const revision = ++settingsRevision
+    const loading = prepareLocale(settings.locale)
+    if (loading) {
+      await loading
+      if (revision !== settingsRevision) return
+    }
     const merged: AppSettings = {
       ...DEFAULT_SETTINGS,
       ...settings,

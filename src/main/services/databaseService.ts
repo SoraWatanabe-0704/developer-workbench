@@ -1,3 +1,5 @@
+import { buildSchemaContext } from './database/schemaContext'
+import { loadSemanticEditor } from './database/semanticEditor'
 import { randomUUID } from 'node:crypto'
 import { parameters, tokens,impactQuery } from '../../shared/sqlTools'
 import type { DbPolicy } from '../../shared/types'
@@ -9,9 +11,8 @@ import type {
   Environment,
   ExplainResponse,
   QueryResult,
-  SemanticColumn,
   SemanticModel,
-  SemanticTable,
+  SchemaContext,
   SqlExecuteRequest,
   SqlExecuteResponse,
   TableStructure
@@ -491,8 +492,16 @@ export class DatabaseService {
 
   /** 为 AI Text2SQL / Explain / Optimize 构建 Schema 上下文（仅读取必要的表结构） */
   /** 获取已保存的语义层（未保存过时为空模型） */
-  getSemanticModel(connectionId: string, database = ''): SemanticModel {
-    return this.semantic.get(connectionId, database)
+  getSemanticModel(connectionId: string, database = '', version?: number): SemanticModel {
+    return this.semantic.get(connectionId, database, version)
+  }
+
+  semanticHistory(id: string, database?: string) {
+    return this.semantic.history(id,database)
+  }
+
+  removeSemanticModels(id:string) {
+    this.semantic.remove(id)
   }
 
   /** 保存语义层 */
@@ -504,68 +513,7 @@ export class DatabaseService {
   async loadSemanticEditorModel(connectionId: string, database = ''): Promise<SemanticModel> {
     const stored = this.semantic.get(connectionId, database)
     const adapter = await this.getAdapter(connectionId)
-    const objs = await adapter.listObjects(database || undefined)
-    const storedTables = new Map(stored.tables.map((t) => [t.name, t]))
-    const tables: SemanticTable[] = []
-    const names = [...new Set([...objs.tables, ...stored.tables.map((t) => t.name)])]
-    for (const name of names.slice(0, 120)) {
-      const prev = storedTables.get(name)
-      const existsInDb = objs.tables.includes(name)
-      let cols: SemanticColumn[] = prev?.columns ?? []
-      let indexes = prev?.indexes ?? []
-      let comment = prev?.comment ?? ''
-      if (existsInDb) {
-        try {
-          const st = await adapter.getTableStructure(database || undefined, name)
-          const prevCols = new Map(cols.map((c) => [c.name, c]))
-          cols = st.columns.map((c) => {
-            const p = prevCols.get(c.name)
-            return {
-              name: c.name,
-              dataType: c.dataType,
-              comment: c.comment ?? '',
-              businessName: p?.businessName ?? '',
-              description: p?.description ?? '',
-              synonyms: p?.synonyms ?? [],
-              enums: p?.enums ?? [],
-              unit: p?.unit ?? '',
-              enabled: p?.enabled ?? true
-            }
-          })
-          const prevIdx = new Map(indexes.map((i) => [i.name, i]))
-          indexes = st.indexes.map((i) => ({
-            name: i.name,
-            columns: i.columns,
-            unique: i.unique,
-            note: prevIdx.get(i.name)?.note ?? '',
-            enabled: prevIdx.get(i.name)?.enabled ?? true
-          }))
-          comment = st.comment || comment
-        } catch {
-          /* 单表结构读取失败时保留已有配置 */
-        }
-      }
-      tables.push({
-        name,
-        businessName: prev?.businessName ?? '',
-        description: prev?.description ?? '',
-        synonyms: prev?.synonyms ?? [],
-        grain: prev?.grain ?? '',
-        filters: prev?.filters ?? '',
-        comment,
-        columns: cols,
-        indexes,
-        enabled: prev?.enabled ?? true
-      })
-    }
-    return {
-      connectionId,
-      database: database || undefined,
-      tables,
-      relations: stored.relations,
-      glossary: stored.glossary,
-      updatedAt: stored.updatedAt
-    }
+    return loadSemanticEditor(adapter, stored)
   }
 
   /** 构造给 AI 的 Schema 上下文：自动元数据 + 用户维护的语义层（表/列说明、枚举、关系、索引备注） */
@@ -574,204 +522,10 @@ export class DatabaseService {
     database?: string,
     maxTables = 40,
     question?: string
-  ): Promise<{ text: string; tableCount: number; dialect: string; semanticTableCount: number; relationCount: number }> {
+  ): Promise<SchemaContext> {
     const adapter = await this.getAdapter(connectionId)
-    const objs = await adapter.listObjects(database)
     const semantic = this.semantic.get(connectionId, database || '')
-    const semTableMap = new Map(semantic.tables.map((t) => [t.name, t]))
-    const enabledTables = semantic.tables.filter((t) => t.enabled !== false && objs.tables.includes(t.name)).map((t) => t.name)
-    const allNames = [...new Set([...enabledTables, ...objs.tables])]
-
-    // 语义层检索（RAG 风格）：按问题与语义字典（表/列描述、同义词、业务术语表）的相关度排序，
-    // 命中的业务术语会被优先送入上下文，并可带动与其相关的表/列得分。
-    const q = (question || '').toLowerCase()
-    const tokenize = (text: string): string[] => {
-      const out = new Set<string>()
-      const cleaned = text.toLowerCase()
-      for (const part of cleaned.split(/[\s,，。？?、；;：:（）()\[\]{}"'“”‘’/\\|!！.]+/).filter(Boolean)) {
-        if (part.length >= 2) out.add(part)
-        if (/[\u4e00-\u9fff]/.test(part)) {
-          for (let i = 0; i + 1 < part.length; i++) out.add(part.slice(i, i + 2))
-        }
-      }
-      return [...out]
-    }
-    const qTokens = tokenize(q)
-    const glItems = (semantic.glossary ?? []).filter((g) => g.enabled !== false && g.term.trim())
-    const matchedGlossary = q
-      ? glItems.filter((g) => {
-          const hay = `${g.term} ${g.definition}`.toLowerCase()
-          return q.includes(g.term.toLowerCase()) || qTokens.some((t) => hay.includes(t))
-        })
-      : []
-    const glossaryTokens = new Set<string>()
-    for (const g of matchedGlossary) for (const tok of tokenize(`${g.term} ${g.definition}`)) glossaryTokens.add(tok)
-    const scoreTable = (name: string): number => {
-      const st = semTableMap.get(name)
-      let score = 0
-      if (st && st.enabled !== false) score += 2
-      if (!q || !st) return score
-      const hay = [name, st.businessName, st.description, ...(st.synonyms ?? [])].filter(Boolean).join(' ').toLowerCase()
-      for (const tok of qTokens) {
-        if (hay.includes(tok)) score += tok.length >= 2 ? 6 : 2
-      }
-      for (const c of st.columns ?? []) {
-        const chay = [c.name, c.businessName, c.description, ...(c.synonyms ?? [])].filter(Boolean).join(' ').toLowerCase()
-        if (!chay) continue
-        if (qTokens.some((t) => chay.includes(t))) score += 2
-      }
-      // 命中业务术语的表/列：术语解释中包含的字段/表描述词强化相关度
-      if (glossaryTokens.size > 0) {
-        const allText = [
-          hay,
-          ...(st.columns ?? []).map((c) => [c.name, c.businessName, c.description, ...(c.synonyms ?? [])].filter(Boolean).join(' '))
-        ]
-          .join(' ')
-          .toLowerCase()
-        let hits = 0
-        for (const gtok of glossaryTokens) if (gtok.length >= 2 && allText.includes(gtok)) hits++
-        score += Math.min(hits, 8) * 3
-      }
-      return score
-    }
-    let ordered =
-      q || matchedGlossary.length > 0
-        ? [...allNames].sort((a, b) => scoreTable(b) - scoreTable(a))
-        : [...new Set([...enabledTables, ...allNames])]
-    ordered = [...new Set(ordered)]
-    // 关系闭包：与已选表有显式关系的表尽量带入
-    const selected: string[] = []
-    const addWithRelations = (name: string): void => {
-      if (selected.includes(name) || selected.length >= maxTables) return
-      selected.push(name)
-      for (const r of semantic.relations ?? []) {
-        if (r.enabled === false) continue
-        if (r.leftTable === name && allNames.includes(r.rightTable)) addWithRelations(r.rightTable)
-        if (r.rightTable === name && allNames.includes(r.leftTable)) addWithRelations(r.leftTable)
-      }
-    }
-    // 有明确问题（或命中术语）时完全按相关度选取；否则语义表优先
-    for (const n of ordered) addWithRelations(n)
-    const tables = selected.slice(0, maxTables)
-    const included = new Set(tables)
-
-    const parts: string[] = []
-    parts.push(`数据库方言：${adapter.dialect}`)
-    parts.push(`当前数据库/模式：${adapter.currentDatabase() ?? database ?? '默认'}`)
-    if (objs.views.length) parts.push(`视图：${objs.views.slice(0, 20).join(', ')}${objs.views.length > 20 ? ' ...' : ''}`)
-    const semIncluded = tables.filter((t) => {
-      const st = semTableMap.get(t)
-      return (
-        st &&
-        st.enabled !== false &&
-        (st.businessName ||
-          st.description ||
-          (st.synonyms?.length ?? 0) > 0 ||
-          st.grain ||
-          st.filters ||
-          (st.columns ?? []).some((c) => c.businessName || c.description || (c.synonyms?.length ?? 0) > 0 || (c.enums?.length ?? 0) > 0) ||
-          (st.indexes ?? []).some((i) => i.note))
-      )
-    })
-    if (semIncluded.length) {
-      parts.push(
-        `【业务语义字典（用户维护，优先级高于表名/列名猜测）】以下表/列的业务名、说明、同义词、枚举值请严格参考；物理表名与列名仍用于生成 SQL。`
-      )
-    } else {
-      parts.push(`【数据库 Schema】`)
-    }
-
-    // 关系区放在前面，模型生成 JOIN 时优先看到
-    const relLines: string[] = []
-    for (const r of semantic.relations ?? []) {
-      if (r.enabled === false) continue
-      if (!included.has(r.leftTable) && !included.has(r.rightTable)) continue
-      const cond =
-        r.condition?.trim() ||
-        r.leftColumns.map((lc, i) => `${r.leftTable}.${lc} = ${r.rightTable}.${r.rightColumns[i] ?? r.rightColumns[0] ?? lc}`).join(' AND ')
-      const card = r.cardinality ? `，关系 ${r.cardinality}` : ''
-      relLines.push(`- ${cond}（${r.leftTable} → ${r.rightTable}${card}${r.description ? `，含义：${r.description}` : ''}）`)
-    }
-    if (relLines.length) {
-      parts.push(`【表间关系（用户显式指定，生成 JOIN 时优先按这些条件关联）】\n${relLines.join('\n')}`)
-    }
-    const gl =
-      matchedGlossary.length > 0
-        ? [...matchedGlossary, ...glItems.filter((g) => !matchedGlossary.includes(g))].slice(0, 30)
-        : glItems.slice(0, 30)
-    if (gl.length) {
-      parts.push(
-        `【业务术语${matchedGlossary.length ? '（★ 标记为与本次问题匹配，请优先采用其定义）' : ''}】\n` +
-          gl.map((g) => `- ${matchedGlossary.includes(g) ? '★ ' : ''}${g.term}：${g.definition}`).join('\n')
-      )
-    }
-
-    let used = parts.join('\n').length
-    for (const t of tables) {
-      try {
-        const st = await adapter.getTableStructure(database, t)
-        const semT = semTableMap.get(t)
-        let block = `-- ===== 表 ${t}`
-        if (st.comment || semT?.comment) block += ` ｜ 表注释：${st.comment || semT?.comment}`
-        block += ' =====\n'
-        if (semT && semT.enabled !== false) {
-          if (semT.businessName) block += `-- 业务名：${semT.businessName}\n`
-          if (semT.description) block += `-- 说明：${semT.description}\n`
-          if (semT.synonyms?.length) block += `-- 同义词/别名：${semT.synonyms.join('、')}\n`
-          if (semT.grain) block += `-- 行粒度：${semT.grain}\n`
-          if (semT.filters) block += `-- 常用过滤/注意事项：${semT.filters}\n`
-        }
-        const semCols = new Map((semT?.columns ?? []).map((c) => [c.name, c]))
-        const colLines: string[] = []
-        for (const c of st.columns) {
-          const sc = semCols.get(c.name)
-          const bits: string[] = []
-          bits.push(`${c.name} ${c.dataType}${c.primaryKey ? ' PK' : ''}${c.nullable ? '' : ' NOT NULL'}`)
-          const descParts: string[] = []
-          if (c.comment) descParts.push(`注释：${c.comment}`)
-          if (sc?.businessName) descParts.push(`业务名：${sc.businessName}`)
-          if (sc?.description) descParts.push(sc.description)
-          if (sc?.synonyms?.length) descParts.push(`同义词：${sc.synonyms.join('、')}`)
-          if (sc?.enums?.length) descParts.push(`枚举：${sc.enums.map((e) => `${e.value}=${e.label}`).join('、')}`)
-          if (sc?.unit) descParts.push(`单位：${sc.unit}`)
-          colLines.push(`--   ${bits.join(' ')}${descParts.length ? ' — ' + descParts.join('；') : ''}`)
-        }
-        block += colLines.join('\n') + '\n'
-        // 索引：包含语义备注，明确告知仅作性能参考
-        const semIdx = new Map((semT?.indexes ?? []).map((i) => [i.name, i]))
-        const idxLines = (st.indexes ?? [])
-          .filter((i) => !i.primary)
-          .map((i) => {
-            const note = semIdx.get(i.name)?.note
-            return `-- 索引 ${i.name}${i.unique ? ' UNIQUE' : ''} (${i.columns.join(', ')})${note ? ` — ${note}` : ''}`
-          })
-        if (idxLines.length) block += idxLines.join('\n') + '\n-- 注意：索引仅用于性能/过滤参考，不能单独作为表关联关系的依据。\n'
-        if (st.foreignKeys.length) {
-          block += st.foreignKeys.map((fk) => `-- 外键：${fk.columns.join(',')} -> ${fk.refTable}(${fk.refColumns.join(',')})`).join('\n') + '\n'
-        }
-        // 未提供语义描述时附上 DDL 便于核对约束（若已有完整语义列描述，DDL 仍可保留但限制长度）
-        if (st.ddl && !semIncluded.includes(t)) {
-          block += st.ddl.trim().slice(0, 3000) + '\n'
-        }
-        if (used + block.length > 26000) {
-          const remaining = tables.length - parts.length + 2
-          parts.push(`-- ...（其余约 ${Math.max(remaining, 1)} 张表因长度限制省略）`)
-          break
-        }
-        used += block.length
-        parts.push(block)
-      } catch {
-        parts.push(`-- 表 ${t}（结构读取失败）`)
-      }
-    }
-    const tableCount = tables.length
-    return {
-      text: parts.join('\n'),
-      tableCount,
-      dialect: adapter.dialect,
-      semanticTableCount: semIncluded.length,
-      relationCount: relLines.length
-    }
+    return buildSchemaContext(adapter, semantic, database, maxTables, question)
   }
 
   /** AI 工具 db.query：只读执行（独立安全检查，仅允许非跨库的纯只读语句） */

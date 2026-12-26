@@ -1,3 +1,5 @@
+import { lookup as semanticLookup } from './semanticLookup'
+import { ruleText } from '@shared/semantic/review'
 import { current, sqlScope, tokens, type Source } from '@shared/sqlTools'
 import type { DbDialect, QueryResult, TableStructure } from '@shared/types'
 import type { editor, Position, IDisposable } from 'monaco-editor'
@@ -125,7 +127,8 @@ export function installInsight(
     const version = model.getVersionId()
     const c = get()
     const x = await inspect(c, model.getValue(), model.getOffsetAt(p))
-    if (model.isDisposed() || model.getVersionId() !== version || get().connectionId !== c.connectionId || get().database !== c.database) return
+    if (model.isDisposed() || model.getVersionId() !== version || get().connectionId !== c.connectionId || get().database !== c.database)
+      return
     if (!x) return useApp.getState().toast('warning', tr('无法唯一定位该对象', 'Cannot uniquely resolve this object'))
     if (action === 'peek' || action === 'dto') show(x, action === 'dto')
     else if (action === 'ddl') x.st.ddl ? await copyText(x.st.ddl) : show(x)
@@ -205,11 +208,28 @@ export function installInsight(
             .filter(Boolean)
             .join('  ')
         )
+        const c = get()
+        const modelData = x.source.schema ? undefined : await semanticLookup(c.connectionId, x.source.database ?? c.database)
+        const table = modelData?.tables.find((t) => t.name === st.table)
+        const field = table?.columns.find((f) => f.name === col?.name)
+        const business = col ? field : table
+        const notes = [
+          business?.businessName,
+          business?.description,
+          business?.synonyms?.join(' · '),
+          field?.unit,
+          field?.enums?.map((e) => e.value + '=' + e.label).join(' · '),
+          !col && table?.grain,
+          !col && table?.filters,
+          ...(modelData?.rules
+            ?.filter((r) => r.enabled !== false && r.table === st.table && (!col || r.column === col.name))
+            .map(ruleText) ?? [])
+        ].filter(Boolean)
         const title = [st.schema, st.table].filter(Boolean).join('.') + '  ·  ' + st.columns.length + '   ' + (st.comment || '')
         const content = {
           value:
             '```sql\n' +
-            [title, ...lines].join('\n').replaceAll('`', '') +
+            [title, ...notes, ...lines].join('\n').replaceAll('`', '') +
             '\n```\n' +
             tr('F12 查看结构 · Alt+F12 预览', 'F12 Definition · Alt+F12 Peek')
         }

@@ -1,8 +1,10 @@
+import {GeneratedReview} from './semantic/Rules'
+import {tr} from '../lib/dbText'
 import { AiAction } from '../components/AiAction'
 import { uiText } from '../lib/i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, BookOpen, CheckCircle2, Copy, Database, FileCode2, Play, Sparkles, Wand2 } from 'lucide-react'
-import type { WorkspaceTab } from '@shared/types'
+import type { WorkspaceTab, SchemaContext } from '@shared/types'
 import { DB_KINDS } from '@shared/types'
 import { useApp } from '../store/appStore'
 import { api, copyText, errMsg, fmtDuration, fmtTime } from '../lib/utils'
@@ -15,10 +17,11 @@ interface Text2SqlCache {
   database?: string
   question: string
   loading: boolean
-  schema: { text: string; tableCount: number; dialect: string; semanticTableCount?: number; relationCount?: number } | null
+  schema: SchemaContext | null
+  schemaRevision: number
   schemaLoading: boolean
   showSchema: boolean
-  result: { ok: boolean; text?: string; sql?: string; explanation?: string; error?: string; durationMs?: number; model?: string } | null
+  result: { context?:SchemaContext; ok: boolean; text?: string; sql?: string; explanation?: string; error?: string; durationMs?: number; model?: string } | null
   history: { q: string; sql: string; at: number }[]
 }
 
@@ -34,6 +37,7 @@ function getCache(tab: WorkspaceTab): Text2SqlCache {
       loading: false,
       schema: null,
       schemaLoading: false,
+      schemaRevision: 0,
       showSchema: false,
       result: null,
       history: []
@@ -42,6 +46,13 @@ function getCache(tab: WorkspaceTab): Text2SqlCache {
   }
   return c
 }
+
+const unsubscribe = useApp.subscribe(({ tabs }, prev) => {
+  if (tabs === prev.tabs) return
+  const open = new Set(tabs.map(t => t.id))
+  for (const id of cache.keys()) if (!open.has(id)) cache.delete(id)
+})
+if (import.meta.hot) import.meta.hot.dispose(unsubscribe)
 
 export function Text2Sql({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const connections = useApp((s) => s.connections)
@@ -57,41 +68,51 @@ export function Text2Sql({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const [dbs, setDbs] = useState<string[]>([])
   const [semanticOpen, setSemanticOpen] = useState(false)
 
-  const loadSchema = useCallback(async () => {
+  const database = state.database ?? tab.params.database
+  const invalidatePreview = (changes: Partial<Text2SqlCache>) => {
+    patch({ ...changes, schemaRevision: state.schemaRevision + 1, schema: null, schemaLoading: false, showSchema: false })
+  }
+  const loadSchema = async () => {
     if (!state.connectionId) return
+    const revision = ++state.schemaRevision
     patch({ schemaLoading: true })
     try {
-      const sc = await api.db.schemaContext(state.connectionId, state.database ?? tab.params.database)
-      patch({ schema: sc })
+      const sc = await api.db.schemaContext(state.connectionId, database, state.question.trim())
+      if (revision === state.schemaRevision) patch({ schema: sc })
     } catch (e) {
+      if (revision !== state.schemaRevision) return
       toast('error', uiText('Text2Sql.CannotLoadSchema') + errMsg(e))
       patch({ schema: null })
     } finally {
-      patch({ schemaLoading: false })
+      if (revision === state.schemaRevision) patch({ schemaLoading: false })
     }
-  }, [state.connectionId, state.database, tab.params.database, patch, toast])
+  }
 
   useEffect(() => {
-    if (!state.connectionId) return
-    if (conn?.kind !== 'sqlite') {
-      api.db.listDatabases(state.connectionId).then(setDbs).catch(() => setDbs([]))
-    } else setDbs([])
-    void loadSchema()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.connectionId])
+    let active = true
+    setDbs([])
+    if (state.connectionId && conn?.kind !== 'sqlite') {
+      api.db.listDatabases(state.connectionId).then(list => { if (active) setDbs(list) }).catch(() => {})
+    }
+    return () => { active = false }
+  }, [state.connectionId, conn?.kind])
 
   const generate = async (): Promise<void> => {
+    if (state.loading) return
     const q = state.question.trim()
     if (!q) return toast('warning', uiText('Text2Sql.EnterAQuestion'))
     if (!state.connectionId) return toast('warning', uiText('Common.SelectADatabaseConnection'))
-    patch({ loading: true, result: null })
+    const revision = ++state.schemaRevision
+    patch({ loading: true, result: null, schemaLoading: false })
     try {
       const res = await api.ai.skill({ skill: 'text2sql', messages: [], skillParams: { connectionId: state.connectionId, database: state.database ?? tab.params.database, question: q } })
+      const context = res.data?.schemaContext as SchemaContext | undefined
+      if (revision === state.schemaRevision && context) patch({ schema: context })
       const sql = typeof res.data?.sql === 'string' ? res.data.sql : ''
       const explanation = typeof res.data?.explanation === 'string' ? res.data.explanation : ''
       patch({
         loading: false,
-        result: res.ok ? { ok: true, sql, explanation, text: res.text, durationMs: res.durationMs, model: res.model } : { ok: false, error: res.error || uiText('Text2Sql.GenerationFailed') }
+        result: res.ok ? { ok: true,context:context??undefined, sql, explanation, text: res.text, durationMs: res.durationMs, model: res.model } : { ok: false, error: res.error || uiText('Text2Sql.GenerationFailed') }
       })
       if (res.ok && sql) patch({ history: [{ q, sql, at: Date.now() }, ...state.history].slice(0, 12) })
     } catch (e) {
@@ -123,14 +144,14 @@ export function Text2Sql({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         <span className="text-[13px] font-semibold">{uiText('Common.TextToSql')}</span>
         <Badge color="purple">{uiText('Common.AiGeneratedVerifyBeforeRunning')}</Badge>
         <div className="ml-auto flex items-center gap-1.5">
-          <Select className="h-7 w-[180px] text-[12px]" value={state.connectionId} onChange={(e) => { patch({ connectionId: e.target.value, database: undefined, schema: null }); updateTabParams(tab.id, { connectionId: e.target.value, database: undefined }); if (e.target.value) { const c = connections.find((x) => x.id === e.target.value); if (c) updateTabParams(tab.id, { connectionId: c.id }) } }}>
+          <Select className="h-7 w-[180px] text-[12px]" disabled={state.loading} value={state.connectionId} onChange={(e) => { invalidatePreview({ connectionId: e.target.value, database: undefined, result: null, history: [] }); updateTabParams(tab.id, { connectionId: e.target.value, database: undefined }) }}>
             <option value="">{uiText('Common.SelectConnection')}</option>
             {dbConns.map((c) => (
               <option key={c.id} value={c.id}>{c.name} ({c.kind})</option>
             ))}
           </Select>
           {conn && conn.kind !== 'sqlite' && (
-            <Select className="h-7 w-[140px] text-[12px]" value={state.database ?? tab.params.database ?? ''} onChange={(e) => { patch({ database: e.target.value || undefined }); updateTabParams(tab.id, { database: e.target.value || undefined }) }}>
+            <Select className="h-7 w-[140px] text-[12px]" disabled={state.loading} value={database ?? ''} onChange={(e) => { invalidatePreview({ database: e.target.value || undefined, result: null, history: [] }); updateTabParams(tab.id, { database: e.target.value || undefined }) }}>
               <option value="">{conn.config.database || uiText('Common.DefaultDatabase')}</option>
               {dbs.map((d) => <option key={d} value={d}>{d}</option>)}
             </Select>
@@ -154,34 +175,41 @@ export function Text2Sql({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                   {state.schema.relationCount ? uiText('Text2Sql.Relations', state.schema.relationCount) : ''}
                   {uiText('Text2Sql.UsedAsReadOnlyContext')}</span>
               ) : (
-                <span className="text-[12px] text-muted-foreground">{uiText('Common.NoConnectionSelected')}</span>
+                <span className="text-[12px] text-muted-foreground">{state.connectionId ? uiText('Text2Sql.SchemaOnDemand') : uiText('Common.NoConnectionSelected')}</span>
               )}
               <div className="ml-auto flex items-center gap-1">
-                {state.schema && (
-                  <button className="text-[11.5px] text-primary hover:underline" onClick={() => patch({ showSchema: !state.showSchema })}>
+                {state.connectionId && (
+                  <button data-schema-preview className="text-[11.5px] text-primary hover:underline" disabled={state.loading || state.schemaLoading} onClick={() => {
+                    const showSchema = !state.showSchema
+                    patch({ showSchema })
+                    if (showSchema && !state.schema) void loadSchema()
+                  }}>
                     {state.showSchema ? uiText('Text2Sql.HideSchema') : uiText('Text2Sql.PreviewSchema')}
                   </button>
                 )}
-                <Button variant="outline" size="xs" icon={<BookOpen size={11} />} disabled={!state.connectionId} onClick={() => setSemanticOpen(true)}>
+                <Button variant="outline" size="xs" icon={<BookOpen size={11} />} disabled={!state.connectionId} data-sem-settings onClick={() => setSemanticOpen(true)}>
                   {uiText('Text2Sql.SemanticSettings')}</Button>
-                <IconButton size="sm" title={uiText('Text2Sql.ReloadSchema')} disabled={!state.connectionId} onClick={() => void loadSchema()}>
+                <IconButton size="sm" title={uiText('Text2Sql.ReloadSchema')} disabled={!state.connectionId || state.loading || state.schemaLoading} onClick={() => void loadSchema()}>
                   <Sparkles size={13} />
                 </IconButton>
               </div>
             </div>
+            {state.schema?.evidence?.some(x=>x.matches.length||x.rules.length)&&<div className="mt-2 flex flex-wrap gap-1" data-sem-evidence>
+              {state.schema.evidence.filter(x=>x.matches.length||x.rules.length).map(x=><span key={x.table} className="rounded-md bg-primary/10 px-2 py-1 text-xs text-primary"><strong>{x.table}</strong> · {[...x.matches,...x.rules].join(' · ')}</span>)}
+            </div>}
             {state.showSchema && state.schema && (
-              <pre className="selectable mt-2 max-h-[220px] overflow-auto rounded-lg bg-muted/60 p-2.5 font-mono text-[11.5px] leading-relaxed">{state.schema.text}</pre>
+              <pre data-schema-content className="selectable mt-2 max-h-[220px] overflow-auto rounded-lg bg-muted/60 p-2.5 font-mono text-[11.5px] leading-relaxed">{state.schema.text}</pre>
             )}
           </div>
 
           {/* 输入 */}
           <div className="rounded-xl border border-border bg-card p-3">
             <div className="mb-1.5 text-[12.5px] font-medium">{uiText('Text2Sql.DescribeTheDataYouWantTo')}</div>
-            <textarea
+            <textarea data-sql-question
               className="field h-[92px] resize-none py-2 leading-relaxed"
               placeholder={uiText('Text2Sql.ShowDailyOrderCountsAndTotals')}
               value={state.question}
-              onChange={(e) => patch({ question: e.target.value })}
+              onChange={(e) => invalidatePreview({ question: e.target.value })}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                   e.preventDefault()
@@ -229,7 +257,14 @@ export function Text2Sql({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
                   ) : (
                     <pre className="selectable whitespace-pre-wrap p-3 font-mono text-[12px]">{state.result.text}</pre>
                   )}
-                  {state.result.explanation && (
+                  {state.result.sql&&state.result.context&&<>
+                    <GeneratedReview id={state.connectionId} database={database} sql={state.result.sql} dialect={state.result.context.dialect} version={state.result.context.version}/>
+                    <details className="selectable border-t border-border p-3 text-xs">
+                      <summary className="cursor-pointer">{tr('生成依据','Generation context')} · {state.result.context.version?fmtTime(state.result.context.version):state.result.context.dialect}</summary>
+                      <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap">{state.result.context.text}</pre>
+                    </details>
+                  </>}
+                  {state.result.sql && state.result.explanation && (
                     <div className="border-t border-border p-3 text-[12.5px] leading-relaxed">
                       <div className="mb-1 text-[11.5px] font-medium text-muted-foreground">{uiText('Common.Description')}</div>
                       {state.result.explanation}
@@ -274,7 +309,7 @@ export function Text2Sql({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         connectionId={state.connectionId}
         database={state.database ?? tab.params.database}
         onClose={() => setSemanticOpen(false)}
-        onSaved={() => void loadSchema()}
+        onSaved={() => { invalidatePreview({}); void loadSchema() }}
       />
     </div>
   )

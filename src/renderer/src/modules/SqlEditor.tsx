@@ -1,173 +1,36 @@
-import { notesForDraft, sqlDraft } from '../lib/aiReview'
-import { AiAction, AiPending, AiChanges, AiResultActions } from '../components/AiAction'
-import {useScope} from '../studio/state'
+import { AiAction } from '../components/AiAction'
+import { useScope } from '../studio/state'
 import { uiText } from '../lib/i18n'
 import { current, parameters, statements } from '@shared/sqlTools'
 import { type Insight, openSource, tr, markError, installInsight, invalidateStructures } from '../lib/sqlInsight'
 import { JavaDtoModal } from '../components/JavaDtoModal'
-import { SqlResult,hasEdits } from './SqlResult'
-import { SqlParams, saveDraft, SqlTools } from './SqlTools'
+import { SqlResult, hasEdits } from './SqlResult'
+import { SqlParams } from './sql/SqlParams'
+import { saveDraft } from './sql/drafts'
 import { loadObjects } from '../lib/tableIndex'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { editor as MonacoEditor, IDisposable } from 'monaco-editor'
-import {
-  AlertTriangle,
-  Languages,
-  ArrowLeftRight,
-  Bug,
-  CheckCircle2,
-  Circle,
-  Clock,
-  Download,
-  Eraser,
-  FolderOpen,
-  History,
-  ListTree,
-  MoreHorizontal,
-  Play,
-  RefreshCw,
-  Save,
-  Send,
-  ShieldAlert,
-  Sparkles,
-  Square,
-  Star,
-  Table2,
-  Trash2,
-  Wrench,
-  X
-} from 'lucide-react'
-import type { DbDialect, Environment, QueryFavorite, QueryResult, ResultError, SqlConfirmationItem, SqlExecuteResponse, SqlStatementAnalysis, WorkspaceTab } from '@shared/types'
+import type { editor as MonacoEditor } from 'monaco-editor'
+import { AlertTriangle, ArrowLeftRight, CheckCircle2, Circle, Download, Eraser, FolderOpen, History, ListTree, MoreHorizontal, Play, RefreshCw, Save, Send, ShieldAlert, Sparkles, Square, Star, Table2, Wrench } from 'lucide-react'
+import type { DbDialect, Environment, SqlExecuteResponse, SqlStatementAnalysis, WorkspaceTab } from '@shared/types'
 import { DB_KINDS } from '@shared/types'
 import { useApp } from '../store/appStore'
-import { api, cellText, cn, downloadText, errMsg, fmtDuration, fmtTime, matchShortcut, shortcutLabel } from '../lib/utils'
-import { Badge, Button, Checkbox, Empty, IconButton, Modal, Segmented, Select, Textarea } from '../components/ui'
+import { api, cn, downloadText, errMsg, fmtDuration, matchShortcut, shortcutLabel } from '../lib/utils'
+import { Badge, Button, Empty, IconButton, Modal, Select, Textarea } from '../components/ui'
 import { CodeEditor } from '../components/CodeEditor'
 import { registerSqlCompletion } from '../lib/sqlCompletion'
 import { DataGrid } from '../components/DataGrid'
-import { SimpleMarkdown } from '../components/AiPanel'
 import { useWorkspaceContext, type SqlSelectionSnapshot } from '../store/contextStore'
 import { askAiAboutSelection, askAiAboutTabContext } from '../lib/aiActions'
+import { getSession, isSessionOpen, type SqlTabState } from './sql/session'
+import { resultKey, rowsToCsv, isExplainResult } from './sql/resultHelpers'
+import { SqlConfirmModal } from './sql/SqlConfirmModal'
+import { useSqlLibrary } from './sql/useSqlLibrary'
+import { useSqlSkills } from './sql/useSqlSkills'
+import { lazy, Suspense } from 'react'
+const SemanticLayerModal = lazy(()=>import('./SemanticLayerModal').then(m=>({default:m.SemanticLayerModal})))
+const SqlTools = lazy(() => import('./SqlTools').then(m => ({ default: m.SqlTools })))
 
-const resultKeys = new WeakMap<QueryResult, string>()
-function resultKey(result: QueryResult) {
-  if (!resultKeys.has(result)) resultKeys.set(result, crypto.randomUUID())
-  return resultKeys.get(result)!
-}
-interface SqlTabState {
-  transactionId?:string
-  view?:MonacoEditor.ICodeEditorViewState|null
-  errorOffset?:number
-  previous?:QueryResult
-  sql: string
-  database?: string
-  aiGenerated: boolean
-  running: boolean
-  queryId?: string
-  results: QueryResult[]
-  analysis: SqlStatementAnalysis[]
-  activeIdx: number
-  pinnedResultIdxs: number[]
-  message: { kind: 'ok' | 'error' | 'warn'; text: string } | null
-  durationMs?: number
-  showHistory: boolean
-  showFavorites: boolean
-}
-
-// The editor unmounts on tab switches. Notify the current subscriber, even for an older execution.
-class SqlTabSession {
-  private listeners = new Set<() => void>()
-  private revision = 0
-  constructor(readonly state: SqlTabState) {}
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
-  }
-  snapshot = () => this.revision
-  patch = (changes: Partial<SqlTabState>): void => {
-    Object.assign(this.state, changes)
-    this.revision++
-    for (const listener of this.listeners) listener()
-  }
-}
-
-const tabCache = new Map<string, SqlTabSession>()
-const unsubscribe = useApp.subscribe(({ tabs }, previous) => {
-  if (tabs === previous.tabs || tabs.length > previous.tabs.length) return
-  const open = new Set(tabs.map((t) => t.id))
-  for (const id of tabCache.keys())
-    if (!open.has(id)) {
-      const state = tabCache.get(id)?.state
-      if (state?.transactionId) void api.db.finish(state.transactionId, false).catch(() => {})
-      const tab = previous.tabs.find((t) => t.id === id)
-      if (tab && state?.sql) saveDraft(tab, state.sql, state.aiGenerated, true)
-      tabCache.delete(id)
-    }
-})
-if (import.meta.hot) import.meta.hot.dispose(unsubscribe)
-
-function getSession(tab: WorkspaceTab): SqlTabSession {
-  let session = tabCache.get(tab.id)
-  if (!session) {
-    session = new SqlTabSession({
-      sql: tab.params.sql ?? '',
-      database: tab.params.database,
-      aiGenerated: !!tab.params.aiGenerated,
-      running: false,
-      results: [],
-      analysis: [],
-      activeIdx: 0,
-      pinnedResultIdxs: [],
-      message: null,
-      showHistory: false,
-      showFavorites: false
-    })
-    tabCache.set(tab.id, session)
-  }
-  return session
-}
-
-function rowsToCsv(columns: string[], rows: Record<string, unknown>[]): string {
-  const esc = (v: unknown): string => {
-    const s = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)
-    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
-  }
-  return [columns.map(esc).join(','), ...rows.map((r) => columns.map((c) => esc(r[c])).join(','))].join('\n')
-}
-
-/** 计算光标所在语句序号（按未加引号的分号粗略统计，与主进程 SQL 拆分配合使用） */
-function isExplainResult(r: QueryResult | undefined): boolean {
-  if (!r) return false
-  return r.kind === 'EXPLAIN' || /^\s*EXPLAIN\b/i.test(r.statement)
-}
-
-function explainPlanText(r: QueryResult): string {
-  const lines: string[] = []
-  for (const row of r.rows) {
-    if (row['execution plan'] !== undefined) lines.push(String(row['execution plan']))
-    else if (row['PLAN_TABLE_OUTPUT'] !== undefined) lines.push(String(row['PLAN_TABLE_OUTPUT']))
-    else if (row['QUERY PLAN'] !== undefined) lines.push(String(row['QUERY PLAN']))
-    else lines.push(r.columns.map((c) => `${c}=${row[c] === null || row[c] === undefined ? 'NULL' : typeof row[c] === 'object' ? JSON.stringify(row[c]) : String(row[c])}`).join(' | '))
-  }
-  return lines.join('\n').slice(0, 20000)
-}
-
-function formatErrorForPrompt(err: ResultError): string {
-  const parts = [err.message || uiText('RedisCommand.ExecutionFailed')]
-  if (err.code) parts.push(uiText('SqlEditor.ErrorCode2', err.code))
-  if (err.line !== undefined) parts.push(uiText('SqlEditor.Line2', err.line))
-  if (err.column !== undefined) parts.push(uiText('SqlEditor.Column2', err.column))
-  if (err.position !== undefined) parts.push(uiText('SqlEditor.Offset', err.position))
-  return parts.join('\n')
-}
-
-type SkillName = 'sql-explain' | 'sql-optimize' | 'sql-fix' | 'sql-convert'
-
-interface ConvertOptions {
-  mode: 'convert' | 'rewrite'
-  targetDialect: DbDialect
-  instructions: string
-}
+export { SqlConfirmModal } from './sql/SqlConfirmModal'
 
 interface ConfirmState {
   res: SqlExecuteResponse
@@ -234,20 +97,14 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   const completionRef = useRef<{ dispose: () => void } | null>(null)
   const [dto, setDto] = useState<Insight>()
   const [peek, setPeek] = useState<Insight>()
+  const [semanticSql,reviewSql]=useState<string>()
   const [tools, setTools] = useState(false)
   const [params, setParams] = useState<{ text: string; names: string[]; offset?: number }>()
-  const [historyStatus, setHistoryStatus] = useState('')
   const [toolsExpanded, setToolsExpanded] = useState(false)
   const [dbLoading, setDbLoading] = useState(false)
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null)
-  const [history, setHistory] = useState<{ id: string; sql: string; status: string; durationMs: number | null; rowsAffected: number | null; error: string | null; aiGenerated: boolean; createdAt: number }[]>([])
-  const [historyKw, setHistoryKw] = useState('')
-  const [aiBusy, setAiBusy] = useState<string | null>(null)
-  const [aiModal, setAiModal] = useState<{ title: string; retry: () => void; replace: (value: string) => string | null; result?: { ok: boolean; text: string; data?: Record<string, unknown>; error?: string; durationMs?: number; model?: string }; applyKey?: string } | null>(null)
-  const [convertModal, setConvertModal] = useState<ConvertOptions | null>(null)
   const [selectedSql, setSelectedSql] = useState('')
   const [selection, setSelection] = useState<SqlSelectionSnapshot | null>(null)
-  const [favorites, setFavorites] = useState<QueryFavorite[]>([])
   useEffect(()=>{
     const timer=setTimeout(()=>{
       saveDraft(tab,state.sql,state.aiGenerated)
@@ -257,7 +114,6 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     window.addEventListener('beforeunload',flush)
     return ()=>{clearTimeout(timer);window.removeEventListener('beforeunload',flush)}
   },[tab.id,state.sql,selectedDb,connectionId])
-  const [favModal, setFavModal] = useState<{ id?: string; name: string; content: string } | null>(null)
 
   // 发布当前 SQL 标签页快照，供 AI 面板「授权当前上下文」与上下文刷新读取
   const publishSnapshot = useCallback(
@@ -352,32 +208,6 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     return () => completionRef.current?.dispose()
   }, [])
 
-  const loadHistory = useCallback(async () => {
-    try {
-      const list = await api.db.sqlHistory(connectionId || undefined, 200)
-      setHistory(list)
-    } catch (e) {
-      toast('error', errMsg(e))
-    }
-  }, [connectionId, toast])
-
-  useEffect(() => {
-    if (state.showHistory) void loadHistory()
-  }, [state.showHistory, loadHistory])
-
-  const loadFavorites = useCallback(async () => {
-    try {
-      const list = await api.favorites.list('sql', connectionId || null)
-      setFavorites(list)
-    } catch (e) {
-      toast('error', errMsg(e))
-    }
-  }, [connectionId, toast])
-
-  useEffect(() => {
-    if (state.showFavorites) void loadFavorites()
-  }, [state.showFavorites, loadFavorites])
-
   const openSqlFile = useCallback(async () => {
     try {
       const path = await api.dialog.pickFile({ title: uiText('SqlEditor.OpenSqlFile'), filters: [{ name: uiText('SqlEditor.SqlFiles'), extensions: ['sql', 'txt'] }] })
@@ -427,6 +257,12 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     return model.getValueInRange(sel).trim()
   }
   const effectiveSql = (): string => getEditorSelectionSql() || state.sql.trim()
+
+  const { panels, loadHistory, setFavModal } = useSqlLibrary(session, connectionId, effectiveSql, () => {
+    setSelectedSql('')
+    setSelection(null)
+    focusEditor()
+  })
 
   const handleCellClick = (value: unknown, row: Record<string, unknown>, rowIndex: number, column: string, e: React.MouseEvent,range?:number[]): void => {
     if(range&&selection){setSelection({...selection,rowIndices:range});return}
@@ -568,73 +404,18 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     else void runSql(text, { offset })
   }
 
-  // ------------------------------- AI 技能 -------------------------------
-
-  const runSkill = async (
-    skill: SkillName,
-    override?: { sql?: string; error?: string; plan?: string; convert?: ConvertOptions }
-  ): Promise<void> => {
-    const titleMap: Record<SkillName, string> = {
-      'sql-explain': uiText('SqlEditor.ExplainSql'),
-      'sql-optimize': uiText('SqlEditor.OptimizationTips'),
-      'sql-fix': uiText('SqlEditor.FixSql'),
-      'sql-convert': override?.convert?.mode === 'rewrite' ? uiText('SqlEditor.RewriteSql') : uiText('SqlEditor.ConvertSqlDialect')
+  const { aiBusy, dialogs, setConvertModal, runErrorFix, runSkill } = useSqlSkills({
+    session, connectionId, database: selectedDb, dialect, editorRef, effectiveSql,
+    applySql: async (sql) => {
+      if (!(await discardEdits())) return false
+      patch({ sql, aiGenerated: true, results: [], analysis: [], activeIdx: 0,
+        pinnedResultIdxs: [], message: null, durationMs: undefined })
+      setSelection(null)
+      setSelectedSql('')
+      toast('info', uiText('SqlEditor.ApplySqlToEditorConfirmationRequired'))
+      return true
     }
-    const text = (override?.sql ?? effectiveSql()).trim()
-    if (!text) return toast('warning', uiText('SqlEditor.EnterSqlFirst'))
-    const skillParams: Record<string, unknown> = {
-      sql: text,
-      dialect,
-      connectionId: connectionId || undefined,
-      database: tab.params.database ?? state.database
-    }
-    let applyKey: string | undefined
-    if (skill === 'sql-explain') {
-      const plan = override?.plan || (isExplainResult(activeResult) ? explainPlanText(activeResult!) : '')
-      if (plan) skillParams.plan = plan
-    } else if (skill === 'sql-optimize') {
-      applyKey = 'optimizedSql'
-      if (isExplainResult(activeResult)) skillParams.plan = explainPlanText(activeResult!)
-    } else if (skill === 'sql-fix') {
-      applyKey = 'sql'
-      const errResult = activeResult?.error ? activeResult : undefined
-      if (override?.sql) skillParams.sql = override.sql
-      else if (errResult?.statement?.trim()) skillParams.sql = errResult.statement.trim()
-      skillParams.error = override?.error || (errResult?.error ? formatErrorForPrompt(errResult.error) : '')
-    } else if (skill === 'sql-convert') {
-      applyKey = 'sql'
-      const opt = override?.convert
-      skillParams.mode = opt?.mode ?? 'convert'
-      skillParams.targetDialect = opt?.targetDialect ?? dialect
-      if (opt?.instructions?.trim()) skillParams.instructions = opt.instructions.trim()
-    }
-    const title = titleMap[skill]
-    const editor = editorRef.current
-    const selection = editor?.getSelection()
-    const model = editor?.getModel()
-    const source = String(skillParams.sql).trim()
-    const range = selection && model && !selection.isEmpty()
-      ? {start: model.getOffsetAt(selection.getStartPosition()), end: model.getOffsetAt(selection.getEndPosition())}
-      : undefined
-    const replace = (value: string) => sqlDraft(state.sql, source, value, range)
-    const request = { title, applyKey, replace, retry: () => void runSkill(skill, {...override, sql: source}) }
-    setAiBusy(skill)
-    setAiModal(request)
-    try {
-      const res = await api.ai.skill({ skill, messages: [], skillParams })
-      setAiModal(current => current === request ? { ...request, result: res } : current)
-      if (!res.ok) toast('error', res.error || uiText('Common.AiRequestFailed'))
-    } catch (e) {
-      setAiModal(current => current === request ? { ...request, result: { ok: false, text: '', error: errMsg(e) } } : current)
-    } finally {
-      setAiBusy(null)
-    }
-  }
-
-  const runErrorFix = (): void => {
-    if (!activeResult?.error) return
-    void runSkill('sql-fix', { sql: activeResult.statement || effectiveSql(), error: formatErrorForPrompt(activeResult.error) })
-  }
+  })
 
   // ------------------------------- 快捷键 -------------------------------
 
@@ -680,20 +461,6 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     for (const a of state.analysis) m.set(a.index, a)
     return m
   }, [state.analysis])
-
-  const aiModalApplyText =
-    aiModal?.result?.ok && aiModal.applyKey
-      ? String(
-          aiModal.result.data?.[aiModal.applyKey] ??
-            aiModal.result.data?.sql ??
-            aiModal.result.data?.optimizedSql ??
-            aiModal.result.data?.fixedSql ??
-            ''
-        )
-      : ''
-
-  const proposedSql = aiModalApplyText && aiModal ? aiModal.replace(aiModalApplyText) : ''
-  const aiNotes = notesForDraft(aiModal?.result?.text || '', aiModalApplyText)
 
   const explain = async () => {
     if (!connectionId || !state.sql.trim() || state.running || !(await discardEdits())) return
@@ -757,7 +524,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
     try {
       if (commit === undefined) {
         const transactionId = await api.db.begin(connectionId, selectedDb)
-        if (!tabCache.has(tab.id)) await api.db.finish(transactionId, false)
+        if (!isSessionOpen(tab.id, session)) await api.db.finish(transactionId, false)
         else patch({ transactionId })
       } else if (state.transactionId) {
         try {
@@ -779,7 +546,8 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
   return (
     <div className="sql-workspace flex h-full min-h-0 flex-col bg-background">
       {params&&<SqlParams key={params.text} scope={connectionId+':'+selectedDb} names={params.names} close={()=>setParams(undefined)} submit={bindings=>{void runSql(params.text,{offset:params.offset,bindings});setParams(undefined)}}/>}
-      {tools&&<SqlTools c={completionCtxRef.current} sql={getEditorSelectionSql()||cursorStatement()?.text||state.sql} full={state.sql} close={()=>setTools(false)}/>}
+      {semanticSql!==undefined&&<Suspense fallback={null}><SemanticLayerModal open connectionId={connectionId} database={selectedDb} sql={semanticSql} onClose={()=>reviewSql(undefined)}/></Suspense>}
+      {tools&&<Suspense fallback={null}><SqlTools c={completionCtxRef.current} sql={getEditorSelectionSql()||cursorStatement()?.text||state.sql} full={state.sql} close={()=>setTools(false)}/></Suspense>}
       {dto&&<JavaDtoModal table={dto.st} close={()=>setDto(undefined)}/>}
       {peek&&<Modal open onClose={()=>setPeek(undefined)} title={peek.st.table+' · '+(peek.st.comment||tr('结构预览','Schema preview'))} width={680}
         footer={<><Button onClick={()=>openSource(completionCtxRef.current,peek)}>{tr('查看结构','Definition')}</Button><Button onClick={()=>openSource(completionCtxRef.current,peek,true)}>{tr('查看数据','Rows')}</Button></>}>
@@ -856,6 +624,7 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         <Button variant="outline" size="sm" disabled={state.running} onClick={() => executeFromEditor('current')} title={uiText('SqlEditor.RunStatementAtCursor')}>
           {uiText('SqlEditor.Current')}</Button>
         <Button size="sm" disabled={state.running} title="Ctrl / ⌘ + Shift + Enter" onClick={()=>executeFromEditor('all')}>{tr('全部','Run all')}</Button>
+        <Button size="sm" data-sem-open title={tr('语义规则与 SQL 校验','Semantic rules and SQL review')} disabled={!connectionId} onClick={()=>reviewSql(getEditorSelectionSql()||cursorStatement()?.text||state.sql)}>{tr('语义','Semantics')}</Button>
         <Button size="sm" data-db-tools onClick={()=>setTools(true)} icon={<Wrench size={13}/>}>{tr('SQL 工具','SQL tools')}</Button>
         {state.transactionId?<><Button size="sm" disabled={state.running} onClick={()=>void transaction(true)}>COMMIT</Button><Button size="sm" disabled={state.running} onClick={()=>void transaction(false)}>ROLLBACK</Button></>:<Button size="sm" disabled={!connectionId||state.running} onClick={()=>void transaction()} title={tr('独立连接 · 关闭标签回滚','Dedicated connection · Roll back on tab close')}>{tr('开启事务','Begin')}</Button>}
         <Button data-db-explain variant="ghost" size="sm" icon={<ListTree size={13} />} disabled={state.running||!connectionId || !state.sql.trim()} onClick={()=>void explain()}>
@@ -1115,156 +884,8 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
           </div>
         </div>
 
-        {/* 收藏面板 */}
-        {state.showFavorites && (
-          <div className="flex w-[320px] shrink-0 flex-col border-l border-border bg-panel">
-            <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-3">
-              <span className="flex items-center gap-1.5 text-[12px] font-semibold"><Star size={13} />  {uiText('SqlEditor.SqlSnippets')}</span>
-              <div className="flex items-center gap-1">
-                <button className="text-[11px] text-primary hover:underline" disabled={!state.sql.trim()} onClick={() => setFavModal({ name: '', content: effectiveSql() })}>
-                  {uiText('SqlEditor.Favorite')}</button>
-                <IconButton size="sm" title={uiText('Common.Close')} onClick={() => patch({ showFavorites: false })}>
-                  <X size={14} />
-                </IconButton>
-              </div>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-2">
-              {favorites.length === 0 && <div className="p-3 text-center text-[12px] text-muted-foreground">{uiText('SqlEditor.SaveFrequentlyUsedSqlAndLoad')}</div>}
-              {favorites.map((f) => (
-                <div key={f.id} className="mb-1.5 rounded-lg border border-border bg-card p-2 hover:border-primary/40">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      className="min-w-0 flex-1 truncate text-left text-[12px] font-medium hover:text-primary"
-                      title={uiText('SqlEditor.LoadInEditor')}
-                      onClick={() => {
-                        patch({ sql: f.content, aiGenerated: false })
-                        setSelectedSql('')
-                        setSelection(null)
-                        focusEditor()
-                      }}
-                    >
-                      {f.name}
-                    </button>
-                    <IconButton size="sm" title={uiText('SqlEditor.RenameFavorite')} onClick={() => setFavModal({ id: f.id, name: f.name, content: f.content })}>
-                      <Wrench size={12} />
-                    </IconButton>
-                    <IconButton
-                      size="sm"
-                      title={uiText('Common.RemoveFavorite')}
-                      onClick={async () => {
-                        await api.favorites.remove(f.id).catch(() => undefined)
-                        void loadFavorites()
-                      }}
-                    >
-                      <Trash2 size={12} className="text-destructive" />
-                    </IconButton>
-                  </div>
-                  <div className="selectable mt-1 line-clamp-3 font-mono text-[11px] leading-snug text-muted-foreground">{f.content}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* 历史面板 */}
-        {state.showHistory && (
-          <div className="flex w-[320px] shrink-0 flex-col border-l border-border bg-panel">
-            <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-3">
-              <span className="flex items-center gap-1.5 text-[12px] font-semibold"><Clock size={13} />  {uiText('SqlEditor.SqlHistory2')}</span>
-              <div className="flex items-center gap-1">
-                <button
-                  className="text-[11px] text-muted-foreground hover:text-destructive"
-                  onClick={async () => {
-                    await api.db.clearSqlHistory(connectionId || undefined).catch(() => undefined)
-                    void loadHistory()
-                  }}
-                >
-                  {uiText('Common.Clear')}</button>
-                <IconButton size="sm" title={uiText('Common.Close')} onClick={() => patch({ showHistory: false })}>
-                  <X size={14} />
-                </IconButton>
-              </div>
-            </div>
-            <div className="p-2">
-              <Select value={historyStatus} onChange={e=>setHistoryStatus(e.target.value)}><option value="">{tr('全部记录','All')}</option><option value="error">{tr('失败','Failed')}</option><option value="success">{tr('成功','Success')}</option><option value="slow">≥ 1 s</option><option value="ai">AI</option></Select>
-              <input className="field-sm w-full" placeholder={uiText('SqlEditor.FilterSql')} value={historyKw} onChange={(e) => setHistoryKw(e.target.value)} />
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-              {history
-                .filter(h=>!historyStatus||(historyStatus==='slow'?(h.durationMs??0)>=1000:historyStatus==='ai'?h.aiGenerated:h.status===historyStatus))
-                .filter((h) => !historyKw.trim() || h.sql.toLowerCase().includes(historyKw.trim().toLowerCase()))
-                .map((h) => (
-                  <button
-                    key={h.id}
-                    className="mb-1.5 block w-full rounded-lg border border-border bg-card p-2 text-left hover:border-primary/40 hover:bg-accent/60"
-                    onClick={() => {
-                      patch({ sql: h.sql, aiGenerated: h.aiGenerated })
-                      setSelectedSql('')
-                      setSelection(null)
-                      focusEditor()
-                    }}
-                    title={uiText('SqlEditor.LoadInEditor')}
-                  >
-                    <div className="selectable line-clamp-3 font-mono text-[11.5px] leading-snug text-foreground/90">{h.sql}</div>
-                    <div className="mt-1 flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
-                      <span className={h.status === 'success' ? 'text-emerald-600' : 'text-destructive'}>{h.status === 'success' ? uiText('Common.Success') : uiText('Common.Failed')}</span>
-                      {h.durationMs !== null && <span>{fmtDuration(h.durationMs)}</span>}
-                      {h.rowsAffected !== null && <span>{h.rowsAffected}  {uiText('Common.Rows')}</span>}
-                      {h.aiGenerated && <Badge color="purple" className="!py-0 !text-[9.5px]">AI</Badge>}
-                      <span className="ml-auto">{fmtTime(h.createdAt).slice(5, 16)}</span>
-                    </div>
-                    {h.error && <div className="mt-1 truncate text-[11px] text-destructive">{h.error}</div>}
-                  </button>
-                ))}
-              {history.length === 0 && <div className="p-3 text-center text-[12px] text-muted-foreground">{uiText('SqlEditor.NoHistory')}</div>}
-            </div>
-          </div>
-        )}
+        {panels}
       </div>
-
-      {/* 收藏弹窗 */}
-      <Modal
-        open={!!favModal}
-        onClose={() => setFavModal(null)}
-        title={favModal?.id ? uiText('SqlEditor.EditFavorite') : uiText('SqlEditor.SaveSql')}
-        width={560}
-        footer={
-          <>
-            <Button variant="ghost" size="md" onClick={() => setFavModal(null)}>{uiText('Common.Cancel')}</Button>
-            <Button
-              variant="primary"
-              size="md"
-              onClick={async () => {
-                if (!favModal) return
-                if (!favModal.name.trim()) return toast('warning', uiText('SqlEditor.EnterAName'))
-                if (!favModal.content.trim()) return toast('warning', uiText('SqlEditor.SqlCannotBeEmpty'))
-                try {
-                  await api.favorites.save({ id: favModal.id, module: 'sql', connectionId: connectionId || null, name: favModal.name.trim(), content: favModal.content })
-                  toast('success', favModal.id ? uiText('SqlEditor.FavoriteUpdated') : uiText('SqlEditor.Saved'))
-                  setFavModal(null)
-                  void loadFavorites()
-                } catch (e) {
-                  toast('error', errMsg(e))
-                }
-              }}
-            >
-              {uiText('Common.Save')}</Button>
-          </>
-        }
-      >
-        {favModal && (
-          <div className="space-y-3">
-            <div>
-              <div className="mb-1 text-[12px] font-medium text-foreground/80">{uiText('SqlEditor.Name')}</div>
-              <input className="field-sm w-full" autoFocus placeholder={uiText('SqlEditor.OrdersInTheLastDays')} value={favModal.name} onChange={(e) => setFavModal({ ...favModal, name: e.target.value })} />
-            </div>
-            <div>
-              <div className="mb-1 text-[12px] font-medium text-foreground/80">{uiText('SqlEditor.Sql')}</div>
-              <Textarea data-font-text="sql" data-font-scope="sql" rows={10} className="font-mono" value={favModal.content} onChange={(e) => setFavModal({ ...favModal, content: e.target.value })} />
-            </div>
-          </div>
-        )}
-      </Modal>
 
       {/* 执行确认弹窗 */}
       {confirmState && (
@@ -1282,204 +903,8 @@ export function SqlEditor({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
         />
       )}
 
-      {/* SQL 方言转换 / 等价重写弹窗 */}
-      <Modal
-        open={!!convertModal}
-        onClose={() => setConvertModal(null)}
-        title={
-          <span className="flex items-center gap-2">
-            <Languages size={15} className="text-primary" />  {uiText('SqlEditor.ConvertSqlDialectOrRewrite')} <Badge color="gray">{uiText('SqlEditor.CurrentDialect')}{dialect}</Badge>
-          </span>
-        }
-        width={540}
-        footer={
-          <>
-            <Button variant="ghost" size="md" onClick={() => setConvertModal(null)}>{uiText('Common.Cancel')}</Button>
-            <AiAction
-              variant="primary"
-              size="md"
-              onClick={() => {
-                if (!convertModal) return
-                const opt = convertModal
-                setConvertModal(null)
-                void runSkill('sql-convert', { convert: opt })
-              }}
-            >
-              {uiText('SqlEditor.Generate')}</AiAction>
-          </>
-        }
-      >
-        {convertModal && (
-          <div className="space-y-3">
-            <div>
-              <div className="mb-1.5 text-[12px] font-medium text-foreground/80">{uiText('Common.Mode')}</div>
-              <Segmented
-                size="sm"
-                value={convertModal.mode}
-                onChange={(v) => setConvertModal({ ...convertModal, mode: v })}
-                items={[
-                  { key: 'convert', label: uiText('SqlEditor.ConvertDialect'), title: uiText('SqlEditor.ConvertToAnotherSqlDialect') },
-                  { key: 'rewrite', label: uiText('SqlEditor.Rewrite'), title: uiText('SqlEditor.RewriteTheQueryWithoutChangingIts') }
-                ]}
-              />
-            </div>
-            {convertModal.mode === 'convert' ? (
-              <div>
-                <div className="mb-1.5 text-[12px] font-medium text-foreground/80">{uiText('SqlEditor.TargetDialect')}</div>
-                <Select
-                  className="h-8 text-[12.5px]"
-                  value={convertModal.targetDialect}
-                  onChange={(e) => setConvertModal({ ...convertModal, targetDialect: e.target.value as DbDialect })}
-                >
-                  {(['mysql', 'postgres', 'oracle', 'sqlserver', 'sqlite'] as DbDialect[]).map((d) => (
-                    <option key={d} value={d}>{d}</option>
-                  ))}
-                </Select>
-                <div className="mt-1 text-[11px] text-muted-foreground">{uiText('SqlEditor.PreserveBusinessLogicAndFlagIncompatible')}</div>
-              </div>
-            ) : (
-              <div className="rounded-lg border border-border bg-panel px-3 py-2 text-[11.5px] leading-relaxed text-muted-foreground">
-                {uiText('SqlEditor.Current2')} {dialect}  {uiText('SqlEditor.KeepFiltersAndResultsUnchanged')}</div>
-            )}
-            <div>
-              <div className="mb-1.5 text-[12px] font-medium text-foreground/80">{uiText('SqlEditor.RequirementsOptional')}</div>
-              <Textarea
-                rows={3}
-                className="font-mono text-[12px]"
-                placeholder={convertModal.mode === 'convert' ? uiText('SqlEditor.EGKeepPaginationAndExplain') : uiText('SqlEditor.EGUseALeftJoin')}
-                value={convertModal.instructions}
-                onChange={(e) => setConvertModal({ ...convertModal, instructions: e.target.value })}
-              />
-            </div>
-            <div className="rounded-lg bg-muted/50 px-3 py-2 text-[11.5px] text-muted-foreground">
-              {uiText('SqlEditor.ReviewTheResultBeforeApplyingIt')}</div>
-          </div>
-        )}
-      </Modal>
-
-      {/* AI 结果弹窗 */}
-      <Modal
-        open={!!aiModal}
-        onClose={() => setAiModal(null)}
-        title={
-          <span className="flex items-center gap-2">
-            <Sparkles size={15} className="text-primary" /> {aiModal?.title ?? 'AI'}
-            {aiModal?.result?.model && <Badge color="blue">{aiModal.result.model}</Badge>}
-          </span>
-        }
-        width={680}
-        footer={
-          <>
-            {aiModal?.result?.model && <span className="mr-auto text-[11.5px] text-muted-foreground">{uiText('Common.Duration')} {fmtDuration(aiModal.result.durationMs)}  {uiText('SqlEditor.ReviewAiSuggestionsBeforeExecuting')}</span>}
-            <Button variant="ghost" size="md" onClick={() => setAiModal(null)}>
-              {uiText('Common.Close')}</Button>
-            {aiModal?.result && <AiResultActions
-              text={aiModalApplyText || aiModal.result.text}
-              retry={aiModal.retry}
-              apply={proposedSql && proposedSql !== state.sql ? async () => {
-                if (!(await discardEdits())) return
-                patch({ sql: proposedSql, aiGenerated: true, results: [], analysis: [], activeIdx: 0,
-                  pinnedResultIdxs: [], message: null, durationMs: undefined })
-                setSelection(null)
-                setSelectedSql('')
-                toast('info', uiText('SqlEditor.ApplySqlToEditorConfirmationRequired'))
-                setAiModal(null)
-              } : undefined}
-            />}
-          </>
-        }
-      >
-        {!aiModal?.result ? (
-          <AiPending />
-        ) : !aiModal.result.ok ? (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/8 p-3 text-[12.5px] text-destructive">{aiModal.result.error || uiText('SqlEditor.RequestFailed')}</div>
-        ) : (
-          <div className="space-y-3">
-            {proposedSql === null && (
-              <p className="text-sm text-muted-foreground">{tr('无法唯一定位原语句，请复制建议或重新选择 SQL。', 'Select the original statement again or copy the suggestion.')}</p>
-            )}
-            {proposedSql && <AiChanges before={state.sql} after={proposedSql} />}
-            {aiModalApplyText && (!proposedSql || proposedSql === state.sql) && (
-              <pre data-font-text="sql" data-font-scope="sql" tabIndex={0} className="selectable overflow-auto rounded-lg bg-muted p-3 font-mono text-[12px]">{aiModalApplyText}</pre>
-            )}
-            {aiNotes ? <SimpleMarkdown text={aiNotes} /> : !aiModalApplyText && uiText('SqlEditor.EmptyResponse')}
-          </div>
-        )}
-      </Modal>
+      {dialogs}
     </div>
-  )
-}
-
-// ----------------------------- SQL 执行确认弹窗 -----------------------------
-
-export function SqlConfirmModal({ res, env, onCancel, onConfirm }: { res: SqlExecuteResponse; env?: Environment; onCancel: () => void; onConfirm: () => void }): React.JSX.Element {
-  const items: SqlConfirmationItem[] = res.confirmations ?? []
-  const hasDanger = items.some((i) => i.doubleConfirm)
-  const hasAi = items.some((i) => /AI\s*生成/i.test(i.reason))
-  const isProd = env?.isProduction || res.environmentType === 'production'
-  const [checked, setChecked] = useState(false)
-  const [typed, setTyped] = useState('')
-  const needType = items.some((i) => i.doubleConfirm && /DROP|TRUNCATE/i.test(i.statement)) ? 'DROP' : items.some((i) => i.doubleConfirm) ? 'CONFIRM' : ''
-  const blocked = (hasDanger && !checked) || (needType !== '' && typed.trim().toUpperCase() !== needType)
-
-  useEffect(() => {
-    setChecked(false)
-    setTyped('')
-  }, [res])
-
-  return (
-    <Modal
-      open
-      onClose={onCancel}
-      width={600}
-      title={
-        <span className="flex items-center gap-2">
-          <AlertTriangle size={16} className={hasDanger ? 'text-destructive' : 'text-amber-500'} />
-          {hasDanger ? uiText('SqlEditor.ConfirmRiskyOperation') : hasAi ? uiText('SqlEditor.ConfirmAiGeneratedSql') : uiText('SqlEditor.ConfirmSqlExecution')}
-          {hasAi && <Badge color="purple">{uiText('Common.AiGenerated')}</Badge>}
-        </span>
-      }
-      footer={
-        <>
-          <Button variant="ghost" size="md" onClick={onCancel}>
-            {uiText('Common.Cancel')}</Button>
-          <Button variant={hasDanger ? 'danger' : 'primary'} size="md" disabled={blocked} onClick={onConfirm}>
-            {hasDanger ? uiText('SqlEditor.IUnderstandTheRiskRun') : uiText('SqlEditor.ConfirmExecution')}
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-3">
-        {isProd && (
-          <div className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/8 px-3 py-2 text-[12.5px] font-medium text-destructive">
-            <ShieldAlert size={15} />
-            {uiText('SqlEditor.ProductionEnvironment')}{env ? `（${env.name}）` : ''}{uiText('SqlEditor.ThisAffectsProductionDataReviewEach')}</div>
-        )}
-        <div className="text-[12.5px] text-muted-foreground">{uiText('SqlEditor.TheFollowing')} {items.length}  {uiText('SqlEditor.StatementsRequireYourApproval')}</div>
-        <div className="space-y-2">
-          {items.map((c) => (
-            <div key={c.index} className={cn('rounded-lg border p-3', c.doubleConfirm ? 'border-destructive/40 bg-destructive/5' : 'border-border bg-panel')}>
-              <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                <Badge color={c.doubleConfirm ? 'red' : 'amber'}>{c.doubleConfirm ? uiText('SqlEditor.HighRiskConfirmAgain') : uiText('Common.Confirm')}</Badge>
-                <Badge color="blue">{c.kind}</Badge>
-                {c.crossDatabase && <Badge color="purple">{uiText('SqlEditor.CrossDatabase')}</Badge>}
-                {c.targets.length > 0 && <span className="text-[11.5px] text-muted-foreground">{uiText('SqlEditor.Target')}{c.targets.join(', ')}</span>}
-              </div>
-              <pre data-font-text="sql" data-font-scope="sql" tabIndex={0} className="selectable max-h-[120px] overflow-auto rounded bg-card p-2 font-mono text-[12px] leading-relaxed">{c.statement}</pre>
-              <div className="mt-1.5 text-[12px] text-amber-700 dark:text-amber-400">{uiText('SqlEditor.Risk')}{c.reason}</div>
-            </div>
-          ))}
-        </div>
-        {hasDanger && <Checkbox checked={checked} onChange={setChecked} label={uiText('SqlEditor.IHaveReviewedTheImpactAnd')} />}
-        {needType !== '' && (
-          <div>
-            <div className="mb-1 text-[12px] text-muted-foreground">
-              {uiText('ui.Type')} <span className="font-mono font-semibold text-destructive">{needType}</span>  {uiText('SqlEditor.ToConfirm')}</div>
-            <input autoFocus className="field field-mono" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={needType} />
-          </div>
-        )}
-      </div>
-    </Modal>
   )
 }
 

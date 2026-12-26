@@ -369,7 +369,7 @@ export interface McpServerDeps {
   envs: { get(id: string | null | undefined): import('../../../shared/types').Environment | undefined }
   dbService: {
     queryReadOnly(connectionId: string, sql: string): Promise<unknown>
-    buildSchemaContext(connectionId: string, database?: string, maxTables?: number): Promise<{ text: string }>
+    buildSchemaContext(connectionId: string, database?: string, maxTables?: number, question?:string): Promise<import('../../../shared/types').SchemaContext>
   }
   redis: { executeCommand(connectionId: string, command: string, confirmed: boolean, aiGenerated?: boolean): Promise<{ ok: boolean; formatted?: string; error?: string; needsConfirm?: boolean; confirmReason?: string }> }
   es: { executeDsl(req: { connectionId: string; index?: string; dsl: string; page?: number; pageSize?: number }): Promise<{ total?: number | null; took?: number; hits: unknown[] }> }
@@ -383,6 +383,11 @@ const MCP_SERVER_TOOLS = [
     name: 'db_list_connections',
     description: '列出工作台中已保存的数据库 / Redis / Elasticsearch / SSH 连接（不包含任何密码或密钥）。',
     inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'db_semantics',
+    description: '按问题检索可共享的业务词、关联路径、过滤规则和版本。只读，不执行 SQL。',
+    inputSchema: {type:'object',properties:{connectionId:{type:'string'},database:{type:'string'},question:{type:'string'}},required:['connectionId','question']}
   },
   {
     name: 'db_schema',
@@ -578,6 +583,12 @@ export class McpHttpServer {
             environment: this.deps.envs.get(c.environmentId)?.name
           }))
         )
+      case 'db_semantics': {
+        const question=String(args.question??'').trim().slice(0,1000)
+        if(!question||!args.connectionId)throw Error('connectionId and question required')
+        const result=await this.deps.dbService.buildSchemaContext(String(args.connectionId),typeof args.database==='string'?args.database:undefined,12,question)
+        return clip(result)
+      }
       case 'db_schema': {
         const id = String(args.connectionId ?? '')
         const sc = await this.deps.dbService.buildSchemaContext(id, typeof args.database === 'string' ? args.database : undefined, 20)

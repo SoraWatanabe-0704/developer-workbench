@@ -1,8 +1,13 @@
 import { useApp } from '../store/appStore'
-import { KafkaSidebar } from './sidebar/KafkaSidebar'
-import { ApiSidebar } from './sidebar/ApiSidebar'
-import { DatabaseSidebar, EsSidebar, RedisSidebar, ServersSidebar } from './sidebar/DbSidebar'
-import { LogsSidebar, SettingsSidebar } from './sidebar/MiscSidebar'
+import { lazy, Suspense } from 'react'
+const KafkaSidebar = lazy(() => import('./sidebar/KafkaSidebar').then(m => ({ default: m.KafkaSidebar })))
+const ApiSidebar = lazy(() => import('./sidebar/ApiSidebar').then(m => ({ default: m.ApiSidebar })))
+const DatabaseSidebar = lazy(() => import('./sidebar/DbSidebar').then(m => ({ default: m.DatabaseSidebar })))
+const EsSidebar = lazy(() => import('./sidebar/DbSidebar').then(m => ({ default: m.EsSidebar })))
+const RedisSidebar = lazy(() => import('./sidebar/DbSidebar').then(m => ({ default: m.RedisSidebar })))
+const ServersSidebar = lazy(() => import('./sidebar/DbSidebar').then(m => ({ default: m.ServersSidebar })))
+const LogsSidebar = lazy(() => import('./sidebar/MiscSidebar').then(m => ({ default: m.LogsSidebar })))
+const SettingsSidebar = lazy(() => import('./sidebar/MiscSidebar').then(m => ({ default: m.SettingsSidebar })))
 
 export function Sidebar(): React.JSX.Element | null {
   const module = useApp((s) => s.activeModule)
@@ -47,7 +52,7 @@ export function Sidebar(): React.JSX.Element | null {
 
   return (
     <div className="relative flex shrink-0 flex-col border-r border-border bg-sidebar" style={{ width: layout.sidebarWidth, maxWidth: '32%' }}>
-      <div className="min-h-0 flex-1 overflow-hidden">{content}</div>
+      <div className="min-h-0 flex-1 overflow-hidden"><Suspense fallback={null}>{content}</Suspense></div>
       <div
         className="absolute -right-[3px] top-0 z-20 h-full w-[6px] cursor-col-resize hover:bg-primary/30"
         onMouseDown={(e) => {
